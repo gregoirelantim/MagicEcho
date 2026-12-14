@@ -188,6 +188,27 @@ class OnlineService {
     unawaited(connect());
   }
 
+  /// Switches to another game server and connects to it. Returns false if
+  /// it cannot be reached within a few seconds.
+  Future<bool> setServer(String url) async {
+    final u = normalizeServer(url);
+    if (u.isEmpty) return false;
+    _retry?.cancel();
+    final old = _conn;
+    if (old != null && u != Settings.server) {
+      _conn = null;
+      _jsonSub?.cancel();
+      _binSub?.cancel();
+      old.close();
+      state.value = NetState.offline;
+      party.value = null;
+      searching.value = null;
+    }
+    Settings.server = u;
+    await Settings.save();
+    return connect().timeout(const Duration(seconds: 8), onTimeout: () => false);
+  }
+
   /// Opens the socket (and resumes the session if a token is saved).
   Future<bool> connect() async {
     final c = _conn;

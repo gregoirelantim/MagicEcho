@@ -20,6 +20,7 @@ import 'glyphs.dart';
 import 'lobby_tabs.dart';
 import 'play_pages.dart';
 import 'splash.dart';
+import 'server_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -305,9 +306,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
     final ranked = _queue == 1 && _pickMode != GameMode.quick;
     _saveName();
-    if (Settings.server.isEmpty) {
-      await _serverDialog();
-      if (Settings.server.isEmpty) return;
+    final reachable = Settings.server.isNotEmpty &&
+        await _svc.connect().timeout(const Duration(seconds: 8), onTimeout: () => false);
+    if (!reachable) {
+      if (!mounted) return;
+      final ok = await ServerScreen.open(context, unreachable: Settings.server.isNotEmpty);
+      if (!ok) return;
     }
     if (!mounted) return;
     if (!_svc.loggedIn) {
@@ -372,36 +376,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   Future<void> _serverDialog() async {
-    final ctl = TextEditingController(text: Settings.server);
-    final res = await showMagicDialog<String>(
-      context,
-      title: 'SERVEUR DE JEU',
-      width: 460,
-      body: (ctx) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text("Colle l'adresse donnée par le tunnel, par ex. https://xxxx.trycloudflare.com",
-            style: uiStyle(13, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3)),
-        const SizedBox(height: 12),
-        TextField(
-          controller: ctl,
-          autofocus: true,
-          style: uiStyle(14, weight: FontWeight.w600),
-          decoration: const InputDecoration(
-            hintText: 'https://…',
-            prefixIcon: Padding(
-                padding: EdgeInsets.all(11), child: GlyphIcon(Glyph.server, size: 18, color: MagicColors.goldDark)),
-          ),
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-        ),
-      ]),
-      actions: (ctx) => [
-        MagicButton(label: 'ANNULER', secondary: true, height: 38, onTap: () => Navigator.pop(ctx)),
-        MagicButton(label: 'ENREGISTRER', height: 38, onTap: () => Navigator.pop(ctx, ctl.text.trim())),
-      ],
-    );
-    if (res != null) {
-      setState(() => Settings.server = res);
-      Settings.save();
-    }
+    await ServerScreen.open(context);
+    if (mounted) setState(() {});
   }
 
   void _openGuide(int section) => setState(() {

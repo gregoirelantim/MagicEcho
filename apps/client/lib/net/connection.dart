@@ -169,6 +169,17 @@ class WsConnection extends Connection {
 }
 
 /// Builds the WebSocket URL from what the user typed (http(s) or ws(s)).
+/// Cleans a server address typed by the player: scheme added, path and
+/// trailing slash removed ("abc.trycloudflare.com/" -> "https://abc...").
+String normalizeServer(String raw) {
+  var b = raw.trim();
+  if (b.isEmpty) return b;
+  if (!b.contains('://')) b = 'https://$b';
+  final uri = Uri.tryParse(b);
+  if (uri == null || uri.host.isEmpty) return '';
+  return '${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
+}
+
 String wsUrlFrom(String base) {
   var b = base.trim();
   if (b.isEmpty) return b;
