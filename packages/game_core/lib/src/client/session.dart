@@ -1,0 +1,329 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import '../data/config.dart';
+import '../map/game_map.dart';
+import '../net/protocol.dart';
+import '../net/snapshot.dart';
+import '../sim/collider.dart';
+import '../sim/entities.dart';
+import '../sim/events.dart';
+import '../sim/input.dart';
+import '../sim/player_sim.dart';
+import '../util/geom.dart';
+
+/// Client side of a match: keeps the snapshot buffer, predicts the local
+/// player (with reconciliation) and interpolates everything else.
+class ClientSession {
+  final MatchStartMsg start;
+  final GameMap map;
+  final int myId;
+  final Map<int, RosterEntry> roster;
+
+  /// Interpolation delay in ticks (remote entities are shown in the past).
+  double interpDelay;
+
+  /// Optional sink for immediate local feedback of own casts (visual only).
+  CastSink? localSink;
+
+  final List<Snapshot> _buffer = [];
+  Snapshot? latest;
+
+  /// Predicted local player.
+  late final Player predicted;
+  bool hasPredicted = false;
+  final List<PlayerInput> _pending = [];
+  int _seq = 0;
+  late final SimCollider collider;
+
+  double clock = 0;
+  bool _clockInit = false;
+  double _alpha = 1;
+  double _prevX = 0, _prevY = 0, _prevAim = 0;
+  double errX = 0, errY = 0;
+
+  /// Interpolated state for rendering (rebuilt by [sample]).
+  final List<PlayerView> views = [];
+  final List<ProjectileView> projectiles = [];
+  final List<DecoyView> decoys = [];
+  final List<MonsterView> monsters = [];
+  final ZoneView zone = ZoneView();
+  final List<GameEvent> events = [];
+  int _deliveredTick = -1;
+  double renderTick = 0;
+
+  /// Last match end message, if any.
+  MatchEndMsg? end;
+
+  ClientSession(this.start, {this.interpDelay = 3})
+      : map = start.map,
+        myId = start.yourId,
+        roster = {for (final e in start.roster) e.id: e} {
+    predicted = SnapshotCodec.playerFor(roster[myId]!);
+    collider = SimCollider(map, []);
+  }
+
+  RosterEntry? entry(int id) => roster[id];
+  int get myTeam => roster[myId]!.team;
+
+  bool get alive => latest?.self != null && latest!.perspective == myId && predicted.alive;
+  bool get spectating => latest != null && latest!.perspective != myId;
+  bool get started => latest != null && latest!.time >= 0;
+  bool get ended => latest?.ended ?? false;
+
+  // ------------------------------------------------------------- receive
+
+  void onSnapshotBytes(Uint8List bytes) {
+    final s = SnapshotCodec.decode(bytes, (id) {
+      final e = roster[id] ?? roster[myId]!;
+      return SnapshotCodec.playerFor(e);
+    });
+    onSnapshot(s);
+  }
+
+  void onSnapshot(Snapshot s) {
+    final prev = latest;
+    if (prev != null && s.tick <= prev.tick) return;
+    _buffer.add(s);
+    while (_buffer.length > 90) {
+      _buffer.removeAt(0);
+    }
+    latest = s;
+
+    if (!_clockInit) {
+      clock = s.tick.toDouble();
+      _clockInit = true;
+      _deliveredTick = s.tick - 1;
+    } else {
+      final drift = s.tick - clock;
+      if (drift.abs() > 15) {
+        clock = s.tick.toDouble();
+      } else {
+        clock += drift * 0.08;
+      }
+    }
+
+    collider.walls = [
+      for (final w in s.walls)
+        IceWall(
+          id: w.id,
+          owner: w.owner,
+          team: w.team,
+          x1: w.x1,
+          y1: w.y1,
+          x2: w.x2,
+          y2: w.y2,
+          radius: w.radius,
+          remaining: w.remaining,
+        )
+    ];
+
+    final self = s.self;
+    if (s.perspective == myId && self != null) {
+      final bx = predicted.x, by = predicted.y;
+      predicted.copyFrom(self);
+      _pending.removeWhere((i) => i.seq <= s.ackSeq);
+      final run = s.time >= 0 && !s.ended;
+      for (final inp in _pending) {
+        PlayerSim.step(predicted, inp, collider, null, started: run);
+      }
+      if (hasPredicted) {
+        final ex = bx - predicted.x, ey = by - predicted.y;
+        if (ex * ex + ey * ey < 120 * 120) {
+          errX += ex;
+          errY += ey;
+        } else {
+          errX = 0;
+          errY = 0;
+          _prevX = predicted.x;
+          _prevY = predicted.y;
+        }
+      } else {
+        _prevX = predicted.x;
+        _prevY = predicted.y;
+        _prevAim = predicted.aim;
+        hasPredicted = true;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- send
+
+  /// Stamps, quantises and predicts a new input. Returns it (to be sent).
+  PlayerInput makeInput(PlayerInput raw) {
+    raw.seq = ++_seq;
+    raw.quantize();
+    final s = latest;
+    if (s != null && s.perspective == myId && predicted.alive && hasPredicted) {
+      _prevX = predicted.x;
+      _prevY = predicted.y;
+      _prevAim = predicted.aim;
+      final run = s.time + _pending.length * GameConfig.dt >= 0 && !s.ended;
+      PlayerSim.step(predicted, raw, collider, localSink, started: run);
+      _pending.add(raw.copy());
+      while (_pending.length > 120) {
+        _pending.removeAt(0);
+      }
+      _alpha = 0;
+    }
+    return raw;
+  }
+
+  // -------------------------------------------------------------- render
+
+  /// Advances the clocks; call every frame.
+  void advance(double dt) {
+    clock += dt * GameConfig.tickRate;
+    _alpha = math.min(1, _alpha + dt * GameConfig.tickRate);
+    final k = math.exp(-12 * dt);
+    errX *= k;
+    errY *= k;
+  }
+
+  double get selfX => lerpD(_prevX, predicted.x, _alpha) + errX;
+  double get selfY => lerpD(_prevY, predicted.y, _alpha) + errY;
+  double get selfAim => lerpAngle(_prevAim, predicted.aim, _alpha);
+
+  /// Builds the interpolated views at the current render time and collects
+  /// the events that became due.
+  void sample() {
+    views.clear();
+    projectiles.clear();
+    decoys.clear();
+    monsters.clear();
+    events.clear();
+    final last = latest;
+    if (last == null) return;
+
+    var rt = clock - interpDelay;
+    if (rt > last.tick) rt = last.tick.toDouble();
+    renderTick = rt;
+
+    Snapshot s0 = _buffer.first, s1 = _buffer.first;
+    for (var i = _buffer.length - 1; i >= 0; i--) {
+      if (_buffer[i].tick <= rt) {
+        s0 = _buffer[i];
+        s1 = i + 1 < _buffer.length ? _buffer[i + 1] : s0;
+        break;
+      }
+    }
+    final span = s1.tick - s0.tick;
+    final t = span <= 0 ? 0.0 : clampD((rt - s0.tick) / span, 0, 1);
+
+    for (final p1 in s1.players) {
+      final p0 = s0.player(p1.id);
+      final v = PlayerView()..copyFrom(p1);
+      if (p0 != null && t < 1) {
+        v.x = lerpD(p0.x, p1.x, t);
+        v.y = lerpD(p0.y, p1.y, t);
+        v.aim = lerpAngle(p0.aim, p1.aim, t);
+        v.hp = lerpD(p0.hp, p1.hp, t);
+        v.shield = lerpD(p0.shield, p1.shield, t);
+        v.castAnim = p1.castAnim - (1 - t) * GameConfig.dt;
+      }
+      views.add(v);
+    }
+
+    for (final q1 in s1.projectiles) {
+      ProjectileView? q0;
+      for (final q in s0.projectiles) {
+        if (q.id == q1.id) {
+          q0 = q;
+          break;
+        }
+      }
+      final v = ProjectileView()
+        ..id = q1.id
+        ..spell = q1.spell
+        ..owner = q1.owner
+        ..team = q1.team
+        ..dirX = q1.dirX
+        ..dirY = q1.dirY
+        ..speed = q1.speed
+        ..radius = q1.radius
+        ..castSeq = q1.castSeq;
+      if (q0 != null) {
+        v.x = lerpD(q0.x, q1.x, t);
+        v.y = lerpD(q0.y, q1.y, t);
+      } else {
+        // just spawned: extrapolate backwards along its direction
+        final back = (1 - t) * GameConfig.dt * q1.speed;
+        v.x = q1.x - q1.dirX * back;
+        v.y = q1.y - q1.dirY * back;
+      }
+      projectiles.add(v);
+    }
+
+    for (final d1 in s1.decoys) {
+      DecoyView? d0;
+      for (final d in s0.decoys) {
+        if (d.id == d1.id) {
+          d0 = d;
+          break;
+        }
+      }
+      final v = DecoyView()
+        ..id = d1.id
+        ..owner = d1.owner
+        ..dirX = d1.dirX
+        ..dirY = d1.dirY
+        ..speed = d1.speed
+        ..hp = d1.hp
+        ..maxHp = d1.maxHp
+        ..aug = d1.aug
+        ..remaining = d1.remaining
+        ..x = d0 != null ? lerpD(d0.x, d1.x, t) : d1.x
+        ..y = d0 != null ? lerpD(d0.y, d1.y, t) : d1.y;
+      decoys.add(v);
+    }
+
+    for (final m1 in s1.monsters) {
+      MonsterView? m0;
+      for (final m in s0.monsters) {
+        if (m.id == m1.id) {
+          m0 = m;
+          break;
+        }
+      }
+      final v = MonsterView()..copyFrom(m1);
+      if (m0 != null && t < 1) {
+        v.x = lerpD(m0.x, m1.x, t);
+        v.y = lerpD(m0.y, m1.y, t);
+        v.aim = lerpAngle(m0.aim, m1.aim, t);
+        v.hp = lerpD(m0.hp, m1.hp, t);
+      }
+      monsters.add(v);
+    }
+
+    final z0 = s0.zone, z1 = s1.zone;
+    zone
+      ..x = lerpD(z0.x, z1.x, t)
+      ..y = lerpD(z0.y, z1.y, t)
+      ..r = lerpD(z0.r, z1.r, t)
+      ..toX = z1.toX
+      ..toY = z1.toY
+      ..toR = z1.toR
+      ..phase = z1.phase
+      ..shrinking = z1.shrinking
+      ..timer = z1.timer
+      ..dps = z1.dps;
+
+    for (final s in _buffer) {
+      if (s.tick > _deliveredTick && s.tick <= rt) {
+        events.addAll(s.events);
+        _deliveredTick = s.tick;
+      }
+    }
+  }
+
+  /// Snapshot used for slowly-changing things (areas, loot, walls...).
+  Snapshot? get display {
+    if (_buffer.isEmpty) return null;
+    for (var i = _buffer.length - 1; i >= 0; i--) {
+      if (_buffer[i].tick <= renderTick + 1) return _buffer[i];
+    }
+    return _buffer.first;
+  }
+
+  int get pendingInputs => _pending.length;
+}

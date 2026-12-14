@@ -1,0 +1,1447 @@
+import 'dart:math' as math;
+
+import '../data/config.dart';
+import '../data/heroes.dart';
+import '../data/items.dart';
+import '../data/monsters.dart';
+import '../data/props.dart';
+import '../data/spells.dart';
+import '../map/game_map.dart';
+import '../util/geom.dart';
+import '../util/rng.dart';
+import 'collider.dart';
+import 'entities.dart';
+import 'events.dart';
+import 'input.dart';
+import 'player_sim.dart';
+
+part 'world_jungle.dart';
+part 'world_props.dart';
+
+/// Authoritative simulation of a match. Deterministic for a given seed and
+/// input sequence.
+class World implements CastSink {
+  static const double dt = GameConfig.dt;
+
+  final GameMap map;
+  final GameMode mode;
+  final int seed;
+  final Rng rng;
+
+  int tick = 0;
+  double time = -GameConfig.startCountdown;
+
+  final List<Player> players = [];
+  final Map<int, Player> _byId = {};
+  final List<Projectile> projectiles = [];
+  final List<AreaEffect> areas = [];
+  final List<IceWall> walls = [];
+  final List<TempBush> tempBushes = [];
+  final List<Decoy> decoys = [];
+  final List<LootDrop> loot = [];
+  late final List<bool> chestOpened;
+  final Map<int, double> runestoneCooldown = {};
+  final ZoneState zone = ZoneState();
+  final List<GameEvent> events = [];
+  late final SimCollider collider;
+
+  int _nextId = 1;
+  bool ended = false;
+  int winnerTeam = -1;
+  double _zoneAcc = 0;
+
+  /// Tutorial switches: no shrinking zone, no victory check.
+  bool zoneEnabled = true;
+  bool endless = false;
+
+  /// Tutorial: this player never drops below 1 HP (-1 = nobody).
+  int protectedId = -1;
+
+  /// Jungle camps and epic monsters (off in the tutorial).
+  bool jungleEnabled = true;
+  final List<Monster> monsters = [];
+
+  /// Seconds before each camp (re)spawns (<= 0: alive).
+  late final List<double> campTimers;
+
+  /// Seconds before each epic lair spawns its monster (<= 0: alive / waiting).
+  late final List<double> epicTimers;
+  final List<_Bolt> _bolts = [];
+
+  /// Map props: regrowth countdown (0 = ripe), crystal fuse and its owner.
+  late final List<double> propTimers;
+  late final List<double> propFuse;
+  late final List<int> propFuseOwner;
+  final List<RevealZone> reveals = [];
+
+  /// Wind runes: time before each player can be launched again.
+  final Map<int, double> runeCooldown = {};
+  final Map<int, Set<int>> _dashHits = {};
+
+  World({required this.map, required this.mode, required this.seed})
+      : rng = Rng(seed ^ 0x5EED) {
+    chestOpened = List.filled(map.chests.length, false);
+    collider = SimCollider(map, walls);
+    for (final id in map.runestones) {
+      runestoneCooldown[id] = 0;
+    }
+    zone.phases = mode.zonePhases;
+    _initZone();
+    _spawnGroundLoot();
+    campTimers = List.filled(map.camps.length, 0.01);
+    propTimers = List.filled(map.props.length, 0);
+    propFuse = List.filled(map.props.length, 0);
+    propFuseOwner = List.filled(map.props.length, -1);
+    epicTimers = [
+      for (final l in map.lairs)
+        GameConfig.epicFirstSpawn[l.type % GameConfig.epicFirstSpawn.length] * mode.pace
+    ];
+  }
+
+  bool get started => time >= 0;
+  Player? byId(int id) => _byId[id];
+  int nextId() => _nextId++;
+
+  // ================================================================ setup
+
+  Player addPlayer(String name, int team, HeroDef hero, {bool isBot = false}) {
+    final id = players.length;
+    final members = players.where((p) => p.team == team).length;
+    final spawnCount = map.spawns.length ~/ 2;
+    final step = math.max(1, spawnCount ~/ math.max(1, mode.teamCount));
+    final si = mode.teamCount <= spawnCount
+        ? (team * spawnCount ~/ math.max(1, mode.teamCount)) % spawnCount
+        : (team * step) % spawnCount;
+    var x = map.spawns[si * 2], y = map.spawns[si * 2 + 1];
+    if (members > 0) {
+      final a = members * tau / 4;
+      x += math.cos(a) * 70;
+      y += math.sin(a) * 70;
+    }
+    final (px, py) = map.pushOut(x, y, hero.radius);
+    final p = Player(
+        id: id,
+        name: name,
+        team: team,
+        hero: hero,
+        x: px,
+        y: py,
+        isBot: isBot);
+    p.aim = math.atan2(map.centerY - py, map.centerX - px);
+    players.add(p);
+    _byId[id] = p;
+    return p;
+  }
+
+  void _spawnGroundLoot() {
+    for (var i = 0; i < map.lootSpots.length; i += 2) {
+      final item = rng.weighted(Items.groundWeights);
+      loot.add(LootDrop(nextId(), LootDrop.item, item, map.lootSpots[i],
+          map.lootSpots[i + 1]));
+    }
+  }
+
+  // ================================================================ tick
+
+  /// Clears the events of the previous tick. Call before applying inputs.
+  void beginTick() => events.clear();
+
+  void applyInput(Player p, PlayerInput input) {
+    final pick = input.pick >= 0 && input.pick < p.augChoices.length ? p.augChoices[input.pick] : -1;
+    PlayerSim.step(p, input, collider, this, started: started && !ended);
+    if (pick >= 0 && p.augChoices.isEmpty) {
+      events.add(GameEvent(EventType.augPicked,
+          a: p.id, x: p.x, y: p.y, extra: pick, value: p.augLevels[pick].toDouble()));
+    }
+  }
+
+  /// Advances everything that is not driven by player input.
+  void update() {
+    if (started && !ended) {
+      _updateProjectiles();
+      _updateDecoys();
+      if (jungleEnabled) this._updateJungle();
+      if (map.props.isNotEmpty) this._updateProps();
+      _updateAreas();
+      _updateWalls();
+      _updateStatuses();
+      _updateChannels();
+      if (zoneEnabled) _updateZone();
+      _updatePickups();
+      _updateDowned();
+      this._updateProgression();
+      _updateLives();
+      if (!endless) _checkWin();
+    }
+    tick++;
+    time += dt;
+  }
+
+  // ================================================================ casts
+
+  @override
+  void onCast(Player p, CastInfo c) {
+    final spell = c.spell;
+    events.add(GameEvent(EventType.cast,
+        a: p.id,
+        x: c.originX,
+        y: c.originY,
+        x2: c.targetX,
+        y2: c.targetY,
+        value: c.angle,
+        extra: spell.index));
+    final mul = p.damageMul * p.rankMul(c.slot);
+    switch (spell.kind) {
+      case SpellKind.projectile:
+        _spawnProjectile(p, spell, c.dirX, c.dirY, mul, c.charge, c.seq);
+      case SpellKind.volley:
+        final n = math.max(1, spell.count);
+        for (var i = 0; i < n; i++) {
+          final a = c.angle + (n == 1 ? 0 : -spell.angle / 2 + spell.angle * i / (n - 1));
+          _spawnProjectile(p, spell, math.cos(a), math.sin(a), mul, 0, c.seq);
+        }
+      case SpellKind.melee:
+        var range = spell.range;
+        var dmg = spell.damage * mul;
+        if (c.empowered) {
+          range *= p.hero.passive.c;
+          dmg += p.hero.passive.b * mul;
+          events.add(GameEvent(EventType.runeStrike,
+              a: p.id, x: p.x, y: p.y, value: c.angle));
+        }
+        for (final t in players) {
+          if (!_isEnemy(p, t)) continue;
+          if (!inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) {
+            continue;
+          }
+          final dealt = _hit(p, t, spell, dmg);
+          if (c.empowered) _applyEffect(p, t, StatusEffect.stun, 0, p.hero.passive.a);
+          if (spell.lifeSteal > 0 && dealt > 0) _heal(p, dealt * spell.lifeSteal);
+          events.add(GameEvent(EventType.hit,
+              a: t.id, x: t.x, y: t.y, extra: spell.index));
+        }
+        this._monstersCone(p, c.angle, spell.angle, range, dmg, spell, basic: c.slot == 0);
+        this._propsCone(p, c.angle, spell.angle, range);
+      case SpellKind.cone:
+        for (final t in players) {
+          if (!_isEnemy(p, t)) continue;
+          if (!inCone(p.x, p.y, c.angle, spell.angle, spell.range * p.rangeMul,
+              t.x, t.y, t.radius)) {
+            continue;
+          }
+          _hit(p, t, spell, spell.damage * mul);
+          _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+          events.add(GameEvent(EventType.hit,
+              a: t.id, x: t.x, y: t.y, extra: spell.index));
+        }
+        this._monstersCone(p, c.angle, spell.angle, spell.range * p.rangeMul, spell.damage * mul, spell);
+        this._propsCone(p, c.angle, spell.angle, spell.range * p.rangeMul);
+      case SpellKind.blast:
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.blast,
+            x: c.targetX,
+            y: c.targetY,
+            radius: spell.radius,
+            delay: spell.delay,
+            remaining: spell.delay,
+            duration: spell.delay,
+            damage: spell.damage * mul));
+      case SpellKind.rain:
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.rain,
+            x: c.targetX,
+            y: c.targetY,
+            radius: spell.radius,
+            delay: spell.delay,
+            remaining: spell.duration + spell.delay,
+            duration: spell.duration + spell.delay,
+            damage: spell.damage * mul));
+      case SpellKind.heal:
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.heal,
+            x: c.targetX,
+            y: c.targetY,
+            radius: spell.radius,
+            delay: 0,
+            remaining: spell.duration,
+            duration: spell.duration,
+            damage: spell.amount));
+        if (spell.bushRadius > 0) {
+          tempBushes.add(TempBush(nextId(), p.id, c.targetX, c.targetY,
+              spell.bushRadius, spell.bushDuration));
+        }
+      case SpellKind.wall:
+        final px = -c.dirY, py = c.dirX;
+        final half = spell.length / 2;
+        final w = IceWall(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            x1: c.targetX - px * half,
+            y1: c.targetY - py * half,
+            x2: c.targetX + px * half,
+            y2: c.targetY + py * half,
+            radius: spell.radius,
+            remaining: spell.duration);
+        walls.add(w);
+        if (p.recastSlot == c.slot) p.recastRef = w.id;
+      case SpellKind.dash:
+        _dashHits[p.id] = <int>{};
+      case SpellKind.blink:
+        events.add(GameEvent(EventType.blink,
+            a: p.id, x: c.originX, y: c.originY, x2: p.x, y2: p.y));
+      case SpellKind.transform:
+        events.add(GameEvent(EventType.transform, a: p.id, x: p.x, y: p.y));
+      case SpellKind.decoy:
+        decoys.add(Decoy(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            x: c.originX,
+            y: c.originY,
+            dirX: c.dirX,
+            dirY: c.dirY,
+            speed: spell.range / spell.amount,
+            remaining: spell.amount,
+            hp: p.hp,
+            maxHp: p.maxHp));
+      case SpellKind.trap:
+        final mine = [
+          for (final a in areas)
+            if (a.owner == p.id && a.kind == AreaKind.trap) a
+        ];
+        if (mine.length >= spell.count) areas.remove(mine.first);
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.trap,
+            x: c.targetX,
+            y: c.targetY,
+            radius: spell.radius,
+            delay: spell.delay,
+            remaining: spell.duration,
+            duration: spell.duration,
+            damage: spell.damage * mul));
+      case SpellKind.smoke:
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.smoke,
+            x: c.targetX,
+            y: c.targetY,
+            radius: spell.radius,
+            delay: spell.delay,
+            remaining: spell.duration + spell.delay,
+            duration: spell.duration + spell.delay,
+            damage: 0));
+      case SpellKind.stealth:
+      case SpellKind.buff:
+      case SpellKind.barrier:
+        break;
+    }
+  }
+
+  // ================================================================ decoys
+
+  void _updateDecoys() {
+    for (var i = decoys.length - 1; i >= 0; i--) {
+      final d = decoys[i];
+      final owner = _byId[d.owner]!;
+      d.remaining -= dt;
+      if (d.speed > 0) {
+        final ex = d.dirX * d.speed * dt, ey = d.dirY * d.speed * dt;
+        final (nx, ny) = collider.resolve(d.x + ex, d.y + ey, owner.radius);
+        if (dist(d.x, d.y, nx, ny) < math.sqrt(ex * ex + ey * ey) * 0.3) {
+          d.speed = 0;
+        }
+        d.x = nx;
+        d.y = ny;
+      }
+      var trigger = d.remaining <= 0;
+      if (!trigger) {
+        for (final t in players) {
+          if (!t.active || t.team == d.team) continue;
+          if (dist2(d.x, d.y, t.x, t.y) < sqr(70 + t.radius)) {
+            trigger = true;
+            break;
+          }
+        }
+      }
+      if (trigger) _shatterDecoy(i);
+    }
+  }
+
+  void _shatterDecoy(int index) {
+    final d = decoys.removeAt(index);
+    final owner = _byId[d.owner]!;
+    final spell = Spells.mirage;
+    events.add(GameEvent(EventType.decoyShatter,
+        a: d.owner, x: d.x, y: d.y, value: spell.radius));
+    for (final t in players) {
+      if (!_isEnemy(owner, t)) continue;
+      if (dist2(d.x, d.y, t.x, t.y) > sqr(spell.radius + t.radius)) continue;
+      _hit(owner, t, spell, spell.damage * owner.damageMul);
+      _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+    }
+  }
+
+  @override
+  void onRecast(Player p, int slot, SpellDef spell, double fromX, double fromY) {
+    if (spell.kind == SpellKind.blink) {
+      events.add(GameEvent(EventType.blink,
+          a: p.id, x: fromX, y: fromY, x2: p.x, y2: p.y));
+      return;
+    }
+    if (spell.kind == SpellKind.wall) {
+      final idx = walls.indexWhere((w) => w.id == p.recastRef);
+      if (idx < 0) return;
+      final w = walls.removeAt(idx);
+      events.add(GameEvent(EventType.wallShatter,
+          a: p.id, x: w.x1, y: w.y1, x2: w.x2, y2: w.y2));
+      for (final t in players) {
+        if (!_isEnemy(p, t)) continue;
+        if (segPointDist2(w.x1, w.y1, w.x2, w.y2, t.x, t.y) <=
+            sqr(spell.recastRadius + t.radius)) {
+          _hit(p, t, spell, spell.recastDamage * p.damageMul);
+        }
+      }
+    }
+  }
+
+  @override
+  void onDashStep(Player p, double fromX, double fromY) {
+    final spell = Spells.byIndex(p.dashSpell);
+    if (spell.trailDps > 0) {
+      p.trailAcc += dist(fromX, fromY, p.x, p.y);
+      if (p.trailAcc >= 30 || p.dashTimer <= 0) {
+        p.trailAcc = 0;
+        areas.add(AreaEffect(
+            id: nextId(),
+            owner: p.id,
+            team: p.team,
+            spell: spell.index,
+            kind: AreaKind.trail,
+            x: p.x,
+            y: p.y,
+            radius: spell.radius,
+            delay: 0,
+            remaining: spell.trailDuration,
+            duration: spell.trailDuration,
+            damage: spell.trailDps * p.damageMul));
+      }
+    }
+    if (spell.damage > 0) {
+      final hits = _dashHits.putIfAbsent(p.id, () => <int>{});
+      for (final t in players) {
+        if (!_isEnemy(p, t) || hits.contains(t.id)) continue;
+        if (dist2(p.x, p.y, t.x, t.y) <= sqr(spell.radius + t.radius)) {
+          hits.add(t.id);
+          _hit(p, t, spell, spell.damage * p.damageMul);
+          _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+          events.add(GameEvent(EventType.hit,
+              a: t.id, x: t.x, y: t.y, extra: spell.index));
+        }
+      }
+      for (final m in List.of(monsters)) {
+        if (hits.contains(m.id)) continue;
+        if (dist2(p.x, p.y, m.x, m.y) <= sqr(spell.radius + m.radius)) {
+          hits.add(m.id);
+          this._hitMonster(p, m, spell.damage * p.damageMul, spell);
+        }
+      }
+    }
+  }
+
+  @override
+  void onInteract(Player p) {
+    // Closest closed chest in range.
+    var best = -1;
+    var bestD = GameConfig.chestRange;
+    for (final ch in map.chests) {
+      if (chestOpened[ch.id]) continue;
+      final d = dist(p.x, p.y, ch.x, ch.y);
+      if (d < bestD) {
+        bestD = d;
+        best = ch.id;
+      }
+    }
+    if (best >= 0) {
+      p.channel = Channel.chest;
+      p.channelTime = 0;
+      p.channelTotal = GameConfig.chestOpenTime;
+      p.channelRef = best;
+      return;
+    }
+    final stone = runestoneNear(p.x, p.y);
+    if (stone >= 0) {
+      p.channel = Channel.runestone;
+      p.channelTime = 0;
+      p.channelTotal = GameConfig.runestoneChannel;
+      p.channelRef = stone;
+    }
+  }
+
+  /// Ready echo stone in interaction range, or -1.
+  int runestoneNear(double x, double y) {
+    for (final id in map.runestones) {
+      if ((runestoneCooldown[id] ?? 0) > 0) continue;
+      if (map.obstacle(id).distTo(x, y) <= GameConfig.chestRange - 20) return id;
+    }
+    return -1;
+  }
+
+  /// Closed chest in interaction range, or -1.
+  int chestNear(double x, double y) {
+    for (final ch in map.chests) {
+      if (!chestOpened[ch.id] &&
+          dist(x, y, ch.x, ch.y) < GameConfig.chestRange) {
+        return ch.id;
+      }
+    }
+    return -1;
+  }
+
+  void _spawnProjectile(Player p, SpellDef spell, double dx, double dy,
+      double mul, double charge, int seq) {
+    final range = spell.range * p.rangeMul * (1 + charge * spell.chargeRange);
+    projectiles.add(Projectile(
+      id: nextId(),
+      owner: p.id,
+      team: p.team,
+      spell: spell.index,
+      x: p.x + dx * (p.radius * 0.8),
+      y: p.y + dy * (p.radius * 0.8),
+      dirX: dx,
+      dirY: dy,
+      speed: spell.speed * (1 + charge * 0.3),
+      radius: spell.radius * (1 + charge * 0.4),
+      remaining: range,
+      damage: spell.damage * mul * (1 + charge * spell.chargeDamage),
+      castSeq: seq,
+      pierce: spell.pierce,
+    ));
+  }
+
+  // ================================================================ systems
+
+  void _updateProjectiles() {
+    for (var i = projectiles.length - 1; i >= 0; i--) {
+      final pr = projectiles[i];
+      final stepLen = pr.speed * dt;
+      final n = math.max(1, (stepLen / 12).ceil());
+      final sub = stepLen / n;
+      var dead = false;
+      for (var s = 0; s < n && !dead; s++) {
+        pr.x += pr.dirX * sub;
+        pr.y += pr.dirY * sub;
+        pr.remaining -= sub;
+        pr.traveled += sub;
+        if (map.circleBlocked(pr.x, pr.y, pr.radius * 0.5) ||
+            collider.wallAt(pr.x, pr.y, pr.radius * 0.5) != null) {
+          events.add(GameEvent(EventType.projectileEnd,
+              x: pr.x, y: pr.y, extra: pr.spell));
+          dead = true;
+          break;
+        }
+        final owner = _byId[pr.owner]!;
+        for (final t in players) {
+          if (!t.alive || t.team == pr.team || pr.hits.contains(t.id)) continue;
+          // Frontal barrier.
+          if (t.barrierTimer > 0 && !t.downed) {
+            final d = dist(pr.x, pr.y, t.x, t.y);
+            if (d <= t.radius + 34 + pr.radius) {
+              final a = math.atan2(pr.y - t.y, pr.x - t.x);
+              if (wrapAngle(a - t.aim).abs() <= Spells.bulwark.angle / 2) {
+                events.add(GameEvent(EventType.blockProjectile,
+                    a: t.id, x: pr.x, y: pr.y));
+                _gainRune(t);
+                dead = true;
+                break;
+              }
+            }
+          }
+          if (dist2(pr.x, pr.y, t.x, t.y) > sqr(t.radius + pr.radius)) continue;
+          var dmg = pr.damage;
+          final passive = owner.hero.passive;
+          if (passive.kind == PassiveKind.longshot && pr.traveled >= passive.a) {
+            dmg *= 1 + passive.b;
+          }
+          final spell = pr.def;
+          _hit(owner, t, spell, dmg);
+          _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+          if (identical(spell, Spells.zenithArrow) || spell.id == Spells.zenithArrow.id) {
+            t.teamReveal[owner.team] = 4;
+          }
+          events.add(GameEvent(EventType.hit,
+              a: t.id, x: pr.x, y: pr.y, extra: pr.spell));
+          if (pr.pierce) {
+            pr.hits.add(t.id);
+          } else {
+            dead = true;
+            break;
+          }
+        }
+        if (!dead && monsters.isNotEmpty) {
+          for (final m in List.of(monsters)) {
+            if (pr.hits.contains(m.id)) continue;
+            if (dist2(pr.x, pr.y, m.x, m.y) > sqr(m.radius + pr.radius)) continue;
+            var dmg = pr.damage;
+            final passive = owner.hero.passive;
+            if (passive.kind == PassiveKind.longshot && pr.traveled >= passive.a) {
+              dmg *= 1 + passive.b;
+            }
+            this._hitMonster(owner, m, dmg, pr.def, basic: pr.def.index == owner.hero.basic.index);
+            events.add(GameEvent(EventType.hit, a: -1, x: pr.x, y: pr.y, extra: pr.spell));
+            if (pr.pierce) {
+              pr.hits.add(m.id);
+            } else {
+              dead = true;
+              break;
+            }
+          }
+        }
+        if (!dead && map.props.isNotEmpty && this._propsProjectile(owner, pr.x, pr.y, pr.radius, pr.dirX, pr.dirY)) {
+          events.add(GameEvent(EventType.projectileEnd, x: pr.x, y: pr.y, extra: pr.spell));
+          if (!pr.pierce) dead = true;
+        }
+        if (!dead) {
+          for (var k = 0; k < decoys.length; k++) {
+            final d = decoys[k];
+            if (d.team == pr.team) continue;
+            if (dist2(pr.x, pr.y, d.x, d.y) > sqr(26 + pr.radius)) continue;
+            events.add(GameEvent(EventType.projectileEnd,
+                x: pr.x, y: pr.y, extra: pr.spell));
+            _shatterDecoy(k);
+            dead = true;
+            break;
+          }
+        }
+        if (!dead && pr.remaining <= 0) {
+          events.add(GameEvent(EventType.projectileEnd,
+              x: pr.x, y: pr.y, extra: pr.spell, value: 1));
+          dead = true;
+        }
+      }
+      if (dead) projectiles.removeAt(i);
+    }
+  }
+
+  void _updateAreas() {
+    for (var i = areas.length - 1; i >= 0; i--) {
+      final a = areas[i];
+      final owner = _byId[a.owner]!;
+      final spell = a.def;
+      if (a.delay > 0) {
+        a.delay -= dt;
+        a.remaining -= dt;
+        if (a.delay > 0) continue;
+        if (a.kind == AreaKind.blast) {
+          events.add(GameEvent(EventType.explosion,
+              x: a.x, y: a.y, value: a.radius, extra: a.spell));
+          for (final t in players) {
+            if (!_isEnemy(owner, t)) continue;
+            if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius)) continue;
+            _hit(owner, t, spell, a.damage);
+            _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+          }
+          this._monstersCircle(owner, a.x, a.y, a.radius, a.damage, spell);
+          this._propsCircle(owner, a.x, a.y, a.radius);
+          areas.removeAt(i);
+          continue;
+        }
+      } else {
+        a.remaining -= dt;
+      }
+      a.tickTimer -= dt;
+      if (a.tickTimer <= 0) {
+        switch (a.kind) {
+          case AreaKind.rain:
+            a.tickTimer += spell.tick;
+            for (var k = 0; k < 3; k++) {
+              final ang = rng.angle();
+              final d = math.sqrt(rng.nextDouble()) * a.radius * 0.9;
+              events.add(GameEvent(EventType.meteor,
+                  x: a.x + math.cos(ang) * d, y: a.y + math.sin(ang) * d));
+            }
+            for (final t in players) {
+              if (!_isEnemy(owner, t)) continue;
+              if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius)) continue;
+              _hit(owner, t, spell, a.damage);
+            }
+            this._monstersCircle(owner, a.x, a.y, a.radius, a.damage, spell);
+            this._propsCircle(owner, a.x, a.y, a.radius);
+          case AreaKind.trail:
+            const interval = 0.25;
+            a.tickTimer += interval;
+            for (final t in players) {
+              if (!_isEnemy(owner, t)) continue;
+              if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius * 0.5)) {
+                continue;
+              }
+              _hit(owner, t, spell, a.damage * interval);
+            }
+            this._monstersCircle(owner, a.x, a.y, a.radius, a.damage * interval, spell);
+          case AreaKind.heal:
+            a.tickTimer += spell.tick;
+            for (final t in players) {
+              if (!t.active || t.team != a.team) continue;
+              if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius)) continue;
+              _heal(t, a.damage * spell.tick);
+            }
+          case AreaKind.trap:
+            a.tickTimer = 0;
+            for (final t in players) {
+              if (!t.active || t.team == a.team) continue;
+              if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius * 0.5)) {
+                continue;
+              }
+              events.add(GameEvent(EventType.trapTrigger,
+                  a: t.id, b: owner.id, x: a.x, y: a.y, value: a.radius));
+              _hit(owner, t, spell, a.damage);
+              _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+              t.teamReveal[owner.team] = 3;
+              a.remaining = 0;
+              break;
+            }
+          case AreaKind.smoke:
+          case AreaKind.blast:
+            a.tickTimer = 99;
+        }
+      }
+      if (a.remaining <= 0) areas.removeAt(i);
+    }
+  }
+
+  void _updateWalls() {
+    for (var i = walls.length - 1; i >= 0; i--) {
+      walls[i].remaining -= dt;
+      if (walls[i].remaining <= 0) walls.removeAt(i);
+    }
+    for (var i = tempBushes.length - 1; i >= 0; i--) {
+      tempBushes[i].remaining -= dt;
+      if (tempBushes[i].remaining <= 0) tempBushes.removeAt(i);
+    }
+    for (final id in map.runestones) {
+      final cd = runestoneCooldown[id] ?? 0;
+      if (cd > 0) runestoneCooldown[id] = cd - dt;
+    }
+  }
+
+  void _updateStatuses() {
+    for (final p in players) {
+      if (!p.alive) continue;
+      if (p.slowTimer > 0) p.slowTimer -= dt;
+      if (p.rootTimer > 0) p.rootTimer -= dt;
+      if (p.freezeTimer > 0) p.freezeTimer -= dt;
+      if (p.stunTimer > 0) p.stunTimer -= dt;
+      if (p.silenceTimer > 0) p.silenceTimer -= dt;
+      if (p.burnGate > 0) p.burnGate -= dt;
+      if (p.chillGate > 0) p.chillGate -= dt;
+      if (p.chillImmune > 0) p.chillImmune -= dt;
+      if (p.runeGate > 0) p.runeGate -= dt;
+      if (p.wardCooldown > 0) p.wardCooldown -= dt;
+
+      if (p.burnStacks > 0) {
+        p.burnTimer -= dt;
+        p.burnTick += dt;
+        if (p.burnTick >= 0.5) {
+          p.burnTick -= 0.5;
+          final src = _byId[p.burnOwner];
+          final dps = Heroes.pyra.passive.a * p.burnStacks;
+          _damage(src, p, dps * 0.5 * (src?.damageMul ?? 1), -2, passive: true);
+        }
+        if (p.burnTimer <= 0) {
+          p.burnStacks = 0;
+          p.burnTick = 0;
+        }
+      }
+      if (p.chillStacks > 0) {
+        p.chillTimer -= dt;
+        if (p.chillTimer <= 0) p.chillStacks = 0;
+      }
+      if (p.markTimer > 0) {
+        p.markTimer -= dt;
+        if (p.markTimer <= 0 && p.markOwner >= 0) {
+          final src = _byId[p.markOwner];
+          final m = Spells.mark;
+          final dmg = (m.amount + p.markStored * m.amount2) * (src?.damageMul ?? 1);
+          p.markOwner = -1;
+          p.markStored = 0;
+          events.add(GameEvent(EventType.markDetonate, a: p.id, x: p.x, y: p.y));
+          if (p.alive) _damage(src, p, dmg, m.index, passive: true);
+        }
+      }
+      if (p.teamReveal.isNotEmpty) {
+        p.teamReveal.updateAll((k, v) => v - dt);
+        p.teamReveal.removeWhere((k, v) => v <= 0);
+      }
+
+      // Bush membership.
+      var patch = map.bushAt(p.x, p.y);
+      if (patch < 0) {
+        for (final b in tempBushes) {
+          if (dist2(p.x, p.y, b.x, b.y) < b.r * b.r * 0.85) {
+            patch = b.patch;
+            break;
+          }
+        }
+      }
+      p.bushPatch = patch;
+
+      // Smoke clouds.
+      var smoke = -1;
+      for (final a in areas) {
+        if (a.kind != AreaKind.smoke || a.delay > 0) continue;
+        if (dist2(p.x, p.y, a.x, a.y) < a.radius * a.radius) {
+          smoke = a.team;
+          if (smoke == p.team) break;
+        }
+      }
+      p.smokeTeam = smoke;
+
+      if (p.active) {
+        if (patch >= 0 && p.hero.passive.kind == PassiveKind.sap) {
+          p.hp = math.min(p.maxHp, p.hp + p.maxHp * p.hero.passive.a * dt);
+        }
+        p.ult = math.min(100, p.ult + p.ultRate * dt);
+        final regen = p.augValue(Items.augRegen);
+        if (regen > 0 && time - p.lastDamageTime > GameConfig.outOfCombatDelay && p.hp < p.maxHp) {
+          p.hp = math.min(p.maxHp, p.hp + regen * dt);
+        }
+      }
+    }
+  }
+
+  void _updateChannels() {
+    for (final p in players) {
+      if (!p.active || p.channel == Channel.none) continue;
+      p.channelTime += dt;
+      if (p.channelTime < p.channelTotal) continue;
+      final kind = p.channel;
+      p.channel = Channel.none;
+      switch (kind) {
+        case Channel.potion:
+          final slot = p.channelRef;
+          if (slot < 0 || slot >= p.consumables.length) break;
+          final idx = p.consumables[slot];
+          if (idx < 0) break;
+          final item = Items.byIndex(idx);
+          p.consumables[slot] = -1;
+          if (item.effect == ConsumableEffect.heal) {
+            _heal(p, item.value);
+          } else if (item.effect == ConsumableEffect.shield) {
+            final cap = math.max(p.maxShield, item.value);
+            p.shield = math.min(cap, p.shield + item.value);
+          } else if (item.effect == ConsumableEffect.mana) {
+            p.mana = math.min(p.maxMana, p.mana + item.value);
+          }
+          events.add(GameEvent(EventType.consume, a: p.id, x: p.x, y: p.y, extra: idx));
+        case Channel.chest:
+          _openChest(p.channelRef);
+        case Channel.runestone:
+          _activateRunestone(p, p.channelRef);
+      }
+    }
+  }
+
+  void _openChest(int id) {
+    if (id < 0 || id >= chestOpened.length || chestOpened[id]) return;
+    chestOpened[id] = true;
+    final ch = map.chests[id];
+    events.add(GameEvent(EventType.chestOpen, x: ch.x, y: ch.y, extra: id));
+    // Two pieces of gear/potions plus augment orbs.
+    final drops = [
+      rng.weighted(Items.chestWeights),
+      rng.weighted(Items.chestWeights),
+    ];
+    this._dropOrbs(ch.x, ch.y, GameConfig.chestOrbs, 30);
+    final base = rng.angle();
+    for (var k = 0; k < drops.length; k++) {
+      final a = base + k * tau / drops.length;
+      final (x, y) = map.pushOut(ch.x + math.cos(a) * 55, ch.y + math.sin(a) * 55, 16);
+      loot.add(LootDrop(nextId(), LootDrop.item, drops[k], x, y));
+    }
+  }
+
+  void _activateRunestone(Player p, int id) {
+    if ((runestoneCooldown[id] ?? 0) > 0) return;
+    runestoneCooldown[id] = GameConfig.runestoneCooldown;
+    final o = map.obstacle(id);
+    events.add(GameEvent(EventType.scan,
+        a: p.id, x: o.x, y: o.y, value: GameConfig.scanRadius, extra: p.team));
+    for (final t in players) {
+      if (!t.alive || t.team == p.team) continue;
+      if (dist(o.x, o.y, t.x, t.y) <= GameConfig.scanRadius) {
+        t.teamReveal[p.team] = GameConfig.scanDuration;
+      }
+    }
+  }
+
+  void _initZone() {
+    zone.x = zone.fromX = map.centerX;
+    zone.y = zone.fromY = map.centerY;
+    zone.r = zone.fromR = map.width * GameConfig.zoneInitialFraction;
+    zone.phase = 0;
+    zone.shrinking = false;
+    zone.timer = zone.phases[0].wait;
+    _pickNextZone();
+  }
+
+  void _pickNextZone() {
+    final ph = zone.phases[zone.phase];
+    final r0 = map.width * GameConfig.zoneInitialFraction;
+    final nextR = r0 * ph.radiusFraction;
+    final maxOff = math.max(0.0, zone.r - nextR) * 0.8;
+    final a = rng.angle();
+    final d = rng.range(0, zone.phase == 0 ? maxOff * 0.4 : maxOff);
+    final lim = math.min(nextR, map.width / 2);
+    zone.toX = clampD(zone.x + math.cos(a) * d, lim, map.width - lim);
+    zone.toY = clampD(zone.y + math.sin(a) * d, lim, map.height - lim);
+    zone.toR = nextR;
+  }
+
+  void _updateZone() {
+    if (!zone.finished) {
+      final ph = zone.phases[zone.phase];
+      zone.timer -= dt;
+      if (!zone.shrinking) {
+        if (zone.timer <= 0) {
+          zone.shrinking = true;
+          zone.timer = ph.shrink;
+          zone.fromX = zone.x;
+          zone.fromY = zone.y;
+          zone.fromR = zone.r;
+          events.add(GameEvent(EventType.zoneShrink, extra: zone.phase));
+        }
+      } else {
+        final t = clampD(1 - zone.timer / ph.shrink, 0, 1);
+        zone.x = lerpD(zone.fromX, zone.toX, t);
+        zone.y = lerpD(zone.fromY, zone.toY, t);
+        zone.r = lerpD(zone.fromR, zone.toR, t);
+        if (zone.timer <= 0) {
+          zone.phase++;
+          zone.shrinking = false;
+          if (!zone.finished) {
+            zone.timer = zone.phases[zone.phase].wait;
+            _pickNextZone();
+          }
+        }
+      }
+    }
+    _zoneAcc += dt;
+    if (_zoneAcc >= GameConfig.zoneDamageInterval) {
+      _zoneAcc -= GameConfig.zoneDamageInterval;
+      final dmg = zone.dps * GameConfig.zoneDamageInterval;
+      for (final p in players) {
+        if (!p.alive) continue;
+        if (dist(p.x, p.y, zone.x, zone.y) > zone.r) {
+          _damage(null, p, dmg, -1, passive: true, ignoreShield: true);
+        }
+      }
+    }
+  }
+
+  void _updatePickups() {
+    for (final p in players) {
+      if (!p.active) continue;
+      for (var i = loot.length - 1; i >= 0; i--) {
+        final l = loot[i];
+        if (dist2(p.x, p.y, l.x, l.y) > sqr(GameConfig.pickupRadius)) continue;
+        if (_tryPickup(p, l)) loot.removeAt(i);
+      }
+    }
+  }
+
+  bool _tryPickup(Player p, LootDrop l) {
+    if (l.kind == LootDrop.fruit) {
+      _heal(p, p.maxHp * Props.fruitHeal);
+      p.mana = math.min(p.maxMana, p.mana + p.maxMana * Props.fruitMana);
+      events.add(GameEvent(EventType.fruitPickup, a: p.id, x: l.x, y: l.y));
+      return true;
+    }
+    if (l.kind == LootDrop.orb) {
+      p.orbs += l.index;
+      events.add(GameEvent(EventType.orbPickup, a: p.id, x: l.x, y: l.y, value: l.index.toDouble()));
+      return true;
+    }
+    if (l.kind == LootDrop.echo) {
+      if (p.echoSpell >= 0) return false;
+      p.echoSpell = l.index;
+      events.add(GameEvent(EventType.echoPickup,
+          a: p.id, x: l.x, y: l.y, extra: l.hero));
+      return true;
+    }
+    final item = Items.byIndex(l.index);
+    if (item.isAugment) {
+      final lvl = p.augLevels[item.aug];
+      if (lvl >= Items.maxAugLevel) return false;
+      p.augLevels[item.aug] = lvl + 1;
+      if (item == Items.augVitality) p.hp += item.value;
+      if (item == Items.augMana) p.mana += item.value;
+      events.add(GameEvent(EventType.pickup,
+          a: p.id, x: l.x, y: l.y, extra: l.index, value: lvl + 1.0));
+      return true;
+    }
+    if (item.isConsumable) {
+      final slot = p.consumables.indexOf(-1);
+      if (slot < 0) return false;
+      p.consumables[slot] = l.index;
+    } else {
+      final cat = item.category.index;
+      final cur = p.equip[cat];
+      if (cur >= 0 && Items.byIndex(cur).tier >= item.tier) return false;
+      if (cur >= 0) {
+        loot.add(LootDrop(nextId(), LootDrop.item, cur, l.x, l.y));
+      }
+      p.equip[cat] = l.index;
+      if (item.category == ItemCategory.armor) p.shield = item.value;
+    }
+    events.add(GameEvent(EventType.pickup,
+        a: p.id, x: l.x, y: l.y, extra: l.index));
+    return true;
+  }
+
+  void _updateDowned() {
+    for (final p in players) {
+      if (!p.alive || !p.downed) continue;
+      p.downedTimer -= dt;
+      if (p.downedTimer <= 0) {
+        _eliminate(p, _byId[p.lastHitBy]);
+        continue;
+      }
+      final helped = players.any((m) =>
+          m != p &&
+          m.team == p.team &&
+          m.active &&
+          dist(m.x, m.y, p.x, p.y) <= GameConfig.reviveRange);
+      if (helped) {
+        p.reviveProgress += dt;
+        if (p.reviveProgress >= GameConfig.reviveTime) {
+          p.downed = false;
+          p.reviveProgress = 0;
+          p.hp = p.maxHp * GameConfig.reviveHpFraction;
+          events.add(GameEvent(EventType.revived, a: p.id, x: p.x, y: p.y));
+        }
+      } else {
+        p.reviveProgress = 0;
+      }
+    }
+  }
+
+  Set<int> aliveTeams() => {
+        for (final p in players)
+          if (p.alive || p.respawning) p.team
+      };
+
+  int get aliveCount => players.where((p) => p.alive || p.respawning).length;
+
+  /// Respawns still possible (the zone is large enough).
+  bool get respawnAllowed => zone.phase < GameConfig.respawnPhases;
+  bool _livesConverted = false;
+
+  void _updateLives() {
+    for (final p in players) {
+      if (!p.respawning) continue;
+      p.respawnTimer -= dt;
+      if (p.respawnTimer <= 0) _respawn(p);
+    }
+    if (!_livesConverted && !respawnAllowed) {
+      _livesConverted = true;
+      for (final p in players) {
+        if (p.spareLives <= 0 || !p.alive) continue;
+        p.spareLives = 0;
+        final before = p.maxHp;
+        p.lastStand = true;
+        p.hp += p.maxHp - before;
+        events.add(GameEvent(EventType.lastStand, a: p.id, x: p.x, y: p.y));
+      }
+    }
+  }
+
+  /// Comes back far from the enemies, inside the zone.
+  void _respawn(Player p) {
+    final cx = zone.toR > 1 ? zone.toX : zone.x, cy = zone.toR > 1 ? zone.toY : zone.y;
+    final r = math.max(120.0, math.min(zone.r, zone.toR > 1 ? zone.toR : zone.r) * 0.85);
+    var bx = cx, by = cy, best = -1.0;
+    for (var i = 0; i < 48; i++) {
+      final a = rng.angle();
+      final d = math.sqrt(rng.nextDouble()) * r;
+      final (x, y) = map.pushOut(cx + math.cos(a) * d, cy + math.sin(a) * d, p.radius);
+      var nearest = double.infinity;
+      for (final o in players) {
+        if (o == p || !o.alive || o.team == p.team) continue;
+        nearest = math.min(nearest, dist(x, y, o.x, o.y));
+      }
+      for (final m in monsters) {
+        nearest = math.min(nearest, dist(x, y, m.x, m.y) + 300);
+      }
+      if (nearest > best) {
+        best = nearest;
+        bx = x;
+        by = y;
+      }
+    }
+    p
+      ..x = bx
+      ..y = by
+      ..alive = true
+      ..downed = false
+      ..respawnTimer = 0
+      ..hp = p.maxHp
+      ..mana = p.maxMana
+      ..shield = 0
+      ..slowTimer = 0
+      ..rootTimer = 0
+      ..freezeTimer = 0
+      ..stunTimer = 0
+      ..silenceTimer = 0
+      ..stealthTimer = 0
+      ..combatTimer = 0
+      ..placement = 0;
+    for (var i = 0; i < p.cooldowns.length; i++) {
+      p.cooldowns[i] = 0;
+    }
+    events.add(GameEvent(EventType.respawned, a: p.id, x: p.x, y: p.y));
+  }
+
+  void _checkWin() {
+    if (ended) return;
+    final teams = aliveTeams();
+    final initialTeams = {for (final p in players) p.team};
+    if (initialTeams.length < 2) return;
+    if (teams.length <= 1) {
+      ended = true;
+      winnerTeam = teams.isEmpty ? -1 : teams.first;
+      for (final p in players) {
+        if (p.team == winnerTeam) p.placement = 1;
+      }
+    }
+  }
+
+  // ================================================================ combat
+
+  bool _isEnemy(Player src, Player t) => t.alive && t.team != src.team;
+
+  /// A spell hit: damage plus the caster's passive.
+  double _hit(Player src, Player t, SpellDef spell, double amount) {
+    final dealt = _damage(src, t, amount, spell.index);
+    if (t.alive) _onSpellHit(src, t);
+    return dealt;
+  }
+
+  void _onSpellHit(Player src, Player t) {
+    final passive = src.hero.passive;
+    switch (passive.kind) {
+      case PassiveKind.burn:
+        if (t.burnGate > 0) return;
+        t.burnGate = GameConfig.stackGate;
+        t.burnStacks++;
+        t.burnTimer = passive.b;
+        t.burnOwner = src.id;
+        if (t.burnStacks >= PassiveDef.maxStacks) {
+          t.burnStacks = 0;
+          t.burnTimer = 0;
+          events.add(GameEvent(EventType.ignite, a: t.id, x: t.x, y: t.y));
+          for (final e in players) {
+            if (!_isEnemy(src, e)) continue;
+            if (dist(e.x, e.y, t.x, t.y) > GameConfig.igniteRadius + e.radius) {
+              continue;
+            }
+            _damage(src, e, passive.c * src.damageMul, -3, passive: true);
+          }
+        }
+      case PassiveKind.chill:
+        if (t.chillGate > 0 || t.chillImmune > 0) return;
+        t.chillGate = GameConfig.stackGate;
+        t.chillStacks++;
+        t.chillTimer = passive.b;
+        if (t.chillStacks >= PassiveDef.maxStacks) {
+          t.chillStacks = 0;
+          t.chillImmune = GameConfig.chillImmunity;
+          t.freezeTimer = math.max(t.freezeTimer, passive.c);
+          t.dashTimer = 0;
+          events.add(GameEvent(EventType.freeze, a: t.id, x: t.x, y: t.y));
+        }
+      case PassiveKind.runes:
+        _gainRune(src);
+      default:
+        break;
+    }
+  }
+
+  void _gainRune(Player p) {
+    if (p.hero.passive.kind != PassiveKind.runes || p.runeGate > 0) return;
+    p.runeGate = GameConfig.runeGainGate;
+    if (p.runes < PassiveDef.maxStacks) p.runes++;
+  }
+
+  void _applyEffect(Player src, Player t, StatusEffect e, double power, double duration) {
+    if (!t.alive || duration <= 0) return;
+    switch (e) {
+      case StatusEffect.none:
+        break;
+      case StatusEffect.slow:
+        if (t.slowTimer <= 0 || power >= t.slowAmount) t.slowAmount = power;
+        t.slowTimer = math.max(t.slowTimer, duration);
+      case StatusEffect.root:
+        t.rootTimer = math.max(t.rootTimer, duration);
+        t.dashTimer = 0;
+      case StatusEffect.freeze:
+        t.freezeTimer = math.max(t.freezeTimer, duration);
+        t.dashTimer = 0;
+        if (t.channel != Channel.none) t.channel = Channel.none;
+      case StatusEffect.stun:
+        t.stunTimer = math.max(t.stunTimer, duration);
+        t.dashTimer = 0;
+        if (t.channel != Channel.none) t.channel = Channel.none;
+      case StatusEffect.mark:
+        t.markTimer = duration;
+        t.markOwner = src.id;
+        t.markStored = 0;
+    }
+  }
+
+  void _heal(Player t, double amount) {
+    if (!t.active) return;
+    final before = t.hp;
+    t.hp = math.min(t.maxHp, t.hp + amount);
+    if (t.hp > before + 0.5) {
+      events.add(GameEvent(EventType.heal,
+          a: t.id, x: t.x, y: t.y, value: t.hp - before));
+    }
+  }
+
+  /// Applies damage. Returns the amount actually dealt.
+  double _damage(Player? src, Player t, double amount, int spellIdx,
+      {bool passive = false, bool ignoreShield = false}) {
+    if (!t.alive || amount <= 0) return 0;
+    if (src != null && src != t && src.team == t.team) return 0;
+    var amt = src != null ? amount * GameConfig.damageScale : amount;
+    var trueBonus = 0.0;
+    if (src != null && !passive && src != t) {
+      final sp = src.hero.passive;
+      // Critical strikes (basic attacks). Umbra out of stealth: more likely,
+      // and the bonus is true damage.
+      final basic = spellIdx == src.hero.basic.index ||
+          (src.hero.formBasic != null && spellIdx == src.hero.formBasic!.index);
+      if (basic) {
+        final assassin = sp.kind == PassiveKind.execute;
+        final fromStealth = src.strikeWindow > 0;
+        final chance = src.critChance + (assassin && fromStealth ? sp.a : 0);
+        if (rng.nextDouble() < chance) {
+          final bonus = amt * (assassin ? sp.b : GameConfig.critBonus);
+          final raw = assassin && fromStealth;
+          if (raw) {
+            trueBonus = bonus;
+          } else {
+            amt += bonus;
+          }
+          events.add(GameEvent(EventType.crit,
+              a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: raw ? 1 : 0));
+        }
+      }
+      if (src.strikeWindow > 0) {
+        if (sp.kind == PassiveKind.camouflage) {
+          // Embuscade: bonus damage and a slow.
+          amt *= 1 + sp.b;
+          if (t.slowTimer <= 0 || sp.c >= t.slowAmount) t.slowAmount = sp.c;
+          t.slowTimer = math.max(t.slowTimer, 1.5);
+        } else {
+          amt += Spells.veil.amount2 * src.damageMul;
+          t.silenceTimer = math.max(t.silenceTimer, Spells.veil.silence);
+        }
+        src.strikeWindow = 0;
+      }
+    }
+    amt *= 1 - t.hero.damageReduction;
+    if (t.epicBuff[0] > 0) amt *= 0.85;
+    if (t.transformed) amt *= 1 - Spells.wildForm.amount2;
+    if (t.barrierTimer > 0) amt *= 1 - Spells.bulwark.amount2;
+    if (t.buffTimer > 0 && t.buffSpell >= 0) {
+      amt *= 1 - Spells.byIndex(t.buffSpell).amount2;
+    }
+
+    if (t.downed) {
+      t.hp -= amt;
+    } else {
+      if (!ignoreShield && t.shield > 0) {
+        final s = math.min(t.shield, amt);
+        t.shield -= s;
+        t.hp -= amt - s;
+      } else {
+        t.hp -= amt;
+      }
+    }
+    // True damage: ignores shields and reductions.
+    t.hp -= trueBonus;
+    amt += trueBonus;
+
+    if (t.markTimer > 0 && src != null && src.id == t.markOwner) {
+      t.markStored += amt;
+    }
+    if (src != null && src != t) {
+      src.damageDealt += amt;
+      src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt);
+      src.combatTimer = GameConfig.outOfCombatDelay;
+      t.lastHitBy = src.id;
+      final steal = src.augValue(Items.augVamp);
+      if (steal > 0 && src.active) {
+        src.hp = math.min(src.maxHp, src.hp + amt * steal * (passive ? 0.5 : 1));
+      }
+    }
+    t.combatTimer = GameConfig.outOfCombatDelay;
+    t.ult = math.min(100, t.ult + amt * GameConfig.ultPerDamageTaken);
+    t.lastDamageTime = time;
+    if (src != null) {
+      t.revealTimer = math.max(t.revealTimer, GameConfig.hitRevealTime);
+      if (t.channel == Channel.chest || t.channel == Channel.runestone) {
+        t.channel = Channel.none;
+      }
+      if (t.hero.passive.kind == PassiveKind.runes) _gainRune(t);
+    }
+    events.add(GameEvent(EventType.damage,
+        a: t.id, b: src?.id ?? -1, x: t.x, y: t.y, value: amt, extra: spellIdx));
+
+    if (t.id == protectedId && t.hp < 1) t.hp = 1;
+    if (t.hp <= 0) {
+      _onZeroHp(t, src);
+    } else if (!t.downed && t.hp < t.maxHp * 0.4) {
+      _triggerWard(t, 1);
+    }
+    return amt;
+  }
+
+  /// Égide réactive: emergency shield (also granted on eliminations).
+  void _triggerWard(Player p, double factor) {
+    final v = p.augValue(Items.augWard) * factor;
+    if (v <= 0 || p.wardCooldown > 0 || !p.active) return;
+    p.wardCooldown = GameConfig.wardCooldown;
+    p.shield = math.max(p.shield, v);
+    events.add(GameEvent(EventType.heal, a: p.id, x: p.x, y: p.y, value: 0));
+  }
+
+  void _onZeroHp(Player t, Player? src) {
+    final taker = src ?? _byId[t.lastHitBy];
+    if (taker != null &&
+        taker.team != t.team &&
+        taker.hero.passive.kind == PassiveKind.execute) {
+      // Assassin: a takedown resets the mobility spells.
+      taker.cooldowns[1] = 0;
+      taker.cooldowns[2] = 0;
+      taker.cooldowns[5] = 0;
+    }
+    if (!t.downed &&
+        mode.teamSize > 1 &&
+        players.any((m) => m != t && m.team == t.team && m.active)) {
+      t.downed = true;
+      t.hp = GameConfig.downedHp;
+      t.shield = 0;
+      t.downedTimer = GameConfig.downedDuration;
+      t.reviveProgress = 0;
+      t.dashTimer = 0;
+      t.stealthTimer = 0;
+      t.formTimer = 0;
+      t.barrierTimer = 0;
+      t.channel = Channel.none;
+      t.freezeTimer = 0;
+      t.stunTimer = 0;
+      t.rootTimer = 0;
+      events.add(GameEvent(EventType.downed,
+          a: t.id, b: src?.id ?? -1, x: t.x, y: t.y));
+      return;
+    }
+    _eliminate(t, src ?? _byId[t.lastHitBy]);
+  }
+
+  void _eliminate(Player t, Player? killer) {
+    if (!t.alive) return;
+    t.alive = false;
+    t.downed = false;
+    t.hp = 0;
+    t.shield = 0;
+    t.channel = Channel.none;
+    t.dashTimer = 0;
+    t.burnStacks = 0;
+    t.chillStacks = 0;
+    t.markOwner = -1;
+    t.markTimer = 0;
+    if (killer != null && killer.team != t.team) {
+      killer.kills++;
+      this._grantXp(killer, GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level, share: true);
+      // "Écho de mort": the killer is revealed to every other team.
+      for (final o in players) {
+        if (o.team != killer.team) killer.teamReveal[o.team] = GameConfig.killRevealTime;
+      }
+      _triggerWard(killer, 1);
+    }
+    final comesBack = t.spareLives > 0 && respawnAllowed && !ended;
+    _dropLoot(t, keepPower: comesBack);
+    events.add(GameEvent(EventType.eliminated,
+        a: t.id, b: killer?.id ?? -1, x: t.x, y: t.y, extra: t.hero.index, value: comesBack ? 1 : 0));
+    if (comesBack) {
+      // Second life: keeps level, ranks, augments and orbs; the gear is lost.
+      t
+        ..spareLives -= 1
+        ..respawnTimer = GameConfig.respawnDelay;
+      return;
+    }
+
+    final teamActive = players.any((m) => m.team == t.team && (m.active || m.respawning));
+    if (!teamActive) {
+      for (final m in players) {
+        if (m.team == t.team && m.alive) _eliminate(m, _byId[m.lastHitBy]);
+      }
+      final place = aliveTeams().length + 1;
+      for (final m in players) {
+        if (m.team == t.team && m.placement == 0) m.placement = place;
+      }
+    }
+  }
+
+  void _dropLoot(Player t, {bool keepPower = false}) {
+    final drops = <(int, int, int)>[]; // kind, index, hero
+    for (final e in t.equip) {
+      if (e >= 0) drops.add((LootDrop.item, e, 0));
+    }
+    for (final c in t.consumables) {
+      if (c >= 0) drops.add((LootDrop.item, c, 0));
+    }
+    // Orbs: the killer gets augment choices out of the victim's power.
+    if (keepPower) {
+      this._dropOrbs(t.x, t.y, 2 + t.augmentCount ~/ 2, 40);
+    } else {
+      this._dropOrbs(t.x, t.y, 3 + t.augmentCount + t.orbs, 40);
+      t.orbs = 0;
+    }
+    drops.add((LootDrop.echo, t.hero.ultimate.index, t.hero.index));
+    final base = rng.angle();
+    for (var i = 0; i < drops.length; i++) {
+      final a = base + i * tau / drops.length;
+      final d = drops[i].$1 == LootDrop.echo ? 0.0 : (i.isEven ? 55.0 : 90.0);
+      final (x, y) = map.pushOut(t.x + math.cos(a) * d, t.y + math.sin(a) * d, 14);
+      loot.add(LootDrop(nextId(), drops[i].$1, drops[i].$2, x, y, hero: drops[i].$3));
+    }
+    for (var i = 0; i < t.equip.length; i++) {
+      t.equip[i] = -1;
+    }
+    for (var i = 0; i < t.consumables.length; i++) {
+      t.consumables[i] = -1;
+    }
+  }
+}

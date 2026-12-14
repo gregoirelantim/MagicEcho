@@ -1,0 +1,168 @@
+/// Things that happened during a tick. Sent to clients (filtered by vision)
+/// so they can play effects, show damage numbers and the kill feed.
+enum EventType {
+  /// a=target, b=source, value=amount, extra=spell (-1 zone, -2 burn).
+  damage,
+
+  /// a=target, value=amount.
+  heal,
+
+  /// a=caster, (x,y)=caster, (x2,y2)=target point, value=angle,
+  /// extra=spell.
+  cast,
+
+  /// a=target, (x,y)=impact, extra=spell.
+  hit,
+
+  /// Projectile stopped by a wall or expired. (x,y), extra=spell.
+  projectileEnd,
+
+  /// (x,y), value=radius, extra=spell.
+  explosion,
+
+  /// (x,y).
+  meteor,
+
+  /// a=target, (x,y).
+  ignite,
+
+  /// a=target, (x,y).
+  freeze,
+
+  /// a=target, (x,y).
+  markDetonate,
+
+  /// a=caster, (x,y), value=angle.
+  runeStrike,
+
+  /// (x,y)-(x2,y2).
+  wallShatter,
+
+  /// a=activator, (x,y), value=radius, extra=team.
+  scan,
+
+  /// a=blocker, (x,y).
+  blockProjectile,
+
+  /// a=player, (x,y).
+  transform,
+
+  /// a=player, (x,y) -> (x2,y2).
+  blink,
+
+  /// a=victim, b=attacker.
+  downed,
+
+  /// a=player.
+  revived,
+
+  /// a=victim, b=killer (-1 none), extra=victim hero.
+  eliminated,
+
+  /// a=player, (x,y), extra=item index.
+  pickup,
+
+  /// a=player, (x,y), extra=hero index.
+  echoPickup,
+
+  /// (x,y), extra=chest id.
+  chestOpen,
+
+  /// extra=phase.
+  zoneShrink,
+
+  /// a=player, extra=item index (potion used).
+  consume,
+
+  /// Mirage double shattered (a = owner, value = radius).
+  decoyShatter,
+
+  /// Shadow trap triggered (a = victim, b = owner).
+  trapTrigger,
+
+  /// Critical strike (a = victim, b = attacker, value = bonus, extra 1 = true damage).
+  crit,
+
+  /// Jungle: damage to a monster (a = monster id, b = attacker, value = amount).
+  monsterHit,
+
+  /// Monster attack starts (a = monster id, b = target, extra = kind).
+  monsterAttack,
+
+  /// Ranged monster bolt (a = monster, b = target, x/y -> x2/y2, value = travel time).
+  monsterBolt,
+
+  /// Epic special telegraph starts (a = monster, x/y = monster, x2/y2 = target point, value = windup).
+  monsterSpecial,
+
+  /// Monster killed (a = monster id, b = killer, extra = kind).
+  monsterKilled,
+
+  /// Epic monster appeared (extra = lair type). Global.
+  epicSpawn,
+
+  /// Epic monster slain (b = killer, extra = lair type, value = team). Global.
+  epicKilled,
+
+  /// Level up (a = player, value = new level).
+  levelUp,
+
+  /// Orbs picked up (a = player, value = amount).
+  orbPickup,
+
+  /// Augment offer ready (a = player).
+  augOffer,
+
+  /// Augment chosen (a = player, extra = aug index, value = new level).
+  augPicked,
+
+  /// Player came back with their spare life (a = player).
+  respawned,
+
+  /// Respawns are over: spare life turned into a bonus (a = player).
+  lastStand,
+
+  /// Map prop triggered (a = striker, extra = PropType, value = angle;
+  /// seer bloom: (x2,y2) = revealed area centre).
+  propBurst,
+
+  /// Unstable crystal starts its fuse (a = striker, extra = PropType).
+  propFuse,
+
+  /// Player thrown (a = player, (x2,y2) = landing, value = duration).
+  knocked,
+
+  /// Healing fruit eaten (a = player).
+  fruitPickup,
+}
+
+class GameEvent {
+  final EventType type;
+  final int a;
+  final int b;
+  final int extra;
+  final double x;
+  final double y;
+  final double x2;
+  final double y2;
+  final double value;
+
+  const GameEvent(
+    this.type, {
+    this.a = -1,
+    this.b = -1,
+    this.extra = -1,
+    this.x = 0,
+    this.y = 0,
+    this.x2 = 0,
+    this.y2 = 0,
+    this.value = 0,
+  });
+
+  /// Events everybody receives whatever their vision.
+  bool get isGlobal =>
+      type == EventType.eliminated ||
+      type == EventType.zoneShrink ||
+      type == EventType.epicSpawn ||
+      type == EventType.epicKilled;
+}

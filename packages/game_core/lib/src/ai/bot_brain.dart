@@ -1,0 +1,675 @@
+import 'dart:math' as math;
+
+import '../data/config.dart';
+import '../data/items.dart';
+import '../data/props.dart';
+import '../map/game_map.dart';
+import '../data/spells.dart';
+import '../sim/entities.dart';
+import '../sim/input.dart';
+import '../sim/vision.dart';
+import '../sim/world.dart';
+import '../util/geom.dart';
+import '../util/rng.dart';
+import 'nav_grid.dart';
+
+/// Simple but lively bot: loots, opens chests, flees the zone, fights with
+/// its whole kit, revives teammates. Bots only use what their team sees.
+class BotBrain {
+  final int playerId;
+  final Rng rng;
+
+  /// 0..1: aim precision and reaction speed.
+  final double skill;
+
+  int _seq = 0;
+  List<double> _path = const [];
+  int _pathIdx = 0;
+  double _repath = 0;
+  double _goalX = 0, _goalY = 0;
+  bool _hasGoal = false;
+  double _wanderTimer = 0;
+
+  int _targetId = -1;
+  double _reaction = 0;
+  double _strafeDir = 1;
+  double _strafeTimer = 0;
+  int _chargeTicks = 0;
+  int _chargeGoal = 0;
+
+  double _lastX = 0, _lastY = 0;
+  double _stuck = 0;
+  double _unstuck = 0;
+  double _unstuckAngle = 0;
+
+  final Map<int, (double, double)> _lastPos = {};
+  final Map<int, (double, double)> _vel = {};
+
+  BotBrain(this.playerId, int seed, {this.skill = 0.6}) : rng = Rng(seed);
+
+  PlayerInput think(World w, Player me) {
+    final inp = PlayerInput(seq: ++_seq);
+    if (!me.alive || !w.started) return inp;
+    const dt = GameConfig.dt;
+
+    _trackVelocities(w);
+    _progress(me, inp);
+
+    final team = [for (final p in w.players) if (p.team == me.team) p];
+
+    // Downed: crawl to the closest teammate.
+    if (me.downed) {
+      final mate = _closest(me, team.where((p) => p.active && p != me));
+      if (mate != null) _moveTo(w, me, inp, mate.x, mate.y, dt);
+      return _finish(me, inp);
+    }
+
+    // Visible enemies.
+    Player? enemy;
+    var ed = double.infinity;
+    for (final p in w.players) {
+      if (!p.alive || p.team == me.team) continue;
+      if (!Vision.teamSees(team, me.team, p)) continue;
+      final d = dist(me.x, me.y, p.x, p.y);
+      if (d < ed) {
+        ed = d;
+        enemy = p;
+      }
+    }
+    if (enemy == null || enemy.id != _targetId) {
+      _targetId = enemy?.id ?? -1;
+      _reaction = 0.55 - skill * 0.35 + rng.range(0, 0.2);
+    } else {
+      _reaction -= dt;
+    }
+
+    final hpFrac = me.hp / me.maxHp;
+    final zone = w.zone;
+    final outside = dist(me.x, me.y, zone.x, zone.y) > zone.r - 50;
+    final zoneSoon = zone.shrinking || zone.timer < 14;
+    final outsideNext =
+        zoneSoon && dist(me.x, me.y, zone.toX, zone.toY) > zone.toR - 60;
+
+    // Loot first: early on, or when outgeared, only fight when forced to
+    // (enemy very close, we were just hit, or an easy finish).
+    var engage = false;
+    var flee = false;
+    if (enemy != null && ed < 800 && !(outside && ed > 350)) {
+      final myScore = _gearScore(me), theirScore = _gearScore(enemy);
+      final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
+      final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
+      final midGame = w.time > 90 || w.zone.phase > 0;
+      final outgeared = theirScore >= myScore + 3;
+      engage = ed < (midGame ? 360 : 220) ||
+          easy ||
+          (hitByThem && !(outgeared && hpFrac < 0.6)) ||
+          (midGame && myScore >= theirScore - 1 && ed < 650) ||
+          (myScore >= theirScore + 4 && ed < 550);
+      flee = !engage && ed < 650 && (outgeared || !midGame);
+    }
+    if (flee && enemy != null) {
+      final dx = me.x - enemy.x, dy = me.y - enemy.y;
+      final l = math.max(1.0, math.sqrt(dx * dx + dy * dy));
+      _moveDir(w, me, inp, dx / l, dy / l);
+      return _finish(me, inp);
+    }
+    if (engage && enemy != null) {
+      _fight(w, me, enemy, ed, inp, hpFrac, dt);
+      return _finish(me, inp);
+    }
+    _chargeTicks = 0;
+
+    // Downed teammate: go revive.
+    final downedMate = _closest(me, team.where((p) => p.alive && p.downed));
+    if (downedMate != null) {
+      _moveTo(w, me, inp, downedMate.x, downedMate.y, dt);
+      return _finish(me, inp);
+    }
+
+    // Mana potion when calm and dry.
+    if (me.mana < me.maxMana * 0.3 && w.time - me.lastDamageTime > 2 && me.channel == Channel.none) {
+      final slot = _potionSlot(me, ConsumableEffect.mana);
+      if (slot >= 0 && Items.byIndex(me.consumables[slot]).effect == ConsumableEffect.mana) {
+        inp.use = slot;
+        return _finish(me, inp);
+      }
+    }
+
+    // Potion when calm.
+    if (hpFrac < 0.7 && w.time - me.lastDamageTime > 2 && me.channel == Channel.none) {
+      final slot = _potionSlot(me, hpFrac < 0.7 ? ConsumableEffect.heal : ConsumableEffect.shield);
+      if (slot >= 0) {
+        inp.use = slot;
+        return _finish(me, inp);
+      }
+    }
+    if (me.channel != Channel.none) return _finish(me, inp); // stand still
+
+    if (outside || outsideNext) {
+      final tx = zone.toX, ty = zone.toY;
+      _setGoal(tx + rng.range(-1, 1) * zone.toR * 0.3,
+          ty + rng.range(-1, 1) * zone.toR * 0.3,
+          force: !_hasGoal || dist(_goalX, _goalY, tx, ty) > zone.toR);
+      _moveTo(w, me, inp, _goalX, _goalY, dt);
+      return _finish(me, inp);
+    }
+
+    // Stay close to the team.
+    if (team.length > 1) {
+      final mate = _closest(me, team.where((p) => p.active && p != me));
+      if (mate != null && dist(me.x, me.y, mate.x, mate.y) > 650) {
+        _moveTo(w, me, inp, mate.x, mate.y, dt);
+        return _finish(me, inp);
+      }
+    }
+
+    // Chest to open?
+    final chest = w.chestNear(me.x, me.y);
+    if (chest >= 0) {
+      inp.interact = true;
+      return _finish(me, inp);
+    }
+    // Echo stone ready next to us and enemies may be around.
+    final stone = w.runestoneNear(me.x, me.y);
+    if (stone >= 0 && rng.chance(0.02)) {
+      inp.interact = true;
+      return _finish(me, inp);
+    }
+
+    // Hurt and calm: break a sap fruit shrub (the fruits are then looted).
+    if (hpFrac < 0.6 && w.map.props.isNotEmpty) {
+      PropSpot? shrub;
+      var sd = 650.0;
+      for (final pr in w.map.props) {
+        if (pr.type != PropType.sapFruit.index || w.propTimers[pr.id] > 0) continue;
+        final d = dist(me.x, me.y, pr.x, pr.y);
+        if (d < sd) {
+          sd = d;
+          shrub = pr;
+        }
+      }
+      if (shrub != null) {
+        if (sd > 70) {
+          _moveTo(w, me, inp, shrub.x, shrub.y, dt);
+        } else if (me.cooldowns[0] <= 0) {
+          inp
+            ..cast = 0
+            ..aimX = shrub.x - me.x
+            ..aimY = shrub.y - me.y;
+        }
+        return _finish(me, inp);
+      }
+    }
+
+    // Loot / chests in sight.
+    final vr = me.visionRadius;
+    double bestD = vr;
+    double? lx, ly;
+    for (final l in w.loot) {
+      final d = dist(me.x, me.y, l.x, l.y);
+      if (d >= bestD || !_wants(me, l)) continue;
+      bestD = d;
+      lx = l.x;
+      ly = l.y;
+    }
+    for (final ch in w.map.chests) {
+      if (w.chestOpened[ch.id]) continue;
+      final d = dist(me.x, me.y, ch.x, ch.y);
+      if (d < bestD) {
+        bestD = d;
+        lx = ch.x;
+        ly = ch.y;
+      }
+    }
+    if (lx != null && ly != null) {
+      _setGoal(lx, ly, force: dist(_goalX, _goalY, lx, ly) > 10);
+      _moveTo(w, me, inp, lx, ly, dt);
+      return _finish(me, inp);
+    }
+
+    // Farm the jungle: camps nearby, epics when strong enough.
+    final prey = _pickMonster(w, me, team, zone, hpFrac);
+    if (prey != null) {
+      _fightMonster(w, me, prey, inp, hpFrac, dt);
+      return _finish(me, inp);
+    }
+
+    // Wander inside the zone.
+    _wanderTimer -= dt;
+    if (!_hasGoal || _wanderTimer <= 0 || dist(me.x, me.y, _goalX, _goalY) < 60) {
+      final cx = zone.shrinking || zone.phase > 0 ? zone.toX : zone.x;
+      final cy = zone.shrinking || zone.phase > 0 ? zone.toY : zone.y;
+      final r = (zone.shrinking || zone.phase > 0 ? zone.toR : zone.r) * 0.7;
+      final a = rng.angle();
+      final d = math.sqrt(rng.nextDouble()) * math.min(r, 1200);
+      _setGoal(clampD(cx + math.cos(a) * d, 100, w.map.width - 100),
+          clampD(cy + math.sin(a) * d, 100, w.map.height - 100),
+          force: true);
+      _wanderTimer = rng.range(6, 12);
+    }
+    _moveTo(w, me, inp, _goalX, _goalY, dt);
+    return _finish(me, inp);
+  }
+
+  // ----------------------------------------------------------- progression
+
+  void _progress(Player me, PlayerInput inp) {
+    if (me.skillPoints > 0) {
+      if (me.canRankUp(3)) {
+        inp.upgrade = 3;
+      } else {
+        // Lowest-ranked spell first.
+        final order = [1, 2, 5]..sort((a, b) => me.rankOf(a).compareTo(me.rankOf(b)));
+        for (final s in order) {
+          if (me.canRankUp(s)) {
+            inp.upgrade = s;
+            break;
+          }
+        }
+      }
+    }
+    if (me.augChoices.isNotEmpty && rng.chance(0.05)) {
+      // Prefer stacking an augment already owned, otherwise random.
+      var best = rng.nextInt(me.augChoices.length);
+      var bestLvl = -1;
+      for (var i = 0; i < me.augChoices.length; i++) {
+        final l = me.augLevels[me.augChoices[i]];
+        if (l > bestLvl && rng.chance(0.7)) {
+          bestLvl = l;
+          best = i;
+        }
+      }
+      inp.pick = best;
+    }
+  }
+
+  // ---------------------------------------------------------------- jungle
+
+  int _preyId = -1;
+
+  Monster? _pickMonster(World w, Player me, List<Player> team, ZoneState zone, double hpFrac) {
+    if (w.monsters.isEmpty) return null;
+    Monster? cur;
+    for (final m in w.monsters) {
+      if (m.id == _preyId) cur = m;
+    }
+    bool inZone(Monster m) => dist(m.x, m.y, zone.toX, zone.toY) < zone.toR - 80;
+    // Keep fighting what we started unless very hurt.
+    if (cur != null && !cur.returning && inZone(cur)) {
+      final epicOk = !cur.def.epic || hpFrac > 0.3;
+      if (hpFrac > 0.25 && epicOk) return cur;
+    }
+    _preyId = -1;
+    if (hpFrac < 0.5) return null;
+    final strength = me.level + _gearScore(me) * 0.5;
+    Monster? best;
+    var bestScore = double.infinity;
+    for (final m in w.monsters) {
+      if (m.returning || !inZone(m)) continue;
+      final d = dist(me.x, me.y, m.x, m.y);
+      final known = m.def.epic || Vision.pointVisible(team, m.x, m.y, m.def.radius);
+      if (!known) continue;
+      if (m.def.epic) {
+        final allies = team.where((p) => p.active && dist(p.x, p.y, m.x, m.y) < 900).length;
+        if (strength + allies * 2 < 9 || hpFrac < 0.75 || d > 2200) continue;
+      } else if (d > me.visionRadius + 200) {
+        continue;
+      }
+      // Prefer close and weak.
+      final score = d + m.hp / m.maxHp * 200 + (m.def.epic ? 300 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = m;
+      }
+    }
+    // No monster in sight: walk to the closest living camp.
+    if (best == null) {
+      var cd = 1300.0;
+      int? camp;
+      for (var i = 0; i < w.map.camps.length; i++) {
+        if (w.campTimers[i] > 0) continue;
+        final c = w.map.camps[i];
+        if (dist(c.x, c.y, zone.toX, zone.toY) > zone.toR - 100) continue;
+        final d = dist(me.x, me.y, c.x, c.y);
+        if (d < cd) {
+          cd = d;
+          camp = i;
+        }
+      }
+      if (camp != null) {
+        final c = w.map.camps[camp];
+        _setGoal(c.x, c.y, force: dist(_goalX, _goalY, c.x, c.y) > 40);
+        _wanderTimer = 3;
+      }
+      return null;
+    }
+    _preyId = best.id;
+    return best;
+  }
+
+  void _fightMonster(World w, Player me, Monster m, PlayerInput inp, double hpFrac, double dt) {
+    final d = dist(me.x, me.y, m.x, m.y);
+    final pref = math.max(me.hero.preferredRange, 90.0 + m.def.radius);
+    final dx = (m.x - me.x) / math.max(d, 1), dy = (m.y - me.y) / math.max(d, 1);
+    // Step out of epic specials.
+    if (m.specialWindup > 0 && dist(me.x, me.y, m.specialX, m.specialY) < m.def.specialRadius + 40) {
+      final ax = me.x - m.specialX, ay = me.y - m.specialY;
+      final l = math.max(1.0, math.sqrt(ax * ax + ay * ay));
+      _moveDir(w, me, inp, ax / l, ay / l);
+    } else if (d > pref + 40) {
+      _moveTo(w, me, inp, m.x, m.y, dt);
+    } else if (d < pref - 80 && pref > 200) {
+      _moveDir(w, me, inp, -dx, -dy);
+    }
+    final aimX = m.x - me.x, aimY = m.y - me.y;
+    for (final slot in const [5, 2, 1, 0]) {
+      if (me.cooldownLeft(slot) > 0) continue;
+      final s = me.spellFor(slot);
+      final range = s.range * me.rangeMul;
+      var ok = false;
+      switch (s.kind) {
+        case SpellKind.projectile:
+        case SpellKind.volley:
+        case SpellKind.cone:
+          ok = d < range * 0.95;
+        case SpellKind.melee:
+          ok = d < s.range + m.def.radius;
+        case SpellKind.blast:
+        case SpellKind.rain:
+          ok = d < range + s.radius * 0.4;
+        default:
+          ok = false;
+      }
+      // Save mana on small monsters.
+      if (ok && slot > 0 && !m.def.epic && me.mana < me.maxMana * 0.5) ok = false;
+      if (!ok) continue;
+      inp.cast = slot;
+      inp.aimX = aimX;
+      inp.aimY = aimY;
+      return;
+    }
+  }
+
+  // ---------------------------------------------------------------- combat
+
+  void _fight(World w, Player me, Player e, double d, PlayerInput inp,
+      double hpFrac, double dt) {
+    final hero = me.hero;
+    final pref = hero.preferredRange;
+    final (evx, evy) = _vel[e.id] ?? (0.0, 0.0);
+
+    // Movement.
+    final away = hpFrac < 0.28 && e.hp / e.maxHp > hpFrac + 0.1;
+    _strafeTimer -= dt;
+    if (_strafeTimer <= 0) {
+      _strafeTimer = rng.range(0.6, 1.6);
+      _strafeDir = rng.chance(0.5) ? 1 : -1;
+    }
+    final dx = (e.x - me.x) / math.max(d, 1), dy = (e.y - me.y) / math.max(d, 1);
+    if (away) {
+      _moveDir(w, me, inp, -dx + -dy * 0.4 * _strafeDir, -dy + dx * 0.4 * _strafeDir);
+    } else if (d > pref + 70) {
+      _moveTo(w, me, inp, e.x, e.y, dt);
+    } else if (d < pref - 90 && pref > 200) {
+      _moveDir(w, me, inp, -dx - dy * 0.6 * _strafeDir, -dy + dx * 0.6 * _strafeDir);
+    } else {
+      _moveDir(w, me, inp, -dy * _strafeDir + dx * 0.15, dx * _strafeDir + dy * 0.15);
+    }
+
+    if (_reaction > 0) return;
+
+    // Aim with lead and error.
+    double aimAt(SpellDef s, double extraDelay) {
+      final t = (s.speed > 0 ? d / s.speed : 0) + extraDelay;
+      return t;
+    }
+
+    (double, double) predicted(SpellDef s, [double extraDelay = 0]) {
+      final t = aimAt(s, extraDelay) * (0.5 + skill * 0.5);
+      final err = (1 - skill) * 55;
+      return (
+        e.x + evx * t + rng.spread() * err - me.x,
+        e.y + evy * t + rng.spread() * err - me.y,
+      );
+    }
+
+    // Kael-like charge: hold the basic a little before releasing.
+    final basic = me.spellFor(0);
+    if (basic.chargeable && me.cooldowns[0] <= 0 && d < basic.range * 1.2) {
+      if (_chargeGoal == 0) _chargeGoal = 6 + rng.nextInt(20);
+      if (_chargeTicks < _chargeGoal && !me.fullCharge) {
+        _chargeTicks++;
+        inp.charging = true;
+        inp.aiming = true;
+        final (ax, ay) = predicted(basic);
+        inp.aimX = ax;
+        inp.aimY = ay;
+        return;
+      }
+    }
+
+    // Spells by priority: ult, spell2, spell1, basic.
+    for (final slot in const [4, 3, 5, 2, 1, 0]) {
+      if (me.cooldownLeft(slot) > 0) continue;
+      if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
+      final s = me.spellFor(slot);
+      final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
+      if (aim == null) continue;
+      inp.cast = slot;
+      inp.aimX = aim.$1;
+      inp.aimY = aim.$2;
+      _chargeTicks = 0;
+      _chargeGoal = 0;
+      return;
+    }
+  }
+
+  (double, double)? _spellAim(World w, Player me, Player e, double d,
+      SpellDef s, double hpFrac,
+      (double, double) Function(SpellDef, [double]) predicted) {
+    final range = s.range * me.rangeMul;
+    final dx = e.x - me.x, dy = e.y - me.y;
+    switch (s.kind) {
+      case SpellKind.projectile:
+      case SpellKind.volley:
+        if (d > range * 0.92) return null;
+        if (s.effect == StatusEffect.mark && e.hp < 200) return null;
+        return predicted(s);
+      case SpellKind.melee:
+        if (d > s.range + e.radius) return null;
+        return (dx, dy);
+      case SpellKind.cone:
+        if (d > range * 0.95) return null;
+        return (dx, dy);
+      case SpellKind.blast:
+      case SpellKind.rain:
+        if (d > range + s.radius * 0.4) return null;
+        final (px, py) = predicted(s, s.delay);
+        return (px, py);
+      case SpellKind.heal:
+        if (hpFrac > 0.75) return null;
+        return (math.cos(me.aim), math.sin(me.aim));
+      case SpellKind.wall:
+        if (d > 340 && hpFrac > 0.5) return null;
+        final k = math.min(d * 0.5, range) / math.max(d, 1);
+        return (dx * k, dy * k);
+      case SpellKind.dash:
+        if (s.damage > 0) {
+          if (d > range + 30 || d < 80) return null;
+          return (dx, dy);
+        }
+        if (hpFrac < 0.4 || d < 160) return (-dx + dy * 0.5, -dy - dx * 0.5);
+        if (s.trailDps > 0 && d < 260) return (dy, -dx);
+        return null;
+      case SpellKind.blink:
+        if (me.recastSlot >= 0) return hpFrac < 0.35 ? (1, 0) : null;
+        if (d < 130 || d > range + 40) return null;
+        return (dx, dy);
+      case SpellKind.stealth:
+        if (d < 250 || d > 650) return null;
+        return (dx, dy);
+      case SpellKind.transform:
+      case SpellKind.buff:
+        if (d > 320) return null;
+        return (dx, dy);
+      case SpellKind.barrier:
+        if (d > 600 || hpFrac > 0.85) return null;
+        return (dx, dy);
+      case SpellKind.decoy:
+        // Escape: the double runs away from the enemy; ambush: toward it.
+        if (hpFrac < 0.45) return (-dx + dy * 0.6, -dy - dx * 0.6);
+        if (d > 480) return null;
+        return (dx, dy);
+      case SpellKind.trap:
+        if (d > range) return null;
+        return predicted(s, s.delay + 0.3);
+      case SpellKind.smoke:
+        if (d > 520) return null;
+        final k = math.min(d * 0.4, range) / math.max(d, 1);
+        return (dx * k, dy * k);
+    }
+  }
+
+  // ------------------------------------------------------------ navigation
+
+  void _setGoal(double x, double y, {bool force = false}) {
+    if (!force && _hasGoal) return;
+    _goalX = x;
+    _goalY = y;
+    _hasGoal = true;
+    _repath = 0;
+  }
+
+  void _moveTo(World w, Player me, PlayerInput inp, double gx, double gy, double dt) {
+    final grid = NavGrid.of(w.map);
+    _repath -= dt;
+    final goalMoved = _path.isEmpty ||
+        dist(_path[_path.length - 2], _path[_path.length - 1], gx, gy) > 80;
+    if (_repath <= 0 || goalMoved) {
+      _repath = 0.8 + rng.range(0, 0.4);
+      if (grid.lineClear(me.x, me.y, gx, gy, me.radius - 4)) {
+        _path = [gx, gy];
+      } else {
+        _path = grid.findPath(me.x, me.y, gx, gy) ?? [gx, gy];
+      }
+      _pathIdx = 0;
+    }
+    // Skip reached / visible waypoints.
+    while (_pathIdx < _path.length - 2) {
+      final nx = _path[_pathIdx + 2], ny = _path[_pathIdx + 3];
+      if (dist(me.x, me.y, _path[_pathIdx], _path[_pathIdx + 1]) < 30 ||
+          grid.lineClear(me.x, me.y, nx, ny, me.radius - 6)) {
+        _pathIdx += 2;
+      } else {
+        break;
+      }
+    }
+    final tx = _path[_pathIdx], ty = _path[_pathIdx + 1];
+    _moveDir(w, me, inp, tx - me.x, ty - me.y);
+  }
+
+  void _moveDir(World w, Player me, PlayerInput inp, double x, double y) {
+    final l = math.sqrt(x * x + y * y);
+    if (l < 1e-3) return;
+    var mx = x / l, my = y / l;
+    // Avoid walking out of the zone while fighting.
+    final z = w.zone;
+    final nx = me.x + mx * 60, ny = me.y + my * 60;
+    if (dist(nx, ny, z.x, z.y) > z.r - 30 && dist(me.x, me.y, z.x, z.y) < z.r) {
+      final zx = z.x - me.x, zy = z.y - me.y;
+      final zl = math.max(1.0, math.sqrt(zx * zx + zy * zy));
+      mx = mx * 0.3 + zx / zl * 0.7;
+      my = my * 0.3 + zy / zl * 0.7;
+    }
+    if (_unstuck > 0) {
+      mx = math.cos(_unstuckAngle);
+      my = math.sin(_unstuckAngle);
+    }
+    inp.moveX = mx;
+    inp.moveY = my;
+  }
+
+  PlayerInput _finish(Player me, PlayerInput inp) {
+    const dt = GameConfig.dt;
+    final moving = inp.moveX * inp.moveX + inp.moveY * inp.moveY > 0.1;
+    if (moving && me.canMove && me.dashTimer <= 0) {
+      if (dist(me.x, me.y, _lastX, _lastY) < me.moveSpeed() * dt * 0.25) {
+        _stuck += dt;
+      } else {
+        _stuck = 0;
+      }
+    } else {
+      _stuck = 0;
+    }
+    if (_unstuck > 0) _unstuck -= dt;
+    if (_stuck > 0.4) {
+      _stuck = 0;
+      _unstuck = 0.35;
+      _unstuckAngle = rng.angle();
+      _repath = 0;
+    }
+    _lastX = me.x;
+    _lastY = me.y;
+    inp.quantize();
+    return inp;
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  void _trackVelocities(World w) {
+    for (final p in w.players) {
+      final last = _lastPos[p.id];
+      if (last != null) {
+        final vx = (p.x - last.$1) / GameConfig.dt;
+        final vy = (p.y - last.$2) / GameConfig.dt;
+        final old = _vel[p.id] ?? (vx, vy);
+        _vel[p.id] = (old.$1 * 0.7 + vx * 0.3, old.$2 * 0.7 + vy * 0.3);
+      }
+      _lastPos[p.id] = (p.x, p.y);
+    }
+  }
+
+  Player? _closest(Player me, Iterable<Player> list) {
+    Player? best;
+    var bd = double.infinity;
+    for (final p in list) {
+      final d = dist2(me.x, me.y, p.x, p.y);
+      if (d < bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  int _potionSlot(Player me, ConsumableEffect pref) {
+    var any = -1;
+    for (var i = 0; i < me.consumables.length; i++) {
+      final c = me.consumables[i];
+      if (c < 0) continue;
+      final item = Items.byIndex(c);
+      if (item.effect == pref) return i;
+      if (item.effect == ConsumableEffect.shield && me.shield < me.maxShield * 0.5) {
+        any = i;
+      }
+    }
+    return any;
+  }
+
+  int _gearScore(Player p) {
+    var s = p.augmentCount;
+    for (final e in p.equip) {
+      if (e >= 0) s += Items.byIndex(e).tier;
+    }
+    return s;
+  }
+
+  bool _wants(Player me, LootDrop l) {
+    if (l.kind == LootDrop.echo) return me.echoSpell < 0;
+    if (l.kind == LootDrop.fruit) return me.hp < me.maxHp * 0.92 || me.mana < me.maxMana * 0.5;
+    final item = Items.byIndex(l.index);
+    if (item.isAugment) return me.augLevels[item.aug] < Items.maxAugLevel;
+    if (item.isConsumable) return me.consumables.contains(-1);
+    return me.equipTier(item.category) < item.tier;
+  }
+}

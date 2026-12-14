@@ -1,0 +1,776 @@
+import 'dart:math' as math;
+
+/// How a spell behaves in the simulation.
+enum SpellKind {
+  /// A travelling projectile (may apply a status on hit, may pierce).
+  projectile,
+
+  /// Short instant hit in front of the caster (may lunge forward).
+  melee,
+
+  /// Instant cone in front of the caster.
+  cone,
+
+  /// Fast movement in a direction; may leave a trail or hit what it crosses.
+  dash,
+
+  /// Instant short teleport (may be recast to come back).
+  blink,
+
+  /// Delayed explosion at a point.
+  blast,
+
+  /// Persistent damaging area at a point (ticks).
+  rain,
+
+  /// Persistent healing area at a point (ticks), may grow a temporary bush.
+  heal,
+
+  /// Temporary wall blocking movement and projectiles (may be recast to
+  /// shatter it).
+  wall,
+
+  /// Caster becomes invisible; first strike out of stealth is empowered.
+  stealth,
+
+  /// Caster gets a temporary buff (speed + damage reduction).
+  buff,
+
+  /// Fan of several projectiles.
+  volley,
+
+  /// Caster transforms (new basic attack, speed, damage reduction).
+  transform,
+
+  /// Frontal barrier that destroys enemy projectiles.
+  barrier,
+
+  /// Vesper: becomes invisible and sends a running double that shatters.
+  decoy,
+
+  /// Hidden ground trap (invisible to enemies).
+  trap,
+
+  /// Smoke cloud: blinds enemies inside, hides allies inside.
+  smoke,
+}
+
+/// Shape of the aiming indicator shown on the ground.
+enum AimShape { line, circle, cone, wall, self }
+
+/// Status applied on hit.
+enum StatusEffect { none, slow, root, freeze, mark, stun }
+
+class SpellDef {
+  final String id;
+  final String name;
+  final String description;
+  final SpellKind kind;
+  final AimShape aim;
+
+  /// Cooldown in seconds (ignored for ultimates, which use the charge).
+  final double cooldown;
+
+  /// Max travel distance (projectile) / cast range (point) / reach (melee,
+  /// cone) / distance (dash, blink).
+  final double range;
+
+  /// Damage per hit (projectile, melee, cone, blast, dash) or per tick (rain).
+  final double damage;
+
+  /// Projectile radius or area radius.
+  final double radius;
+
+  /// Projectile speed (units / s).
+  final double speed;
+
+  /// Delay before an area becomes active.
+  final double delay;
+
+  /// Duration of the area / wall / dash / buff / stealth / transform.
+  final double duration;
+
+  /// Tick interval for persistent areas.
+  final double tick;
+
+  /// Full aperture of cones and barriers (radians).
+  final double angle;
+
+  /// Wall length.
+  final double length;
+
+  /// Generic amount: heal per second (heal), speed bonus (buff, stealth,
+  /// transform), base detonation damage (mark).
+  final double amount;
+
+  /// Second generic amount: damage reduction (buff, transform, barrier),
+  /// fraction of stored damage (mark), first-strike bonus damage (stealth).
+  final double amount2;
+
+  final StatusEffect effect;
+
+  /// Slow fraction for [StatusEffect.slow].
+  final double effectPower;
+  final double effectDuration;
+
+  /// Projectile goes through enemies.
+  final bool pierce;
+
+  /// Dash trail: damage per second and lifetime of the trail.
+  final double trailDps;
+  final double trailDuration;
+
+  /// Number of projectiles (volley).
+  final int count;
+
+  /// Recast window (blink: return to the shadow, wall: shatter it).
+  final double recast;
+  final double recastDamage;
+  final double recastRadius;
+
+  /// Hold to charge (basic attack): up to [chargeTime] seconds for
+  /// +[chargeDamage] damage and +[chargeRange] range.
+  final bool chargeable;
+  final double chargeTime;
+  final double chargeDamage;
+  final double chargeRange;
+
+  /// Melee lunge distance.
+  final double lunge;
+
+  /// Heal: radius and lifetime of the temporary bush it grows.
+  final double bushRadius;
+  final double bushDuration;
+
+  /// Silence applied by the first strike out of stealth.
+  final double silence;
+
+  /// Life steal fraction of damage dealt (transform basic).
+  final double lifeSteal;
+
+  /// Mana cost when cast from slot 1 or 2.
+  final double mana;
+
+  const SpellDef({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.kind,
+    required this.aim,
+    this.cooldown = 0,
+    this.range = 0,
+    this.damage = 0,
+    this.radius = 0,
+    this.speed = 0,
+    this.delay = 0,
+    this.duration = 0,
+    this.tick = 0.5,
+    this.angle = 0,
+    this.length = 0,
+    this.amount = 0,
+    this.amount2 = 0,
+    this.effect = StatusEffect.none,
+    this.effectPower = 0,
+    this.effectDuration = 0,
+    this.pierce = false,
+    this.trailDps = 0,
+    this.trailDuration = 0,
+    this.count = 1,
+    this.recast = 0,
+    this.recastDamage = 0,
+    this.recastRadius = 0,
+    this.chargeable = false,
+    this.chargeTime = 0,
+    this.chargeDamage = 0,
+    this.chargeRange = 0,
+    this.lunge = 0,
+    this.bushRadius = 0,
+    this.bushDuration = 0,
+    this.silence = 0,
+    this.lifeSteal = 0,
+    this.mana = 0,
+  });
+
+  /// Spells whose range is a target point on the ground.
+  bool get targetsPoint => aim == AimShape.circle || aim == AimShape.wall;
+
+  /// Spells that need an aim direction (shown as an indicator).
+  bool get needsAim => aim != AimShape.self;
+
+  int get index => Spells.indexOf(this);
+}
+
+/// All spells of the game. The order defines the network index: append only.
+class Spells {
+  // ---------------------------------------------------------------- Pyra
+  static const fireball = SpellDef(
+    id: 'fireball',
+    name: 'Boule de feu',
+    description: 'Projectile enflammé. Applique Brûlure.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.55,
+    range: 620,
+    damage: 80,
+    radius: 13,
+    speed: 780,
+  );
+  static const flameDash = SpellDef(
+    id: 'flame_dash',
+    name: 'Traînée ardente',
+    description: 'Dash qui laisse une traînée de feu.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 8,
+    mana: 22,
+    range: 300,
+    duration: 0.2,
+    radius: 36,
+    trailDps: 90,
+    trailDuration: 2.5,
+  );
+  static const nova = SpellDef(
+    id: 'nova',
+    name: 'Nova',
+    description: 'Explosion en cercle après 0,6 s. Applique Brûlure.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    cooldown: 7,
+    mana: 30,
+    range: 560,
+    radius: 125,
+    delay: 0.6,
+    damage: 210,
+  );
+  static const meteorRain = SpellDef(
+    id: 'meteor_rain',
+    name: 'Pluie de météores',
+    description: 'Une zone bombardée de météores pendant 3 s.',
+    kind: SpellKind.rain,
+    aim: AimShape.circle,
+    range: 620,
+    radius: 210,
+    delay: 0.4,
+    duration: 3,
+    tick: 0.5,
+    damage: 90,
+  );
+
+  // ------------------------------------------------------------- Glacius
+  static const iceShard = SpellDef(
+    id: 'ice_shard',
+    name: 'Éclat de glace',
+    description: 'Projectile rapide. Applique Givre.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.45,
+    range: 660,
+    damage: 55,
+    radius: 10,
+    speed: 1080,
+  );
+  static const iceWall = SpellDef(
+    id: 'ice_wall',
+    name: 'Mur de glace',
+    description:
+        'Crée un mur qui bloque tout. Relancer : le mur explose et applique Givre.',
+    kind: SpellKind.wall,
+    aim: AimShape.wall,
+    cooldown: 12,
+    mana: 25,
+    range: 460,
+    length: 300,
+    radius: 22,
+    duration: 4,
+    recast: 4,
+    recastDamage: 120,
+    recastRadius: 80,
+  );
+  static const frostCone = SpellDef(
+    id: 'frost_cone',
+    name: 'Gel',
+    description: 'Cône glacial qui ralentit fortement. Applique Givre.',
+    kind: SpellKind.cone,
+    aim: AimShape.cone,
+    cooldown: 8,
+    mana: 28,
+    range: 390,
+    angle: 70 * math.pi / 180,
+    damage: 110,
+    effect: StatusEffect.slow,
+    effectPower: 0.5,
+    effectDuration: 2,
+  );
+  static const frostTomb = SpellDef(
+    id: 'frost_tomb',
+    name: 'Tombeau de givre',
+    description: 'Gèle sur place le premier ennemi touché (1,5 s).',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    range: 720,
+    radius: 18,
+    speed: 1150,
+    damage: 160,
+    effect: StatusEffect.freeze,
+    effectDuration: 1.5,
+  );
+
+  // --------------------------------------------------------------- Sylve
+  static const thorn = SpellDef(
+    id: 'thorn',
+    name: 'Épine',
+    description: 'Projectile végétal.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.5,
+    range: 600,
+    damage: 70,
+    radius: 11,
+    speed: 880,
+  );
+  static const roots = SpellDef(
+    id: 'roots',
+    name: 'Racines',
+    description: 'Immobilise tous les ennemis sur une ligne.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 9,
+    mana: 28,
+    range: 560,
+    damage: 70,
+    radius: 22,
+    speed: 900,
+    pierce: true,
+    effect: StatusEffect.root,
+    effectDuration: 1.2,
+  );
+  static const bloom = SpellDef(
+    id: 'bloom',
+    name: 'Floraison',
+    description: 'Zone de soin qui fait pousser un buisson pour se cacher.',
+    kind: SpellKind.heal,
+    aim: AimShape.circle,
+    cooldown: 14,
+    mana: 22,
+    range: 420,
+    radius: 165,
+    duration: 4,
+    tick: 0.5,
+    amount: 70,
+    bushRadius: 95,
+    bushDuration: 7,
+  );
+  static const wildForm = SpellDef(
+    id: 'wild_form',
+    name: 'Forme sauvage',
+    description:
+        'Devient une bête : griffes qui volent la vie, vitesse et armure pendant 8 s.',
+    kind: SpellKind.transform,
+    aim: AimShape.self,
+    duration: 8,
+    amount: 0.3,
+    amount2: 0.3,
+  );
+
+  // --------------------------------------------------------------- Umbra
+  static const shadowBlade = SpellDef(
+    id: 'shadow_blade',
+    name: "Lame d'ombre",
+    description: 'Attaque de mêlée rapide.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.45,
+    range: 100,
+    angle: 120 * math.pi / 180,
+    damage: 92,
+    lunge: 40,
+  );
+  static const shadowStep = SpellDef(
+    id: 'shadow_step',
+    name: "Pas de l'ombre",
+    description:
+        'Téléportation courte qui laisse une ombre. Relancer : revenir à l\'ombre.',
+    kind: SpellKind.blink,
+    aim: AimShape.circle,
+    cooldown: 8,
+    mana: 20,
+    range: 320,
+    radius: 30,
+    recast: 3,
+  );
+  static const veil = SpellDef(
+    id: 'veil',
+    name: 'Voile',
+    description:
+        'Invisible 4 s, +25 % de vitesse. La première attaque depuis l\'invisibilité '
+        'inflige +40 dégâts, rend muet 1,2 s et a +60 % de chances de critique.',
+    kind: SpellKind.stealth,
+    aim: AimShape.self,
+    cooldown: 14,
+    mana: 25,
+    duration: 4,
+    amount: 0.25,
+    amount2: 40,
+    silence: 1.2,
+  );
+  static const mark = SpellDef(
+    id: 'mark',
+    name: 'Marque fatale',
+    description:
+        'Marque une cible. Après 3 s la marque explose : 120 + 35 % des dégâts subis entre-temps.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    range: 650,
+    radius: 16,
+    speed: 1000,
+    damage: 50,
+    amount: 120,
+    amount2: 0.35,
+    effect: StatusEffect.mark,
+    effectDuration: 3,
+  );
+
+  // --------------------------------------------------------------- Brann
+  static const hammerSwing = SpellDef(
+    id: 'hammer_swing',
+    name: 'Coup de marteau',
+    description: 'Large coup de marteau. À 3 runes : onde de choc étourdissante.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.75,
+    range: 118,
+    angle: 140 * math.pi / 180,
+    damage: 105,
+  );
+  static const runicCharge = SpellDef(
+    id: 'runic_charge',
+    name: 'Charge runique',
+    description: 'Fonce et étourdit les ennemis percutés.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 9,
+    mana: 20,
+    range: 340,
+    duration: 0.3,
+    radius: 44,
+    damage: 90,
+    effect: StatusEffect.stun,
+    effectDuration: 0.7,
+  );
+  static const bulwark = SpellDef(
+    id: 'bulwark',
+    name: 'Rempart',
+    description:
+        'Barrière frontale qui détruit les projectiles ennemis et réduit les dégâts de 30 %.',
+    kind: SpellKind.barrier,
+    aim: AimShape.self,
+    cooldown: 11,
+    mana: 18,
+    duration: 3,
+    angle: 125 * math.pi / 180,
+    amount2: 0.3,
+  );
+  static const earthquake = SpellDef(
+    id: 'earthquake',
+    name: 'Séisme',
+    description: 'Frappe le sol : dégâts et étourdissement de zone.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    range: 260,
+    radius: 210,
+    delay: 0.35,
+    damage: 210,
+    effect: StatusEffect.stun,
+    effectDuration: 1.3,
+  );
+
+  // ---------------------------------------------------------------- Kael
+  static const astralArrow = SpellDef(
+    id: 'astral_arrow',
+    name: 'Flèche astrale',
+    description: 'Maintenir pour charger : jusqu\'à +80 % de dégâts et de portée.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.62,
+    range: 700,
+    damage: 75,
+    radius: 10,
+    speed: 1280,
+    chargeable: true,
+    chargeTime: 1.0,
+    chargeDamage: 0.8,
+    chargeRange: 0.35,
+  );
+  static const volley = SpellDef(
+    id: 'volley',
+    name: 'Volée',
+    description: 'Tire cinq flèches en éventail.',
+    kind: SpellKind.volley,
+    aim: AimShape.cone,
+    cooldown: 7,
+    mana: 28,
+    range: 560,
+    angle: 44 * math.pi / 180,
+    damage: 58,
+    radius: 10,
+    speed: 1150,
+    count: 5,
+  );
+  static const tumble = SpellDef(
+    id: 'tumble',
+    name: 'Roulade',
+    description: 'Esquive rapide. La flèche suivante est chargée à fond.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 5.5,
+    mana: 16,
+    range: 210,
+    duration: 0.18,
+  );
+  static const zenithArrow = SpellDef(
+    id: 'zenith_arrow',
+    name: 'Flèche du zénith',
+    description:
+        'Flèche géante qui traverse tout, ralentit et révèle les ennemis touchés.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    range: 1500,
+    radius: 26,
+    speed: 1650,
+    damage: 340,
+    pierce: true,
+    effect: StatusEffect.slow,
+    effectPower: 0.45,
+    effectDuration: 1.6,
+  );
+
+  // ---------------------------------------------------- Sylve beast form
+  static const claw = SpellDef(
+    id: 'claw',
+    name: 'Griffes',
+    description: 'Bond et coup de griffes qui vole la vie.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.5,
+    range: 115,
+    angle: 110 * math.pi / 180,
+    damage: 100,
+    lunge: 75,
+    lifeSteal: 0.3,
+  );
+
+  // -------------------------------------------------------------- Vesper
+  static const glassDagger = SpellDef(
+    id: 'glass_dagger',
+    name: 'Dague de verre',
+    description: 'Lance une dague de verre rapide.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.5,
+    range: 540,
+    damage: 74,
+    radius: 11,
+    speed: 1250,
+  );
+  static const mirage = SpellDef(
+    id: 'mirage',
+    name: 'Mirage',
+    description:
+        'Devient invisible 1,5 s et envoie un double qui court droit devant. '
+        'Le double éclate au contact : 60 dégâts et ralentit de 40 %.',
+    kind: SpellKind.decoy,
+    aim: AimShape.line,
+    cooldown: 11,
+    mana: 30,
+    range: 750,
+    duration: 1.5,
+    amount: 3,
+    radius: 130,
+    damage: 60,
+    effect: StatusEffect.slow,
+    effectPower: 0.4,
+    effectDuration: 1.5,
+  );
+  static const shadowTrap = SpellDef(
+    id: 'shadow_trap',
+    name: "Piège d'ombre",
+    description:
+        'Pose un piège invisible (2 max). Il immobilise 1,2 s, inflige 110 dégâts '
+        'et révèle la cible 3 s.',
+    kind: SpellKind.trap,
+    aim: AimShape.circle,
+    cooldown: 7,
+    mana: 25,
+    range: 420,
+    radius: 52,
+    delay: 0.8,
+    duration: 45,
+    damage: 110,
+    effect: StatusEffect.root,
+    effectDuration: 1.2,
+    count: 2,
+  );
+  static const smokeVeil = SpellDef(
+    id: 'smoke_veil',
+    name: "Nuée d'ombre",
+    description:
+        'Un nuage de fumée pendant 7 s : les ennemis dedans sont aveuglés, '
+        'les alliés dedans sont invisibles de l\'extérieur.',
+    kind: SpellKind.smoke,
+    aim: AimShape.circle,
+    range: 520,
+    radius: 270,
+    duration: 7,
+    delay: 0.3,
+  );
+
+  // ------------------------------------------------ third spells (slot 5)
+  static const emberOrb = SpellDef(
+    id: 'ember_orb',
+    name: 'Orbe de cendres',
+    description: 'Orbe lente qui traverse les ennemis et applique Brûlure à chacun.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 8,
+    mana: 30,
+    range: 720,
+    damage: 150,
+    radius: 34,
+    speed: 650,
+    pierce: true,
+  );
+  static const frostLance = SpellDef(
+    id: 'frost_lance',
+    name: 'Lance de givre',
+    description: 'Lance longue et précise : étourdit 0,9 s la cible touchée.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 11,
+    mana: 35,
+    range: 800,
+    damage: 120,
+    radius: 18,
+    speed: 1150,
+    effect: StatusEffect.stun,
+    effectDuration: 0.9,
+  );
+  static const brambles = SpellDef(
+    id: 'brambles',
+    name: 'Ronces',
+    description: 'Des ronces jaillissent après 0,5 s : dégâts et ralentissement de 45 %.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    cooldown: 8,
+    mana: 28,
+    range: 600,
+    radius: 150,
+    delay: 0.5,
+    damage: 110,
+    effect: StatusEffect.slow,
+    effectPower: 0.45,
+    effectDuration: 2,
+  );
+  static const voidKunai = SpellDef(
+    id: 'void_kunai',
+    name: 'Kunaï du néant',
+    description: 'Lame lancée très vite : ralentit de 30 %. Idéal pour engager.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 6,
+    mana: 18,
+    range: 620,
+    damage: 85,
+    radius: 14,
+    speed: 1400,
+    effect: StatusEffect.slow,
+    effectPower: 0.3,
+    effectDuration: 1.5,
+  );
+  static const shockwave = SpellDef(
+    id: 'shockwave',
+    name: 'Onde de choc',
+    description: 'Frappe le sol devant lui : dégâts et ralentissement de 40 %.',
+    kind: SpellKind.cone,
+    aim: AimShape.cone,
+    cooldown: 8,
+    mana: 25,
+    range: 300,
+    angle: 80 * math.pi / 180,
+    damage: 120,
+    effect: StatusEffect.slow,
+    effectPower: 0.4,
+    effectDuration: 1.5,
+  );
+  static const bindingArrow = SpellDef(
+    id: 'binding_arrow',
+    name: "Flèche d'entrave",
+    description: 'Flèche lointaine qui immobilise 1,1 s la première cible.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 10,
+    mana: 28,
+    range: 820,
+    damage: 90,
+    radius: 16,
+    speed: 1300,
+    effect: StatusEffect.root,
+    effectDuration: 1.1,
+  );
+  static const glassStep = SpellDef(
+    id: 'glass_step',
+    name: 'Pas de verre',
+    description: 'Glissade éclair. Combinée au camouflage, garde la furtivité.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 7,
+    mana: 20,
+    range: 280,
+    duration: 0.16,
+  );
+
+  static const List<SpellDef> all = [
+    fireball,
+    flameDash,
+    nova,
+    meteorRain,
+    iceShard,
+    iceWall,
+    frostCone,
+    frostTomb,
+    thorn,
+    roots,
+    bloom,
+    wildForm,
+    shadowBlade,
+    shadowStep,
+    veil,
+    mark,
+    hammerSwing,
+    runicCharge,
+    bulwark,
+    earthquake,
+    astralArrow,
+    volley,
+    tumble,
+    zenithArrow,
+    claw,
+    glassDagger,
+    mirage,
+    shadowTrap,
+    smokeVeil,
+    emberOrb,
+    frostLance,
+    brambles,
+    voidKunai,
+    shockwave,
+    bindingArrow,
+    glassStep,
+  ];
+
+  static final Map<String, int> _index = {
+    for (var i = 0; i < all.length; i++) all[i].id: i,
+  };
+
+  static int indexOf(SpellDef s) => _index[s.id]!;
+  static SpellDef byIndex(int i) => all[i.clamp(0, all.length - 1)];
+}

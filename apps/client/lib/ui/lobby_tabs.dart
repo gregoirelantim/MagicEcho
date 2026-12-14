@@ -1,0 +1,1349 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:game_core/data.dart';
+
+import '../app/settings.dart';
+import '../audio/sound.dart';
+import '../game/art/icons.dart';
+import '../net/online.dart';
+import 'emblems.dart';
+import 'glyphs.dart';
+import 'home_screen.dart' show SpellIcon;
+import 'play_pages.dart' show HeroCardArt, PageHeader;
+import 'splash.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+const _slotLabels = ['ATTAQUE', 'SORT 1', 'SORT 2', 'ULTIME', 'ÉCHO', 'SORT 3'];
+
+/// Glowing rune obelisk (used for the echo stones).
+void paintRunestoneIcon(Canvas c, Rect r) {
+  final w = r.width, h = r.height;
+  final cx = r.center.dx;
+  c.drawOval(
+      Rect.fromCenter(center: Offset(cx, r.top + h * 0.86), width: w * 0.8, height: h * 0.2),
+      Paint()
+        ..color = const Color(0x885CF2E6)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6));
+  final stone = Path()
+    ..moveTo(cx - w * 0.2, r.top + h * 0.86)
+    ..lineTo(cx - w * 0.24, r.top + h * 0.3)
+    ..lineTo(cx - w * 0.06, r.top + h * 0.1)
+    ..lineTo(cx + w * 0.16, r.top + h * 0.18)
+    ..lineTo(cx + w * 0.22, r.top + h * 0.86)
+    ..close();
+  c.drawPath(
+      stone, Paint()..shader = const LinearGradient(colors: [Color(0xFF55607A), Color(0xFF252A3C)]).createShader(r));
+  c.drawPath(
+      stone,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = const Color(0xFF14172A));
+  final glyph = Path()
+    ..moveTo(cx, r.top + h * 0.28)
+    ..lineTo(cx, r.top + h * 0.72)
+    ..moveTo(cx - w * 0.1, r.top + h * 0.4)
+    ..lineTo(cx, r.top + h * 0.5)
+    ..lineTo(cx + w * 0.1, r.top + h * 0.4)
+    ..moveTo(cx - w * 0.08, r.top + h * 0.64)
+    ..lineTo(cx + w * 0.08, r.top + h * 0.64);
+  final g = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeWidth = w * 0.06
+    ..color = const Color(0xFF5CF2E6)
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+  c.drawPath(glyph, g);
+  c.drawPath(
+      glyph,
+      g
+        ..maskFilter = null
+        ..strokeWidth = w * 0.03
+        ..color = const Color(0xFFE8FFFD));
+}
+
+/// Shrinking zone icon.
+void paintZoneIcon(Canvas c, Rect r) {
+  final cx = r.center;
+  final rad = r.shortestSide * 0.42;
+  c.drawCircle(cx, rad, Paint()..color = const Color(0xFF6A2BB8));
+  c.drawCircle(cx, rad * 0.62, Paint()..color = const Color(0xFF2F6B3A));
+  c.drawCircle(
+      cx,
+      rad * 0.62,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = const Color(0xFFE6C8FF));
+  final dash = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5
+    ..color = Colors.white;
+  for (var i = 0; i < 12; i++) {
+    final a = i * math.pi / 6;
+    c.drawArc(Rect.fromCircle(center: cx + const Offset(4, -3), radius: rad * 0.32), a, 0.3, false, dash);
+  }
+}
+
+Widget _icon(double size, void Function(Canvas, Rect) art) => SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(painter: FnPainter(art)),
+    );
+
+// =============================================================================
+// HÉROS
+
+/// Collection: a gallery of tall portrait cards, then a hero detail page.
+class HeroesTab extends StatelessWidget {
+  final double u;
+  final ValueNotifier<double> time;
+  final ValueChanged<int> onSelect;
+  final int? detail;
+  final ValueChanged<int?> onDetail;
+  const HeroesTab(
+      {super.key, required this.u, required this.time, required this.onSelect, this.detail, required this.onDetail});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Profile?>(
+      valueListenable: OnlineService.I.profile,
+      builder: (context, prof, _) => AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        child: detail == null
+            ? KeyedSubtree(key: const ValueKey('gallery'), child: _gallery(prof))
+            : HeroDetailView(
+                key: const ValueKey('detail'),
+                u: u,
+                time: time,
+                hero: detail!,
+                profile: prof,
+                onBack: () => onDetail(null),
+                onHero: onDetail,
+                onSelect: onSelect,
+              ),
+      ),
+    );
+  }
+
+  Widget _gallery(Profile? prof) {
+    final n = Heroes.all.length;
+    final owned = prof == null
+        ? n
+        : [
+            for (var i = 0; i < n; i++)
+              if (prof.owns(i)) i
+          ].length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14 * u, 0, 14 * u, 12 * u),
+      child: Column(children: [
+        PageHeader(
+          u: u,
+          title: 'COLLECTION',
+          subtitle: prof == null ? 'TOUS LES HÉROS SONT JOUABLES HORS LIGNE' : '$owned / $n HÉROS DÉBLOQUÉS',
+        ),
+        SizedBox(height: 10 * u),
+        Expanded(
+          child: LayoutBuilder(builder: (context, c) {
+            final gap = 8 * u;
+            final w = (c.maxWidth - gap * (n - 1)) / n;
+            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var i = 0; i < n; i++) ...[
+                if (i > 0) SizedBox(width: gap),
+                SizedBox(
+                  width: w,
+                  child: _HeroCard(
+                    u: u,
+                    hero: i,
+                    selected: i == Settings.hero,
+                    locked: prof != null && !prof.owns(i),
+                    onTap: () => onDetail(i),
+                  ),
+                ),
+              ],
+            ]);
+          }),
+        ),
+      ]),
+    );
+  }
+}
+
+class _HeroCard extends StatelessWidget {
+  final double u;
+  final int hero;
+  final bool selected, locked;
+  final VoidCallback onTap;
+  const _HeroCard(
+      {required this.u, required this.hero, required this.selected, required this.onTap, this.locked = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final h = Heroes.byIndex(hero);
+    final glow = Color(h.glowColor);
+    return Pressable(
+      onTap: onTap,
+      scale: 0.97,
+      sound: Sfx.uiSelect,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(3),
+          boxShadow: [
+            const BoxShadow(color: Color(0x99000000), blurRadius: 14, offset: Offset(0, 5)),
+            if (selected) BoxShadow(color: glow.withOpacity(0.3), blurRadius: 16),
+          ],
+        ),
+        child: CustomPaint(
+          foregroundPainter: FiligreePainter(
+              color: selected ? MagicColors.goldLight : MagicColors.gold, opacity: selected ? 1.6 : 0.7),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: Stack(fit: StackFit.expand, children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: locked
+                        ? const [Color(0xFF151922), Color(0xFF080B12)]
+                        : [
+                            Color.lerp(Color(h.secondaryColor), const Color(0xFF0A0E18), 0.35)!,
+                            const Color(0xFF080B12)
+                          ],
+                  ),
+                ),
+              ),
+              Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  bottom: 52 * u,
+                  child: HeroCardArt(hero: hero, locked: locked, focusY: 0.4)),
+              if (locked) const ColoredBox(color: Color(0x5905070C)),
+              Positioned(
+                left: 6 * u,
+                right: 6 * u,
+                bottom: 9 * u,
+                child: Column(children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(h.name.toUpperCase(),
+                        style: titleStyle(14 * u, color: locked ? MagicColors.textDim : Colors.white, spacing: 2 * u)),
+                  ),
+                  SizedBox(height: 2 * u),
+                  Text(h.role.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: capsStyle(7.5 * u, color: locked ? MagicColors.textFaint : glow, spacing: 1.2)),
+                  SizedBox(height: 5 * u),
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    for (var i = 0; i < 3; i++)
+                      Container(
+                        width: 5 * u,
+                        height: 5 * u,
+                        margin: EdgeInsets.symmetric(horizontal: 1.5 * u),
+                        transform: Matrix4.rotationZ(math.pi / 4),
+                        transformAlignment: Alignment.center,
+                        color: i < h.difficulty
+                            ? (locked ? MagicColors.textFaint : MagicColors.gold)
+                            : const Color(0x26FFFFFF),
+                      ),
+                  ]),
+                ]),
+              ),
+              if (locked)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 52 * u,
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Container(
+                        width: 34 * u,
+                        height: 34 * u,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xCC05070C),
+                          border: Border.all(color: MagicColors.gold.withOpacity(0.5)),
+                        ),
+                        child: Center(child: GlyphIcon(Glyph.lock, size: 17 * u, color: MagicColors.goldLight)),
+                      ),
+                      SizedBox(height: 6 * u),
+                      Container(
+                        padding: EdgeInsets.symmetric(horizontal: 8 * u, vertical: 3 * u),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC05070C),
+                          borderRadius: BorderRadius.circular(10 * u),
+                          border: Border.all(color: MagicColors.gold.withOpacity(0.35)),
+                        ),
+                        child: GoldAmount(HeroShop.price(hero), size: 11.5 * u),
+                      ),
+                    ]),
+                  ),
+                ),
+              if (selected)
+                Positioned(
+                  top: 6 * u,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 7 * u, vertical: 2 * u),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(colors: [MagicColors.goldLight, MagicColors.gold]),
+                        borderRadius: BorderRadius.circular(2),
+                        boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 6)],
+                      ),
+                      child: Text('ACTUEL', style: capsStyle(7.5 * u, color: const Color(0xFF1C1408), spacing: 1.6)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One hero: splash, lore, stats and abilities (Wild Rift-style tabs).
+class HeroDetailView extends StatefulWidget {
+  final double u;
+  final ValueNotifier<double> time;
+  final int hero;
+  final Profile? profile;
+  final VoidCallback onBack;
+  final ValueChanged<int> onHero;
+  final ValueChanged<int> onSelect;
+  const HeroDetailView({
+    super.key,
+    required this.u,
+    required this.time,
+    required this.hero,
+    required this.profile,
+    required this.onBack,
+    required this.onHero,
+    required this.onSelect,
+  });
+
+  @override
+  State<HeroDetailView> createState() => _HeroDetailViewState();
+}
+
+class _HeroDetailViewState extends State<HeroDetailView> {
+  /// -1 = passive, else spell slot.
+  int _tab = 1;
+
+  static const _slots = [0, 1, 2, 5, 3];
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    final i = widget.hero;
+    final h = Heroes.byIndex(i);
+    final glow = Color(h.glowColor);
+    final prof = widget.profile;
+    final locked = prof != null && !prof.owns(i);
+    final n = Heroes.all.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(4 * u, 0, 14 * u, 12 * u),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          flex: 5,
+          child: Stack(children: [
+            Positioned.fill(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 400),
+                child: HeroSplash(
+                  key: ValueKey(i),
+                  hero: i,
+                  time: widget.time,
+                  locked: locked,
+                  center: const Offset(0.5, 0.42),
+                  radius: 0.4,
+                ),
+              ),
+            ),
+            Positioned(
+              left: 10 * u,
+              top: 0,
+              child: RoundGlyphButton(Glyph.back,
+                  size: 32 * u, color: MagicColors.goldLight, onTap: widget.onBack, tooltip: 'Collection'),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  RoundGlyphButton(Glyph.chevronLeft,
+                      size: 28 * u, color: MagicColors.goldLight, onTap: () => widget.onHero((i - 1 + n) % n)),
+                  SizedBox(width: 14 * u),
+                  GoldText(h.name.toUpperCase(),
+                      style: titleStyle(30 * u, spacing: 7 * u)
+                          .copyWith(shadows: [Shadow(color: glow.withOpacity(0.5), blurRadius: 20)]),
+                      colors: const [Color(0xFFFFFBEF), Color(0xFFF1DFAF), Color(0xFFC9A35E)]),
+                  SizedBox(width: 14 * u),
+                  RoundGlyphButton(Glyph.chevronRight,
+                      size: 28 * u, color: MagicColors.goldLight, onTap: () => widget.onHero((i + 1) % n)),
+                ]),
+                Text(h.title.toUpperCase(), style: capsStyle(10.5 * u, color: Color(h.accentColor), spacing: 4 * u)),
+              ]),
+            ),
+          ]),
+        ),
+        SizedBox(width: 10 * u),
+        Expanded(
+          flex: 6,
+          child: GlassPanel(
+            accent: glow,
+            padding: EdgeInsets.fromLTRB(16 * u, 12 * u, 16 * u, 12 * u),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Tag(h.role.toUpperCase(), color: glow),
+                SizedBox(width: 10 * u),
+                Text('DIFFICULTÉ', style: capsStyle(8.5 * u, spacing: 1.4)),
+                SizedBox(width: 3 * u),
+                for (var k = 0; k < 3; k++)
+                  Container(
+                    width: 7 * u,
+                    height: 7 * u,
+                    margin: EdgeInsets.only(left: 3 * u),
+                    transform: Matrix4.rotationZ(math.pi / 4),
+                    transformAlignment: Alignment.center,
+                    color: k < h.difficulty ? MagicColors.gold : const Color(0x33FFFFFF),
+                  ),
+                const Spacer(),
+                if (prof != null) GoldAmount(prof.gold, size: 13 * u),
+              ]),
+              SizedBox(height: 8 * u),
+              Text(h.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: uiStyle(12.5 * u, color: MagicColors.text, weight: FontWeight.w500, height: 1.3)),
+              SizedBox(height: 9 * u),
+              Row(children: [
+                _stat('POINTS DE VIE', '${h.maxHp.round()}', h.maxHp / 1400, glow),
+                _stat('VITESSE', '${h.speed.round()}', (h.speed - 200) / 60, glow),
+                _stat('VISION', '${h.vision.round()}', (h.vision - 380) / 110, glow),
+                _stat('MANA', '${h.maxMana.round()}', (h.maxMana - 60) / 70, const Color(0xFF6A9BFF)),
+              ]),
+              SizedBox(height: 10 * u),
+              SectionTitle('COMPÉTENCES', size: 9.5 * u),
+              SizedBox(height: 8 * u),
+              Row(children: [
+                _tabButton(-1, h, u),
+                for (final s in _slots) ...[SizedBox(width: 6 * u), _tabButton(s, h, u)],
+              ]),
+              SizedBox(height: 8 * u),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  child: KeyedSubtree(key: ValueKey('$i/$_tab'), child: _ability(h, u)),
+                ),
+              ),
+              SizedBox(height: 6 * u),
+              _action(i, prof, u),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tabButton(int slot, HeroDef h, double u) {
+    final on = _tab == slot;
+    final size = 34 * u;
+    return Pressable(
+      onTap: () => setState(() => _tab = slot),
+      scale: 0.92,
+      sound: Sfx.uiSelect,
+      child: slot < 0
+          ? Container(
+              width: size,
+              height: size,
+              decoration: ShapeDecoration(
+                gradient: RadialGradient(colors: [Color(h.glowColor).withOpacity(0.35), const Color(0xFF070A12)]),
+                shape: BeveledRectangleBorder(
+                  borderRadius: BorderRadius.circular(size * 0.2),
+                  side: BorderSide(color: on ? MagicColors.goldLight : const Color(0x66C9B98E), width: on ? 1.6 : 1),
+                ),
+                shadows: [if (on) const BoxShadow(color: Color(0x88D7B26A), blurRadius: 10)],
+              ),
+              child: Center(child: GlyphIcon(Glyph.sparkle, size: size * 0.5, color: Color(h.accentColor))),
+            )
+          : SpellIcon(spell: h.spells[slot].index, size: size, ultimate: slot == 3, selected: on),
+    );
+  }
+
+  Widget _ability(HeroDef h, double u) {
+    final String name, kicker, text;
+    if (_tab < 0) {
+      name = h.passive.name;
+      kicker = 'PASSIF';
+      text = h.passive.description;
+    } else {
+      final s = h.spells[_tab];
+      name = s.name;
+      final cd = _tab == 3
+          ? ' · ${GameConfig.ultCooldown.round()} s'
+          : (_tab > 0 ? ' · ${s.cooldown.toStringAsFixed(0)} s · ${s.mana.round()} mana' : '');
+      kicker = '${_slotLabels[_tab]}$cd';
+      text = s.description;
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        Text(name, style: titleStyle(14 * u, color: Colors.white, spacing: 0.6)),
+        SizedBox(width: 8 * u),
+        Flexible(
+          child: Text(kicker.toUpperCase(),
+              overflow: TextOverflow.ellipsis,
+              style: capsStyle(8.5 * u, color: _tab == 3 ? MagicColors.gold : MagicColors.textDim, spacing: 1.2)),
+        ),
+      ]),
+      SizedBox(height: 4 * u),
+      Expanded(
+        child: SingleChildScrollView(
+          child: Text(text, style: uiStyle(12 * u, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3)),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _action(int i, Profile? prof, double u) {
+    if (prof != null && !prof.owns(i)) {
+      final price = HeroShop.price(i);
+      final enough = prof.gold >= price;
+      return Row(children: [
+        Expanded(
+          child: Text(
+              enough
+                  ? 'Débloque ce héros avec ton or.'
+                  : 'Il te manque ${price - prof.gold} or. Gagne de l\'or en jouant.',
+              style: uiStyle(11 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+        ),
+        MagicButton(
+          label: 'DÉBLOQUER',
+          glyph: Glyph.lock,
+          height: 38 * u,
+          enabled: enough,
+          trailing: GoldAmount(price, size: 13 * u, color: enough ? const Color(0xFF1C1408) : MagicColors.textFaint),
+          sound: Sfx.uiBuy,
+          onTap: () => OnlineService.I.buy(i),
+        ),
+      ]);
+    }
+    final current = Settings.hero == i;
+    return Row(children: [
+      Expanded(
+        child: Text(current ? 'Ton héros pour les prochaines parties.' : 'Héros débloqué.',
+            style: uiStyle(11 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+      ),
+      MagicButton(
+        label: current ? 'HÉROS ACTUEL' : 'CHOISIR CE HÉROS',
+        glyph: current ? Glyph.check : Glyph.heroes,
+        height: 38 * u,
+        secondary: current,
+        sound: Sfx.uiSelect,
+        onTap: () {
+          widget.onSelect(i);
+          setState(() {});
+        },
+      ),
+    ]);
+  }
+
+  Widget _stat(String label, String value, double v, Color c) {
+    final u = widget.u;
+    return Expanded(
+      child: Padding(
+        padding: EdgeInsets.only(right: 10 * u),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child:
+                    Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: capsStyle(7.5 * u, spacing: 1))),
+            Text(value, style: uiStyle(10 * u, weight: FontWeight.w700, color: MagicColors.text)),
+          ]),
+          SizedBox(height: 3 * u),
+          ThinBar(value: v.clamp(0.08, 1.0), color: c, height: 3 * u),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Thin progress bar with a bright head.
+class ThinBar extends StatelessWidget {
+  final double value;
+  final Color color;
+  final double height;
+  const ThinBar({super.key, required this.value, required this.color, this.height = 3});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      decoration: BoxDecoration(color: const Color(0x1FFFFFFF), borderRadius: BorderRadius.circular(height)),
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: value.clamp(0.0, 1.0),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(height),
+            gradient: LinearGradient(colors: [color.withOpacity(0.55), color]),
+            boxShadow: [BoxShadow(color: color.withOpacity(0.5), blurRadius: 4)],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// GUIDE
+
+class GuideTab extends StatefulWidget {
+  final double u;
+  final int focus;
+  final VoidCallback? onTutorial;
+  const GuideTab({super.key, required this.u, this.focus = -1, this.onTutorial});
+
+  @override
+  State<GuideTab> createState() => _GuideTabState();
+}
+
+class _GuideTabState extends State<GuideTab> {
+  final _keys = List.generate(_guide.length, (_) => GlobalKey());
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focus >= 0) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        final ctx = _keys[widget.focus].currentContext;
+        if (ctx != null) Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 300), alignment: 0.2);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14 * u, 0, 14 * u, 0),
+      child: Column(children: [
+        PageHeader(
+          u: u,
+          title: 'GRIMOIRE',
+          subtitle: 'LES RÈGLES DE L\'ARÈNE',
+          trailing: widget.onTutorial == null
+              ? null
+              : MagicButton(label: 'TUTORIEL INTERACTIF', glyph: Glyph.play, height: 34 * u, onTap: widget.onTutorial!),
+        ),
+        SizedBox(height: 10 * u),
+        Expanded(
+          child: LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth > 1000 ? 4 : (c.maxWidth > 620 ? 3 : 2);
+            final gap = 10 * u;
+            final w = (c.maxWidth - gap * (cols - 1)) / cols;
+            return SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: 12 * u),
+              child: Column(children: [
+                for (var row = 0; row < _guide.length; row += cols)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: gap),
+                    child: IntrinsicHeight(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        for (var i = row; i < row + cols; i++) ...[
+                          if (i > row) SizedBox(width: gap),
+                          SizedBox(
+                            key: i < _guide.length ? _keys[i] : null,
+                            width: w,
+                            child: i < _guide.length ? _card(_guide[i], i == widget.focus) : null,
+                          ),
+                        ],
+                      ]),
+                    ),
+                  ),
+              ]),
+            );
+          }),
+        ),
+      ]),
+    );
+  }
+
+  Widget _card(_GuideEntry e, bool focused) {
+    final u = widget.u;
+    return CustomPaint(
+      foregroundPainter: FiligreePainter(color: focused ? e.color : MagicColors.gold, opacity: focused ? 1.6 : 0.7),
+      child: Container(
+        padding: EdgeInsets.all(11 * u),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(3),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color.lerp(e.color, const Color(0xFF0C1220), 0.86)!, const Color(0xF0090D17)],
+          ),
+          boxShadow: [
+            const BoxShadow(color: Color(0x80000000), blurRadius: 12, offset: Offset(0, 4)),
+            if (focused) BoxShadow(color: e.color.withOpacity(0.35), blurRadius: 16),
+          ],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(
+              width: 36 * u,
+              height: 36 * u,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0x99000000),
+                border: Border.all(color: e.color.withOpacity(0.55)),
+                boxShadow: [BoxShadow(color: e.color.withOpacity(0.25), blurRadius: 10)],
+              ),
+              child: e.art != null
+                  ? ClipOval(child: _icon(36 * u, e.art!))
+                  : Center(child: GlyphIcon(e.icon!, color: e.color, size: 19 * u)),
+            ),
+            SizedBox(width: 10 * u),
+            Expanded(
+              child: Text(e.title.toUpperCase(),
+                  style: uiStyle(13 * u, weight: FontWeight.w700, color: Colors.white, spacing: 1.4)),
+            ),
+          ]),
+          SizedBox(height: 8 * u),
+          Text(e.text, style: uiStyle(11.5 * u, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.32)),
+        ]),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// PROFIL
+
+class ProfileTab extends StatefulWidget {
+  final double u;
+  final ValueNotifier<double> time;
+  final TextEditingController name;
+  final VoidCallback onNameChanged;
+  final VoidCallback onLogin;
+  final VoidCallback onSettings;
+  const ProfileTab({
+    super.key,
+    required this.u,
+    required this.time,
+    required this.name,
+    required this.onNameChanged,
+    required this.onLogin,
+    required this.onSettings,
+  });
+
+  @override
+  State<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<ProfileTab> {
+  final _svc = OnlineService.I;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_svc.loggedIn && _svc.board.value == null) _svc.requestBoard();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    final prof = _svc.profile.value;
+    final games = prof?.games ?? Settings.games;
+    final wins = prof?.wins ?? Settings.wins;
+    final winRate = games == 0 ? 0 : (wins * 100 / games).round();
+    final stats = [
+      (Glyph.swords, 'PARTIES', '$games', const Color(0xFF9C8CFF)),
+      (Glyph.trophy, 'VICTOIRES', '$wins', MagicColors.gold),
+      (Glyph.star, 'TOP 3', '${prof?.top3 ?? Settings.top3}', MagicColors.teal),
+      (Glyph.skull, 'ÉLIMINATIONS', '${prof?.kills ?? Settings.kills}', const Color(0xFFE07A8C)),
+      (Glyph.flame, 'DÉGÂTS', _short(Settings.damage), const Color(0xFFE89A50)),
+      (Glyph.percent, 'TAUX DE VICTOIRE', '$winRate %', MagicColors.success),
+    ];
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14 * u, 0, 14 * u, 12 * u),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SizedBox(width: 220 * u, child: _identity(prof)),
+        SizedBox(width: 12 * u),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SectionTitle('STATISTIQUES', size: 10 * u),
+            SizedBox(height: 8 * u),
+            Expanded(
+              child: LayoutBuilder(builder: (context, c) {
+                final gap = 8 * u;
+                final w = (c.maxWidth - gap) / 2;
+                final th = (c.maxHeight - gap * 2) / 3;
+                return Wrap(spacing: gap, runSpacing: gap, children: [
+                  for (final s in stats) SizedBox(width: w, height: th, child: _statTile(s.$1, s.$2, s.$3, s.$4)),
+                ]);
+              }),
+            ),
+          ]),
+        ),
+        SizedBox(width: 12 * u),
+        SizedBox(width: 250 * u, child: _board(prof)),
+      ]),
+    );
+  }
+
+  Widget _identity(Profile? prof) {
+    final u = widget.u;
+    final rank = prof == null ? null : RankLabel.parse(prof.rank);
+    final tier = prof == null ? 0 : Ranks.tierOf(prof.rp);
+    final master = prof != null && Ranks.isMaster(prof.rp);
+    return GlassPanel(
+      accent: prof == null ? null : Color(tierColor(tier)),
+      padding: EdgeInsets.fromLTRB(14 * u, 12 * u, 14 * u, 12 * u),
+      child: Column(children: [
+        RankEmblem(tier: tier, size: 92 * u, time: prof == null ? null : widget.time, dim: prof == null),
+        SizedBox(height: 4 * u),
+        GoldText(rank?.short ?? 'NON CLASSÉ',
+            style: titleStyle(16 * u, spacing: 2.5 * u),
+            colors: prof == null
+                ? const [MagicColors.textDim, MagicColors.textDim]
+                : [Colors.white, Color(tierColor(tier)), Color.lerp(Color(tierColor(tier)), Colors.black, 0.35)!]),
+        SizedBox(height: 5 * u),
+        if (prof != null) ...[
+          ThinBar(value: master ? 1 : (prof.rp % 100) / 100, color: Color(tierColor(tier)), height: 4 * u),
+          SizedBox(height: 3 * u),
+          Row(children: [
+            Text(rank!.pointsLabel, style: uiStyle(10 * u, weight: FontWeight.w700, color: MagicColors.text)),
+            const Spacer(),
+            Text('${prof.ranked} CLASSÉES', style: capsStyle(8 * u, spacing: 1.2)),
+          ]),
+        ] else
+          Text('Joue en classée pour obtenir un rang', style: uiStyle(10.5 * u, color: MagicColors.textDim)),
+        SizedBox(height: 10 * u),
+        GoldDivider(width: 120 * u),
+        SizedBox(height: 10 * u),
+        if (prof != null) ...[
+          Text(prof.user, style: uiStyle(18 * u, weight: FontWeight.w700, color: Colors.white, spacing: 0.6)),
+          Text(prof.email, style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+        ] else
+          TextField(
+            controller: widget.name,
+            maxLength: 14,
+            textAlign: TextAlign.center,
+            style: uiStyle(16 * u, weight: FontWeight.w700),
+            decoration: const InputDecoration(counterText: '', hintText: 'Pseudo (hors ligne)'),
+            onChanged: (_) => widget.onNameChanged(),
+          ),
+        SizedBox(height: 8 * u),
+        Row(children: [
+          Text('NIVEAU ${Settings.level}', style: capsStyle(9 * u, color: MagicColors.goldLight, spacing: 1.4)),
+          const Spacer(),
+          Text('${(Settings.levelProgress * 500).round()} / 500 XP',
+              style: uiStyle(9.5 * u, color: MagicColors.textDim)),
+        ]),
+        SizedBox(height: 4 * u),
+        ThinBar(value: Settings.levelProgress.clamp(0.02, 1.0), color: MagicColors.gold, height: 4 * u),
+        const Spacer(),
+        if (prof != null)
+          Row(children: [
+            Expanded(
+              child: MagicButton(
+                  label: 'DÉCONNEXION', glyph: Glyph.logout, secondary: true, height: 30 * u, onTap: _svc.logout),
+            ),
+            SizedBox(width: 6 * u),
+            RoundGlyphButton(Glyph.settings,
+                size: 30 * u, color: MagicColors.textDim, onTap: widget.onSettings, tooltip: 'Réglages'),
+          ])
+        else
+          MagicButton(label: 'SE CONNECTER', glyph: Glyph.login, height: 34 * u, onTap: widget.onLogin),
+      ]),
+    );
+  }
+
+  Widget _board(Profile? prof) {
+    final u = widget.u;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle('CLASSEMENT', size: 10 * u),
+      SizedBox(height: 8 * u),
+      Expanded(
+        child: GlassPanel(
+          ornate: false,
+          padding: EdgeInsets.symmetric(vertical: 6 * u),
+          child: prof == null
+              ? Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(14 * u),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      GlyphIcon(Glyph.trophy, size: 28 * u, color: MagicColors.goldDark),
+                      SizedBox(height: 8 * u),
+                      Text('Connecte-toi pour apparaître au classement.',
+                          textAlign: TextAlign.center, style: uiStyle(12 * u, color: MagicColors.textDim)),
+                    ]),
+                  ),
+                )
+              : ValueListenableBuilder<BoardInfo?>(
+                  valueListenable: _svc.board,
+                  builder: (context, b, _) {
+                    if (b == null) {
+                      return const Center(
+                          child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)));
+                    }
+                    if (b.top.isEmpty) {
+                      return Center(
+                        child: Text('Personne n\'a encore joué en classée.',
+                            style: uiStyle(12 * u, color: MagicColors.textDim)),
+                      );
+                    }
+                    return ListView.builder(
+                      padding: EdgeInsets.zero,
+                      itemCount: b.top.length,
+                      itemBuilder: (context, i) => _boardRow(i, b.top[i], b.top[i].user == _svc.me),
+                    );
+                  },
+                ),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _boardRow(int i, BoardEntry e, bool mine) {
+    final u = widget.u;
+    final tier = Ranks.tierOf(e.rp);
+    final rank = RankLabel.parse(e.rank);
+    return Container(
+      height: 30 * u,
+      padding: EdgeInsets.symmetric(horizontal: 10 * u),
+      decoration: BoxDecoration(
+        gradient: mine ? const LinearGradient(colors: [Color(0x40D7B26A), Color(0x08D7B26A)]) : null,
+        border: Border(
+          left: BorderSide(color: mine ? MagicColors.gold : Colors.transparent, width: 2),
+          bottom: const BorderSide(color: Color(0x0FFFFFFF)),
+        ),
+      ),
+      child: Row(children: [
+        SizedBox(
+          width: 24 * u,
+          child: Text('${i + 1}',
+              style: titleStyle(11.5 * u, color: i < 3 ? MagicColors.goldLight : MagicColors.textDim, spacing: 0)),
+        ),
+        RankEmblem(tier: tier, size: 22 * u),
+        SizedBox(width: 6 * u),
+        Expanded(
+          child: Text(e.user,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  uiStyle(12.5 * u, weight: FontWeight.w700, color: mine ? MagicColors.goldLight : MagicColors.text)),
+        ),
+        Text(rank.elo ? '${rank.points} ELO' : rank.short,
+            style: capsStyle(9 * u, color: Color(tierColor(tier)), spacing: 0.8)),
+      ]),
+    );
+  }
+
+  static String _short(double v) {
+    if (v >= 1e6) return '${(v / 1e6).toStringAsFixed(1)} M';
+    if (v >= 1e4) return '${(v / 1e3).toStringAsFixed(0)} k';
+    return v.toStringAsFixed(0);
+  }
+
+  Widget _statTile(Glyph g, String label, String value, Color c) {
+    final u = widget.u;
+    return CustomPaint(
+      foregroundPainter: FiligreePainter(color: MagicColors.gold, corners: false),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12 * u),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(3),
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
+            colors: [Color.lerp(c, const Color(0xFF0C1220), 0.84)!, const Color(0xE6090D17)],
+          ),
+        ),
+        child: Row(children: [
+          Container(
+            width: 34 * u,
+            height: 34 * u,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: c.withOpacity(0.45)),
+              gradient: RadialGradient(colors: [c.withOpacity(0.22), c.withOpacity(0.02)]),
+            ),
+            child: Center(child: GlyphIcon(g, size: 17 * u, color: c)),
+          ),
+          SizedBox(width: 10 * u),
+          Expanded(
+            child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(value, style: titleStyle(20 * u, color: Colors.white, spacing: 0.5)),
+                  ),
+                  SizedBox(height: 2 * u),
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(label, maxLines: 1, style: capsStyle(8 * u, spacing: 1.4))),
+                ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// =============================================================================
+// RÉGLAGES
+
+class SettingsTab extends StatelessWidget {
+  final double u;
+  final VoidCallback onEditServer;
+  final VoidCallback onLogin;
+  final VoidCallback onTutorial;
+  final String version;
+  const SettingsTab({
+    super.key,
+    required this.u,
+    required this.onEditServer,
+    required this.onLogin,
+    required this.onTutorial,
+    required this.version,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final svc = OnlineService.I;
+    final prof = svc.profile.value;
+    final st = svc.state.value;
+    final (stLabel, stColor) = switch (st) {
+      NetState.online => ('EN LIGNE', MagicColors.success),
+      NetState.connecting => ('CONNEXION…', const Color(0xFFE8C06A)),
+      NetState.offline => ('HORS LIGNE', const Color(0xFF8C88A0)),
+    };
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14 * u, 0, 14 * u, 12 * u),
+      child: Column(children: [
+        PageHeader(u: u, title: 'RÉGLAGES', subtitle: version.toUpperCase()),
+        SizedBox(height: 10 * u),
+        Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SectionTitle('SERVEUR DE JEU', size: 10 * u),
+                SizedBox(height: 8 * u),
+                GlassPanel(
+                  ornate: false,
+                  padding: EdgeInsets.all(12 * u),
+                  child: Row(children: [
+                    GlyphIcon(Glyph.server, size: 22 * u, color: MagicColors.teal),
+                    SizedBox(width: 12 * u),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Container(
+                            width: 7 * u,
+                            height: 7 * u,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: stColor,
+                              boxShadow: [BoxShadow(color: stColor, blurRadius: 5)],
+                            ),
+                          ),
+                          SizedBox(width: 5 * u),
+                          Text(stLabel, style: capsStyle(8.5 * u, color: stColor, spacing: 1.4)),
+                        ]),
+                        SizedBox(height: 2 * u),
+                        Text(Settings.server.isEmpty ? 'Non configuré (entraînement seulement)' : Settings.server,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: uiStyle(13 * u, weight: FontWeight.w600, color: Colors.white)),
+                      ]),
+                    ),
+                    SizedBox(width: 8 * u),
+                    MagicButton(
+                        label: 'MODIFIER', glyph: Glyph.edit, secondary: true, height: 32 * u, onTap: onEditServer),
+                  ]),
+                ),
+                SizedBox(height: 14 * u),
+                SectionTitle('COMPTE', size: 10 * u),
+                SizedBox(height: 8 * u),
+                GlassPanel(
+                  ornate: false,
+                  padding: EdgeInsets.all(12 * u),
+                  child: Row(children: [
+                    GlyphIcon(Glyph.profile, size: 22 * u, color: MagicColors.gold),
+                    SizedBox(width: 12 * u),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(prof?.user ?? 'Invité',
+                            style: uiStyle(14 * u, weight: FontWeight.w700, color: Colors.white)),
+                        Text(prof?.email ?? 'Crée un compte pour garder ta progression en ligne.',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: uiStyle(11 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+                      ]),
+                    ),
+                    SizedBox(width: 8 * u),
+                    prof != null
+                        ? MagicButton(
+                            label: 'SE DÉCONNECTER',
+                            glyph: Glyph.logout,
+                            secondary: true,
+                            height: 32 * u,
+                            onTap: svc.logout)
+                        : MagicButton(label: 'SE CONNECTER', glyph: Glyph.login, height: 32 * u, onTap: onLogin),
+                  ]),
+                ),
+              ]),
+            ),
+            SizedBox(width: 16 * u),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SectionTitle('AUDIO', size: 10 * u),
+                SizedBox(height: 8 * u),
+                GlassPanel(
+                  ornate: false,
+                  padding: EdgeInsets.fromLTRB(12 * u, 6 * u, 12 * u, 6 * u),
+                  child: Column(children: [
+                    VolumeSlider(
+                        u: u,
+                        glyph: Glyph.volume,
+                        label: 'GÉNÉRAL',
+                        value: Settings.masterVolume,
+                        onChanged: (v) => Settings.masterVolume = v),
+                    VolumeSlider(
+                        u: u,
+                        glyph: Glyph.music,
+                        label: 'MUSIQUE',
+                        value: Settings.musicVolume,
+                        onChanged: (v) => Settings.musicVolume = v),
+                    VolumeSlider(
+                        u: u,
+                        glyph: Glyph.sparkle,
+                        label: 'EFFETS',
+                        value: Settings.sfxVolume,
+                        onChanged: (v) => Settings.sfxVolume = v),
+                  ]),
+                ),
+                SizedBox(height: 14 * u),
+                SectionTitle('AIDE', size: 10 * u),
+                SizedBox(height: 8 * u),
+                Row(children: [
+                  Expanded(
+                    child: MagicButton(
+                        label: 'REVOIR LE TUTORIEL',
+                        glyph: Glyph.guide,
+                        secondary: true,
+                        height: 34 * u,
+                        onTap: onTutorial),
+                  ),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Gold volume slider (0..100). Applies and saves through [Sound].
+class VolumeSlider extends StatefulWidget {
+  final double u;
+  final Glyph glyph;
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged;
+  const VolumeSlider(
+      {super.key,
+      required this.u,
+      required this.glyph,
+      required this.label,
+      required this.value,
+      required this.onChanged});
+
+  @override
+  State<VolumeSlider> createState() => _VolumeSliderState();
+}
+
+class _VolumeSliderState extends State<VolumeSlider> {
+  late double _v = widget.value.clamp(0.0, 1.0);
+
+  void _set(double x, double w) {
+    final v = ((x / w).clamp(0.0, 1.0) * 100).round() / 100;
+    if (v == _v) return;
+    setState(() => _v = v);
+    widget.onChanged(v);
+    Sound.I.volumesChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 4 * u),
+      child: Row(children: [
+        GlyphIcon(widget.glyph, size: 16 * u, color: _v == 0 ? MagicColors.textFaint : MagicColors.goldLight),
+        SizedBox(width: 8 * u),
+        SizedBox(width: 62 * u, child: Text(widget.label, style: capsStyle(9 * u, spacing: 1.4))),
+        Expanded(
+          child: LayoutBuilder(builder: (context, c) {
+            final w = c.maxWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _set(d.localPosition.dx, w),
+              onHorizontalDragUpdate: (d) => _set(d.localPosition.dx, w),
+              onHorizontalDragEnd: (_) => Sound.I.play(Sfx.uiSelect),
+              onTapUp: (_) => Sound.I.play(Sfx.uiSelect),
+              child: SizedBox(
+                height: 26 * u,
+                child: Stack(alignment: Alignment.centerLeft, children: [
+                  ThinBar(value: _v, color: MagicColors.gold, height: 3 * u),
+                  Positioned(
+                    left: (w - 12 * u) * _v,
+                    child: Transform.rotate(
+                      angle: math.pi / 4,
+                      child: Container(
+                        width: 12 * u,
+                        height: 12 * u,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [MagicColors.goldLight, MagicColors.goldDark]),
+                          border: Border.all(color: const Color(0xFF3E2E12)),
+                          boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 4)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            );
+          }),
+        ),
+        SizedBox(width: 10 * u),
+        SizedBox(
+            width: 30 * u,
+            child: Text('${(_v * 100).round()}',
+                textAlign: TextAlign.right, style: uiStyle(12 * u, weight: FontWeight.w700, color: MagicColors.text))),
+      ]),
+    );
+  }
+}
+
+// =============================================================================
+// Guide entries
+
+class _GuideEntry {
+  final String title;
+  final String text;
+  final Color color;
+  final void Function(Canvas, Rect)? art;
+  final Glyph? icon;
+  const _GuideEntry(this.title, this.text, this.color, {this.art, this.icon});
+}
+
+int _itemWhere(bool Function(ItemDef) f) {
+  final i = Items.all.indexWhere(f);
+  return i < 0 ? 0 : i;
+}
+
+final List<_GuideEntry> _guide = [
+  const _GuideEntry(
+    'Contrôles',
+    "Joystick à gauche pour bouger. Touchez un sort pour viser automatiquement l'ennemi le plus proche, "
+        'ou faites-le glisser pour viser vous-même. Glissez sur la croix pour annuler. '
+        'Certains sorts se relancent (RELANCER) ; Kael charge ses flèches en maintenant.',
+    Color(0xFF8C7CFF),
+    icon: Glyph.hand,
+  ),
+  const _GuideEntry(
+    'La zone',
+    'Le brouillard arcanique se referme en 5 phases. Hors de la zone vous perdez des PV '
+        'toutes les 0,5 s. Le cercle pointillé montre la prochaine zone, le minuteur en haut le temps restant.',
+    Color(0xFFB24BFF),
+    art: paintZoneIcon,
+  ),
+  _GuideEntry(
+    'Butin & raretés',
+    "Équipement Commun, Rare et Épique : armure (bouclier), vision, visée, puissance, vitesse, délai des sorts. "
+        "Un objet par catégorie, le meilleur remplace l'ancien. 3 emplacements de potions : soin, mana, bouclier. "
+        'Looter est la clé : un joueur bien équipé est bien plus fort.',
+    const Color(0xFFFFD45C),
+    art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.rarity == Rarity.epic)),
+  ),
+  _GuideEntry(
+    'Les Échos',
+    "Chaque joueur éliminé laisse un écho de sa magie. Ramassez-le : vous gagnez une utilisation "
+        "unique de son ultime, dans un 5e emplacement. Volez l'ultime de vos ennemis !",
+    const Color(0xFFC77DFF),
+    art: (c, r) => SpellIcons.paintEcho(c, r, Spells.meteorRain.index),
+  ),
+  const _GuideEntry(
+    "Pierres d'écho",
+    'Cinq pierres runiques sur la carte. Restez 1,5 s à côté pour révéler pendant 4 s tous les ennemis '
+        "dans un grand rayon, pour toute votre équipe. Chaque pierre se recharge en 45 s.",
+    Color(0xFF5CF2E6),
+    art: paintRunestoneIcon,
+  ),
+  _GuideEntry(
+    'Buissons & vision',
+    "Caché dans un buisson, vous êtes invisible, sauf pour un ennemi collé à vous ou dans le même buisson. "
+        "Les murs et rochers bloquent la vue : ce que votre équipe ne voit pas, le serveur ne l'envoie pas.",
+    const Color(0xFF6BDB7B),
+    art: (c, r) => SpellIcons.paint(c, r, Spells.bloom.index),
+  ),
+  _GuideEntry(
+    'Équipes & réanimation',
+    'En Duos et Escouades, un allié tombé à 0 PV est à terre pendant 15 s. Restez 3 s près de lui '
+        "pour le relever. L'équipe gagne tant qu'un membre est debout.",
+    const Color(0xFFFF6B8B),
+    art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.effect == ConsumableEffect.heal)),
+  ),
+  _GuideEntry(
+    'Passifs & ultimes',
+    'Chaque héros a un passif unique : brûlure, gel, sève, exécution, runes, tir lointain, camouflage. '
+        "L'ultime a un délai en secondes, raccourci quand tu infliges ou subis des dégâts.",
+    const Color(0xFFFF9F43),
+    art: (c, r) => SpellIcons.paint(c, r, Spells.earthquake.index),
+  ),
+  _GuideEntry(
+    'Rôles',
+    'Assassin (Umbra) : chaque mise à terre réinitialise ses sorts, il enchaîne les cibles. '
+        'Tank (Brann) : subit toujours 15 % de dégâts en moins et protège son équipe. '
+        "Infiltratrice (Vesper) : invisible hors combat, pièges cachés, doubles illusoires et nuée d'ombre qui aveugle.",
+    const Color(0xFFE05A9A),
+    art: (c, r) => SpellIcons.paint(c, r, Spells.mirage.index),
+  ),
+  _GuideEntry(
+    'Augments',
+    'Améliorations permanentes pour la partie, niveaux I à III : vol de vie, dégâts, délai des sorts, PV max, '
+        'vitesse, ultime, régénération, bouclier réactif, mana. Chaque coffre en contient un. '
+        'Élimine un joueur pour récupérer tous les siens : le ◆ au-dessus d\'un ennemi indique combien il en porte.',
+    const Color(0xFFFFC94D),
+    art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.augPower)),
+  ),
+  _GuideEntry(
+    'Mana',
+    'Les sorts 1 et 2 coûtent du mana (barre bleue, coût affiché sous le bouton). Il se régénère, '
+        'deux fois plus vite hors combat. Les potions bleues en rendent.',
+    const Color(0xFF3D7BFF),
+    art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
+  ),
+  const _GuideEntry(
+    'Combattre ou looter ?',
+    "Foncer au combat dès le début est risqué et rapporte peu : tes adversaires n'ont encore rien. "
+        'Après une élimination, tu es révélé à tous pendant 4 s (Écho de mort).',
+    Color(0xFFFF4D5E),
+    icon: Glyph.warning,
+  ),
+];

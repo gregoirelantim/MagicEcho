@@ -1,0 +1,16 @@
+name: magic_echo_server
+description: Authoritative game server for Magic Echo.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  crypto: ^3.0.3
+  game_core:
+    path: ../../packages/game_core
+
+dev_dependencies:
+  lints: ^4.0.0
+  test: ^1.25.0

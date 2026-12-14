@@ -1,0 +1,321 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:game_core/game_core.dart';
+
+import '../net/connection.dart';
+import 'match_controller.dart';
+
+/// Control to highlight on screen for a tutorial step.
+enum TutHighlight { none, joystick, attack, spell1, spell2, echo, potions, interact }
+
+class TutStep {
+  final String title;
+  final String text;
+  final TutHighlight highlight;
+
+  /// Info step: the player taps "Continuer".
+  final bool manual;
+  const TutStep(this.title, this.text, {this.highlight = TutHighlight.none, this.manual = false});
+}
+
+/// Drives the interactive tutorial on the in-process offline world: places
+/// training dummies, spawns loot, points at targets and checks each step.
+class TutorialDirector {
+  final MatchController c;
+  late final GameRoom room;
+  late final World w;
+  late final Player me;
+  late final Player dummyA; // first target, carries augments
+  late final Player dummyB; // final fight
+
+  /// Current step index (steps.length = finished).
+  final ValueNotifier<int> step = ValueNotifier(-1);
+  double? targetX, targetY;
+  double _stepTime = 0;
+  bool _armed = false;
+  int _chest = -1;
+  int _stone = -1;
+  int _augAtStart = 0;
+  int _orbsAtStart = 0;
+  bool _hadEcho = false;
+  double _bushTime = 0;
+
+  static const steps = [
+    TutStep('Bienvenue dans Magic Echo',
+        'Ce tutoriel t\'apprend les bases en deux minutes : se déplacer, combattre, looter et survivre.',
+        manual: true),
+    TutStep('Se déplacer',
+        'Pose le pouce sur la moitié gauche de l\'écran et glisse pour te déplacer. Rejoins le cercle lumineux.',
+        highlight: TutHighlight.joystick),
+    TutStep('Attaquer',
+        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls l\'ennemi le plus proche.',
+        highlight: TutHighlight.attack),
+    TutStep('Lancer un sort',
+        'Fais glisser le bouton du sort pour viser, relâche pour lancer. Chaque sort coûte du mana (barre bleue) et a un délai en secondes.',
+        highlight: TutHighlight.spell1),
+    TutStep('Achever',
+        'Élimine le mannequin. Un joueur éliminé lâche TOUT ce qu\'il porte.',
+        highlight: TutHighlight.attack),
+    TutStep('Les augments',
+        'Ramasse les orbes violets qu\'il a lâchés. Dès 3 orbes, choisis un augment parmi 3 cartes : il te renforce jusqu\'à la fin de la partie (niveaux I à III).'),
+    TutStep('L\'Écho',
+        'Cette flamme spectrale est l\'Écho du vaincu. Ramasse-la pour lui voler son ultime.'),
+    TutStep('Lancer l\'Écho',
+        'Tu as volé son ultime ! Lance-le avec le bouton violet. Il ne sert qu\'une fois.',
+        highlight: TutHighlight.echo),
+    TutStep('Potions',
+        'Tu es blessé. Ramasse la potion rouge puis touche-la en bas de l\'écran pour la boire. La bleue rend du mana.',
+        highlight: TutHighlight.potions),
+    TutStep('Les coffres',
+        'Approche-toi du coffre et touche OUVRIR. Un coffre contient toujours des orbes et de l\'équipement : looter est le meilleur moyen de devenir fort.',
+        highlight: TutHighlight.interact),
+    TutStep('Le butin du coffre', 'Ramasse les orbes du coffre : ils rapprochent ton prochain augment.'),
+    TutStep('Les buissons',
+        'Cache-toi dans ce buisson : les ennemis ne te voient plus, sauf de très près.'),
+    TutStep('Pierre d\'écho',
+        'Approche-toi de la pierre d\'écho et active-la (bouton ÉCHO, 1,5 s). Elle révèle les ennemis proches à ton équipe.',
+        highlight: TutHighlight.interact),
+    TutStep('Combat',
+        'Un ennemi est révélé ! Élimine-le. Attention : après une élimination, tu es visible par tous pendant 4 s.',
+        highlight: TutHighlight.attack),
+    TutStep('Prêt pour l\'arène',
+        'En vraie partie, la zone se referme : reste dans le cercle. Loote d\'abord, choisis tes combats ensuite. Bonne chance !',
+        manual: true),
+  ];
+
+  TutorialDirector(this.c) {
+    final conn = c.connection as LocalConnection;
+    room = conn.host.room;
+    w = room.world;
+    me = w.byId(c.myId)!;
+    dummyA = w.players[1];
+    dummyB = w.players[2];
+    w
+      ..zoneEnabled = false
+      ..jungleEnabled = false
+      ..endless = true
+      ..protectedId = me.id;
+    // Tutorial: every ability is already learned.
+    me.ranks.fillRange(0, 4, 1);
+    for (final m in room.members) {
+      if (m.isBot) m.idle = true;
+    }
+    _park(dummyA, 0.12);
+    _park(dummyB, 0.88);
+  }
+
+  bool get finished => step.value >= steps.length;
+  TutStep? get current => step.value >= 0 && step.value < steps.length ? steps[step.value] : null;
+
+  void _park(Player p, double f) {
+    final (x, y) = w.map.pushOut(w.map.width * f, w.map.height * (1 - f), p.radius);
+    p
+      ..x = x
+      ..y = y;
+  }
+
+  void _placeNear(Player p, double dist, {double angleOffset = 0}) {
+    final a = me.aim + angleOffset;
+    final (x, y) = w.map.pushOut(me.x + math.cos(a) * dist, me.y + math.sin(a) * dist, p.radius);
+    p
+      ..x = x
+      ..y = y;
+  }
+
+  void _drop(ItemDef item, double dx, double dy) {
+    final (x, y) = w.map.pushOut(me.x + dx, me.y + dy, 14);
+    w.loot.add(LootDrop(w.nextId(), LootDrop.item, Items.indexOf(item), x, y));
+  }
+
+  /// The player taps "Continuer" on info steps.
+  void next() {
+    if (current?.manual ?? false) _go(step.value + 1);
+  }
+
+  void skip() => _go(steps.length);
+
+  /// Jumps to step [i] (screenshots / debugging).
+  void jumpTo(int i) => _go(i.clamp(0, steps.length));
+
+  void _go(int i) {
+    step.value = i;
+    _stepTime = 0;
+    _armed = false;
+    targetX = targetY = null;
+  }
+
+  void update(double dt) {
+    if (!w.started) return;
+    if (step.value < 0) _go(0);
+    if (finished) return;
+    _stepTime += dt;
+    final i = step.value;
+    if (!_armed) {
+      _armed = true;
+      _enter(i);
+    }
+    if (_check(i)) _go(i + 1);
+  }
+
+  void _enter(int i) {
+    switch (i) {
+      case 1:
+        final a = math.atan2(w.map.centerY - me.y, w.map.centerX - me.x);
+        final (x, y) = w.map.pushOut(me.x + math.cos(a) * 380, me.y + math.sin(a) * 380, 40);
+        targetX = x;
+        targetY = y;
+      case 2:
+        _placeNear(dummyA, 300);
+        dummyA
+          ..hp = 600
+          ..equip[ItemCategory.armor.index] = Items.indexOf(Items.robe)
+          ..augLevels[Items.augVamp.aug] = 1
+          ..augLevels[Items.augHaste.aug] = 1;
+      case 8:
+        me.hp = me.maxHp * 0.45;
+        _drop(Items.healPotion, math.cos(me.aim) * 90, math.sin(me.aim) * 90);
+        _drop(Items.manaPotion, math.cos(me.aim + 0.6) * 110, math.sin(me.aim + 0.6) * 110);
+      case 9:
+        _chest = _nearestChest();
+        if (_chest >= 0) {
+          targetX = w.map.chests[_chest].x;
+          targetY = w.map.chests[_chest].y;
+        }
+      case 10:
+        _augAtStart = me.augmentCount;
+        _orbsAtStart = me.orbs;
+      case 11:
+        Bush? best;
+        var bd = double.infinity;
+        for (final b in w.map.bushes) {
+          final d = dist2(me.x, me.y, b.x, b.y);
+          if (d < bd) {
+            bd = d;
+            best = b;
+          }
+        }
+        if (best != null) {
+          targetX = best.x;
+          targetY = best.y;
+        }
+        _bushTime = 0;
+      case 12:
+        _stone = _nearestStone();
+        if (_stone >= 0) {
+          final o = w.map.obstacle(_stone);
+          targetX = o.x;
+          targetY = o.y;
+          w.runestoneCooldown[_stone] = 0;
+          // Hide the last enemy near the stone so that the scan finds it.
+          final a = math.atan2(me.y - o.y, me.x - o.x) + math.pi * 0.75;
+          final (x, y) = w.map.pushOut(o.x + math.cos(a) * 520, o.y + math.sin(a) * 520, dummyB.radius);
+          dummyB
+            ..x = x
+            ..y = y
+            ..hp = 650;
+        }
+      case 13:
+        break;
+    }
+  }
+
+  bool _check(int i) {
+    switch (i) {
+      case 0:
+        return false;
+      case 1:
+        return dist(me.x, me.y, targetX!, targetY!) < 80;
+      case 2:
+        return dummyA.hp < 480 || !dummyA.alive;
+      case 3:
+        return (me.castSlot == 1 || me.castSlot == 2) && me.castAnim < 1;
+      case 4:
+        return !dummyA.alive;
+      case 5:
+        _targetLoot((l) => l.kind == LootDrop.orb || (l.kind == LootDrop.item && Items.byIndex(l.index).isAugment));
+        return me.augmentCount >= 1;
+      case 6:
+        _targetLoot((l) => l.kind == LootDrop.echo);
+        if (me.echoSpell >= 0) _hadEcho = true;
+        return me.echoSpell >= 0 || (_stepTime > 2 && targetX == null);
+      case 7:
+        return (_hadEcho && me.echoSpell < 0) || !_hadEcho;
+      case 8:
+        if (me.consumables.contains(Items.indexOf(Items.healPotion))) {
+          targetX = targetY = null;
+        } else {
+          _targetLoot((l) => l.kind == LootDrop.item && l.index == Items.indexOf(Items.healPotion));
+        }
+        return me.hp > me.maxHp * 0.7;
+      case 9:
+        return _chest < 0 || w.chestOpened[_chest];
+      case 10:
+        _targetLoot((l) =>
+            dist2(l.x, l.y, me.x, me.y) < 600 * 600 &&
+            (l.kind == LootDrop.orb || (l.kind == LootDrop.item && Items.byIndex(l.index).isAugment)));
+        return me.orbs > _orbsAtStart || me.augmentCount > _augAtStart || _stepTime > 15;
+      case 11:
+        if (me.bushPatch >= 0) _bushTime += GameConfig.dt;
+        return _bushTime > 0.8;
+      case 12:
+        return _stone < 0 || (w.runestoneCooldown[_stone] ?? 0) > 0;
+      case 13:
+        targetX = dummyB.x;
+        targetY = dummyB.y;
+        // The dummy wakes up once attacked.
+        final m = room.member(dummyB.id);
+        if (m != null && m.idle && dummyB.lastHitBy == me.id) {
+          m
+            ..idle = false
+            ..brain = BotBrain(dummyB.id, 99, skill: 0.25);
+        }
+        return !dummyB.alive;
+      default:
+        return false;
+    }
+  }
+
+  void _targetLoot(bool Function(LootDrop) f) {
+    LootDrop? best;
+    var bd = double.infinity;
+    for (final l in w.loot) {
+      if (!f(l)) continue;
+      final d = dist2(me.x, me.y, l.x, l.y);
+      if (d < bd) {
+        bd = d;
+        best = l;
+      }
+    }
+    targetX = best?.x;
+    targetY = best?.y;
+  }
+
+  int _nearestChest() {
+    var best = -1;
+    var bd = double.infinity;
+    for (final ch in w.map.chests) {
+      if (w.chestOpened[ch.id]) continue;
+      final d = dist2(me.x, me.y, ch.x, ch.y);
+      if (d < bd) {
+        bd = d;
+        best = ch.id;
+      }
+    }
+    return best;
+  }
+
+  int _nearestStone() {
+    var best = -1;
+    var bd = double.infinity;
+    for (final id in w.map.runestones) {
+      final o = w.map.obstacle(id);
+      final d = dist2(me.x, me.y, o.x, o.y);
+      if (d < bd) {
+        bd = d;
+        best = id;
+      }
+    }
+    return best;
+  }
+}

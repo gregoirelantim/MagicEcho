@@ -1,0 +1,82 @@
+import 'dart:math' as math;
+
+/// Input of one player for one simulation tick.
+class PlayerInput {
+  int seq;
+
+  /// Movement, magnitude <= 1 (quantised to 1/127).
+  double moveX;
+  double moveY;
+
+  /// Slot to cast: -1 none, 0 basic, 1, 2, 3 ultimate, 4 echo.
+  int cast;
+
+  /// Aim vector relative to the player (world units, rounded).
+  double aimX;
+  double aimY;
+
+  /// Consumable slot to use, -1 none.
+  int use;
+
+  /// Interact (open chest / activate echo stone).
+  bool interact;
+
+  /// Basic attack button held (charging).
+  bool charging;
+
+  /// A spell button is held: the hero faces the aim.
+  bool aiming;
+
+  /// Spend a skill point on slot 1, 2 or 3 (ultimate). -1 = none.
+  int upgrade;
+
+  /// Choose augment offer 0..2. -1 = none.
+  int pick;
+
+  PlayerInput({
+    this.seq = 0,
+    this.moveX = 0,
+    this.moveY = 0,
+    this.cast = -1,
+    this.aimX = 0,
+    this.aimY = 0,
+    this.use = -1,
+    this.interact = false,
+    this.charging = false,
+    this.aiming = false,
+    this.upgrade = -1,
+    this.pick = -1,
+  });
+
+  /// Rounds values exactly as they are transmitted, so that client
+  /// prediction and server simulation see the same numbers.
+  void quantize() {
+    var mx = moveX, my = moveY;
+    final l2 = mx * mx + my * my;
+    if (l2 > 1) {
+      final l = math.sqrt(l2);
+      mx /= l;
+      my /= l;
+    }
+    moveX = (mx * 127).round() / 127;
+    moveY = (my * 127).round() / 127;
+    aimX = aimX.roundToDouble().clamp(-32000, 32000);
+    aimY = aimY.roundToDouble().clamp(-32000, 32000);
+  }
+
+
+  PlayerInput copy() => PlayerInput(
+        seq: seq,
+        moveX: moveX,
+        moveY: moveY,
+        cast: cast,
+        aimX: aimX,
+        aimY: aimY,
+        use: use,
+        interact: interact,
+        charging: charging,
+        aiming: aiming,
+        upgrade: upgrade,
+        pick: pick,
+      );
+}
