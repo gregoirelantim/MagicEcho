@@ -23,6 +23,9 @@ class Settings {
   /// Frame-rate cap: 30 (battery), 60 or 120 (fast phones, 120 Hz screens).
   static int fps = 60;
 
+  /// Shows the measured frame rate in matches.
+  static bool showFps = false;
+
   // Local career stats (shown in the profile).
   static int games = 0;
   static int wins = 0;
@@ -50,12 +53,15 @@ class Settings {
     musicVolume = p?.getDouble('volMusic') ?? 0.6;
     sfxVolume = p?.getDouble('volSfx') ?? 0.9;
     fps = const [30, 60, 120].contains(p?.getInt('fps')) ? p!.getInt('fps')! : 60;
+    showFps = p?.getBool('showFps') ?? false;
     games = p?.getInt('games') ?? 0;
     wins = p?.getInt('wins') ?? 0;
     top3 = p?.getInt('top3') ?? 0;
     kills = p?.getInt('kills') ?? 0;
     damage = p?.getDouble('damage') ?? 0;
     if (server.isEmpty) server = defaultServer;
+    // Captures: ?showfps=1
+    if (kIsWeb && Uri.base.queryParameters.containsKey('showfps')) showFps = true;
   }
 
   static Future<void> save() async {
@@ -70,6 +76,7 @@ class Settings {
     await p.setDouble('volMusic', musicVolume);
     await p.setDouble('volSfx', sfxVolume);
     await p.setInt('fps', fps);
+    await p.setBool('showFps', showFps);
     await p.setInt('games', games);
     await p.setInt('wins', wins);
     await p.setInt('top3', top3);

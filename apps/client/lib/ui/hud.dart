@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:game_core/game_core.dart';
 
+import '../app/settings.dart';
 import '../game/art/hero_art.dart';
 import '../game/art/icons.dart';
 import '../game/match_controller.dart';
@@ -45,6 +46,18 @@ class _HudPainter extends CustomPainter {
     _counters(canvas, u, snap);
     _zoneTimer(canvas, size, u);
     _minimap(canvas, size, u);
+    if (Settings.showFps && c.measuredFps > 0) {
+      final f = c.measuredFps;
+      final col = f >= 100
+          ? const Color(0xFF7ED3A2)
+          : f >= 50
+              ? const Color(0xFFECE6D6)
+              : f >= 28
+                  ? const Color(0xFFFFC94D)
+                  : const Color(0xFFE0705E);
+      final tp = _t.get('$f FPS', 9 * u, col, weight: FontWeight.w800);
+      tp.paint(canvas, Offset(size.width - 12 * u - tp.width, 10 * u + 128 * u + 30 * u));
+    }
     if (s.alive) {
       _health(canvas, size, u);
       _lives(canvas, u, c.me);

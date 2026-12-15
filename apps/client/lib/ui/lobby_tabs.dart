@@ -1110,51 +1110,53 @@ class SettingsTab extends StatelessWidget {
             ),
             SizedBox(width: 16 * u),
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                SectionTitle('AUDIO', size: 10 * u),
-                SizedBox(height: 8 * u),
-                GlassPanel(
-                  ornate: false,
-                  padding: EdgeInsets.fromLTRB(12 * u, 6 * u, 12 * u, 6 * u),
-                  child: Column(children: [
-                    VolumeSlider(
-                        u: u,
-                        glyph: Glyph.volume,
-                        label: 'GÉNÉRAL',
-                        value: Settings.masterVolume,
-                        onChanged: (v) => Settings.masterVolume = v),
-                    VolumeSlider(
-                        u: u,
-                        glyph: Glyph.music,
-                        label: 'MUSIQUE',
-                        value: Settings.musicVolume,
-                        onChanged: (v) => Settings.musicVolume = v),
-                    VolumeSlider(
-                        u: u,
-                        glyph: Glyph.sparkle,
-                        label: 'EFFETS',
-                        value: Settings.sfxVolume,
-                        onChanged: (v) => Settings.sfxVolume = v),
-                  ]),
-                ),
-                SizedBox(height: 14 * u),
-                SectionTitle('AFFICHAGE', size: 10 * u),
-                SizedBox(height: 8 * u),
-                FpsSelector(u: u),
-                SizedBox(height: 14 * u),
-                SectionTitle('AIDE', size: 10 * u),
-                SizedBox(height: 8 * u),
-                Row(children: [
-                  Expanded(
-                    child: MagicButton(
-                        label: 'REVOIR LE TUTORIEL',
-                        glyph: Glyph.guide,
-                        secondary: true,
-                        height: 34 * u,
-                        onTap: onTutorial),
+              child: SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SectionTitle('AUDIO', size: 10 * u),
+                  SizedBox(height: 8 * u),
+                  GlassPanel(
+                    ornate: false,
+                    padding: EdgeInsets.fromLTRB(12 * u, 6 * u, 12 * u, 6 * u),
+                    child: Column(children: [
+                      VolumeSlider(
+                          u: u,
+                          glyph: Glyph.volume,
+                          label: 'GÉNÉRAL',
+                          value: Settings.masterVolume,
+                          onChanged: (v) => Settings.masterVolume = v),
+                      VolumeSlider(
+                          u: u,
+                          glyph: Glyph.music,
+                          label: 'MUSIQUE',
+                          value: Settings.musicVolume,
+                          onChanged: (v) => Settings.musicVolume = v),
+                      VolumeSlider(
+                          u: u,
+                          glyph: Glyph.sparkle,
+                          label: 'EFFETS',
+                          value: Settings.sfxVolume,
+                          onChanged: (v) => Settings.sfxVolume = v),
+                    ]),
                   ),
+                  SizedBox(height: 10 * u),
+                  SectionTitle('AFFICHAGE', size: 10 * u),
+                  SizedBox(height: 6 * u),
+                  FpsSelector(u: u),
+                  SizedBox(height: 10 * u),
+                  SectionTitle('AIDE', size: 10 * u),
+                  SizedBox(height: 8 * u),
+                  Row(children: [
+                    Expanded(
+                      child: MagicButton(
+                          label: 'REVOIR LE TUTORIEL',
+                          glyph: Glyph.guide,
+                          secondary: true,
+                          height: 34 * u,
+                          onTap: onTutorial),
+                    ),
+                  ]),
                 ]),
-              ]),
+              ),
             ),
           ]),
         ),
@@ -1200,7 +1202,8 @@ class _FpsSelectorState extends State<FpsSelector> {
                   color: fps == Settings.fps ? const Color(0x33D7B26A) : const Color(0x66090D17),
                   borderRadius: BorderRadius.circular(6 * u),
                   border: Border.all(
-                      color: fps == Settings.fps ? MagicColors.gold : MagicColors.line, width: fps == Settings.fps ? 1.4 : 1),
+                      color: fps == Settings.fps ? MagicColors.gold : MagicColors.line,
+                      width: fps == Settings.fps ? 1.4 : 1),
                 ),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Text('$fps FPS',
@@ -1215,6 +1218,20 @@ class _FpsSelectorState extends State<FpsSelector> {
         ],
       ]),
       SizedBox(height: 5 * u),
+      Row(children: [
+        Expanded(child: Text('AFFICHER LES FPS EN PARTIE', style: capsStyle(9 * u, spacing: 1.4))),
+        Transform.scale(
+          scale: 0.8,
+          child: Switch(
+            value: Settings.showFps,
+            activeColor: MagicColors.gold,
+            onChanged: (v) {
+              setState(() => Settings.showFps = v);
+              Settings.save();
+            },
+          ),
+        ),
+      ]),
       Text(
         Settings.fps >= 120
             ? '120 FPS : pour les téléphones puissants à écran 120 Hz (consomme plus de batterie).'

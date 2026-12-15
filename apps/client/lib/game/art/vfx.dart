@@ -10,6 +10,8 @@ import 'dart:ui';
 import 'package:game_core/data.dart';
 
 import 'art_kit.dart';
+import 'cel_kit.dart';
+import 'looks/look_kit.dart';
 
 String _sid(int i) => (i >= 0 && i < Spells.all.length) ? Spells.all[i].id : '';
 
@@ -27,6 +29,38 @@ const List<int> _heroGlow = [
 ];
 
 List<int>? _glowTable;
+List<int>? _elemTable;
+
+List<bool>? _ultTable;
+
+/// True for a hero's ultimate (bigger impacts).
+bool _isUlt(int i) {
+  final t = _ultTable ??= [for (final s in Spells.all) Heroes.all.any((h) => h.ultimate.id == s.id)];
+  return i >= 0 && i < t.length && t[i];
+}
+
+/// Element (= owning hero index 0..6) of a spell, -1 if none.
+int _spellElem(int i) {
+  final t = _elemTable ??= () {
+    final out = List<int>.filled(Spells.all.length, -1);
+    for (var s = 0; s < Spells.all.length; s++) {
+      final id = Spells.all[s].id;
+      if (id == 'claw') {
+        out[s] = 2;
+        continue;
+      }
+      for (var h = 0; h < Heroes.all.length && h < 7; h++) {
+        final hd = Heroes.all[h];
+        if (hd.basic.id == id || hd.spell1.id == id || hd.spell2.id == id || hd.spell3.id == id || hd.ultimate.id == id) {
+          out[s] = h;
+          break;
+        }
+      }
+    }
+    return out;
+  }();
+  return (i >= 0 && i < t.length) ? t[i] : -1;
+}
 
 /// Magic colour (rgb) of the hero owning a spell, or arcane cyan.
 int _spellGlow(int i) {
@@ -57,10 +91,12 @@ List<int> _buildGlowTable() {
   return t;
 }
 
+const double _pi = math.pi;
+
 // palette (rgb)
 const int _fireHot = 0xFFE6A8, _fireMid = 0xFF8A2A, _fireDeep = 0xB0300C;
 const int _iceHot = 0xF2FCFF, _iceMid = 0x8FDFFF, _iceDeep = 0x3A86C8;
-const int _sap = 0xE0B060, _moss = 0x7C9A52, _bark = 0x5A4634;
+const int _sap = 0xE0B060, _moss = 0x7C9A52;
 const int _violet = 0xA868F0, _magenta = 0xD04C9A;
 const int _teal = 0x3FE0E8, _tealPale = 0xCFFFFA;
 const int _star = 0xEAF2FF, _starTeal = 0x4FD8D0;
@@ -78,6 +114,22 @@ class VfxArt {
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
   static final Map<String, Sprite> _spr = {};
+  static final Paint _pa = Paint()
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low;
+  static final Paint _refrC = Paint()
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low
+    ..colorFilter = const ColorFilter.mode(Color(0x6670D8FF), BlendMode.srcIn);
+  static final Paint _refrP = Paint()
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low
+    ..colorFilter = const ColorFilter.mode(Color(0x77FF5AA0), BlendMode.srcIn);
+  static final Paint _inkS = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  static final Path _tp = Path();
 
   static Sprite _sprite(String k, Sprite Function() make) => _spr[k] ??= make();
 
@@ -124,6 +176,20 @@ class VfxArt {
           Fx.soft(c, x - ca * d - sa * w, y - sa * d + ca * w, 7.0 + i * 3, _smokeDark, 0.30 - i * 0.07);
         }
         Fx.glow(c, x, y, 34 * (1 + fl), 0xE0501A, 0.55);
+        // flickering flame tongues licking backwards
+        final fs = _sprite('flame', _bakeFlame);
+        for (var i = 0; i < 3; i++) {
+          final ph = time * 13 + i * 2.1 + x * 0.05;
+          final d = 18.0 + i * 9 + math.sin(ph) * 2;
+          final lat = (i - 1) * 5.0 + math.sin(ph * 0.7) * 2;
+          final k = (0.32 - i * 0.06) * (0.85 + 0.15 * math.sin(ph * 1.7));
+          c.save();
+          c.translate(x - ca * d - sa * lat, y - sa * d + ca * lat);
+          c.rotate(angle - _pi / 2 + math.sin(ph) * 0.2);
+          c.scale(k, k * 1.25);
+          fs.draw(c, _pa);
+          c.restore();
+        }
         _rot(c, x, y, angle, _sprite('fire', _bakeFire));
         _trailSparks(c, x, y, ca, sa, time, 5, 46, 9, 0xFFB050, x * 0.013);
         Fx.glow(c, x + ca * 4, y + sa * 4, 9, _fireHot, 0.95);
@@ -134,6 +200,10 @@ class VfxArt {
         c.rotate(angle);
         Fx.glowOval(c, -22, 0, 30, 6, _iceMid, 0.35);
         c.restore();
+        for (var i = 1; i <= 3; i++) {
+          final d = 16.0 + i * 12;
+          Fx.soft(c, x - ca * d, y - sa * d, 5.0 + i * 3, 0xBFE8FF, 0.22 - i * 0.05);
+        }
         _trailSparks(c, x, y, ca, sa, time, 3, 30, 5, _iceHot, y * 0.017);
         _rot(c, x, y, angle, _sprite('shard', _bakeShard));
         Fx.flare(c, x + ca * 12, y + sa * 12, 9, _iceHot, 0.7, time * 3);
@@ -154,6 +224,14 @@ class VfxArt {
         _line(c, x - ca * 44, y - sa * 44, x - ca * 8, y - sa * 8, _sap, 0.22, 4);
         _line(c, x - ca * 34, y - sa * 34, x - ca * 8, y - sa * 8, 0xFFE6B0, 0.45, 1.0);
         _trailSparks(c, x, y, ca, sa, time, 3, 26, 5, _sap, x * 0.02);
+        // drifting spores
+        for (var k = 0; k < 4; k++) {
+          final ph0 = time * 2.2 + k * 0.25 + x * 0.004;
+          final ph = ph0 - ph0.floorToDouble();
+          final d = 14 + ph * 38;
+          final lat = math.sin(ph0 * 5 + k) * (3 + ph * 6);
+          Fx.glow(c, x - ca * d - sa * lat, y - sa * d + ca * lat, 2.6 * (1 - ph) + 1, k.isEven ? 0xC8E870 : _sap, (1 - ph) * 0.8);
+        }
         Fx.glow(c, x, y, 18, _sap, 0.4);
         _rot(c, x, y, angle, _sprite('thorn', _bakeThorn));
       case 'roots':
@@ -182,8 +260,12 @@ class VfxArt {
       case 'astral_arrow':
       case 'volley':
         final s = id == 'volley' ? 0.85 : 1.0;
-        _line(c, x - ca * 62 * s, y - sa * 62 * s, x - ca * 6, y - sa * 6, _starTeal, 0.28, 5 * s);
-        _line(c, x - ca * 48 * s, y - sa * 48 * s, x - ca * 6, y - sa * 6, _star, 0.65, 1.3);
+        c.save();
+        c.translate(x, y);
+        c.rotate(angle);
+        c.scale(0.75 * s, s);
+        _sprite('comet', _bakeComet).draw(c, _pa);
+        c.restore();
         _trailSparks(c, x, y, ca, sa, time, 3, 40 * s, 4, _starTeal, y * 0.01);
         c.save();
         c.translate(x, y);
@@ -193,9 +275,12 @@ class VfxArt {
         c.restore();
         Fx.flare(c, x + ca * 10 * s, y + sa * 10 * s, 11 * s, _star, 0.85, angle);
       case 'zenith_arrow':
-        _line(c, x - ca * 200, y - sa * 200, x, y, _starTeal, 0.18, 22);
-        _line(c, x - ca * 150, y - sa * 150, x, y, _star, 0.35, 6);
-        _line(c, x - ca * 120, y - sa * 120, x, y, 0xFFFFFF, 0.8, 1.6);
+        c.save();
+        c.translate(x, y);
+        c.rotate(angle);
+        c.scale(2.2, 2.6);
+        _sprite('comet', _bakeComet).draw(c, _pa);
+        c.restore();
         _trailSparks(c, x, y, ca, sa, time, 6, 110, 22, _star, 0.7);
         Fx.glow(c, x, y, 54 * (1 + fl), _starTeal, 0.45);
         _rot(c, x, y, angle, _sprite('zenith', _bakeZenith));
@@ -210,7 +295,16 @@ class VfxArt {
           final d = 12 + ph * 70;
           Fx.flare(c, x - ca * d, y - sa * d, 5 * (1 - ph) + 1, _roseLight, (1 - ph) * 0.7, angle + 0.6);
         }
-        _rot(c, x, y, angle, _sprite('gdagger', _bakeGlassDagger));
+        final gd = _sprite('gdagger', _bakeGlassDagger);
+        for (var k = 0; k < 2; k++) {
+          final o = (k == 0 ? 1.0 : -1.0) * (1.6 + math.sin(time * 9) * 0.5);
+          c.save();
+          c.translate(x - sa * o - ca * 3, y + ca * o - sa * 3);
+          c.rotate(angle);
+          gd.draw(c, k == 0 ? _refrC : _refrP);
+          c.restore();
+        }
+        _rot(c, x, y, angle, gd);
         Fx.flare(c, x + ca * 14, y + sa * 14, 8, 0xFFFFFF, 0.75, angle + time * 4);
       case 'ember_orb':
         // smouldering cinder orb: smoke + cinders behind, hot cracks, ember sparks
@@ -243,15 +337,37 @@ class VfxArt {
         _rot(c, x, y, angle, _sprite('flance', _bakeFrostLance));
         Fx.flare(c, x + ca * 30, y + sa * 30, 14, 0xFFFFFF, 0.85, angle + time * 2);
       case 'void_kunai':
-        _line(c, x - ca * 110, y - sa * 110, x - ca * 6, y - sa * 6, _violet, 0.2, 5);
-        _line(c, x - ca * 80, y - sa * 80, x - ca * 6, y - sa * 6, 0xE8D0FF, 0.6, 1.1);
+        // two ink tendrils writhing behind, violet rim
+        for (var k = 0; k < 2; k++) {
+          final sg = k == 0 ? 1.0 : -1.0;
+          _tp
+            ..reset()
+            ..moveTo(x - ca * 8, y - sa * 8);
+          for (var j = 1; j <= 6; j++) {
+            final d = 8.0 + j * 15;
+            final lat = sg * math.sin(time * 14 + j * 0.9 + k) * (1.5 + j * 1.3);
+            _tp.lineTo(x - ca * d - sa * lat, y - sa * d + ca * lat);
+          }
+          _inkS
+            ..strokeWidth = 3.2 - k * 0.8
+            ..color = const Color(0xC0080510);
+          c.drawPath(_tp, _inkS);
+          _a
+            ..strokeWidth = 0.9
+            ..color = const Color(0x99A868F0);
+          c.drawPath(_tp, _a);
+        }
         _trailSparks(c, x, y, ca, sa, time, 3, 60, 4, _magenta, x * 0.017);
         Fx.glow(c, x, y, 16, _violet, 0.5);
         _rot(c, x, y, angle, _sprite('kunai', _bakeKunai));
         Fx.flare(c, x + ca * 12, y + sa * 12, 7, 0xF0D8FF, 0.7, angle + 0.8);
       case 'binding_arrow':
-        _line(c, x - ca * 84, y - sa * 84, x - ca * 6, y - sa * 6, _starTeal, 0.26, 6);
-        _line(c, x - ca * 62, y - sa * 62, x - ca * 6, y - sa * 6, _star, 0.6, 1.3);
+        c.save();
+        c.translate(x, y);
+        c.rotate(angle);
+        c.scale(0.9, 1.1);
+        _sprite('comet', _bakeComet).draw(c, _pa);
+        c.restore();
         // trailing chain glints
         c.save();
         c.translate(x, y);
@@ -290,91 +406,99 @@ class VfxArt {
   }
 
   // ------------------------------------------------- projectile sprites (baked)
+  static void _projLight() {
+    Cel.lx = 0.3;
+    Cel.ly = -0.95;
+  }
+
   static Sprite _bakeFire() => Sprite.bake(const Rect.fromLTRB(-60, -18, 20, 18), (c) {
-        // outer tail: deep red, ragged
+        _projLight();
+        // layered fireball: inked outer flame with three tongues, orange and
+        // yellow layers, white-hot molten core
         final outer = Path()
           ..moveTo(15, 0)
-          ..cubicTo(15, 10, 4, 13, -6, 10)
-          ..cubicTo(-18, 8, -26, 10, -36, 5)
-          ..cubicTo(-30, 4, -40, 2, -56, 0)
-          ..cubicTo(-42, -2, -32, -5, -38, -7)
-          ..cubicTo(-26, -10, -16, -8, -6, -10)
-          ..cubicTo(4, -13, 15, -10, 15, 0)
+          ..cubicTo(15, 10, 5, 13, -5, 10.5)
+          ..cubicTo(-16, 9, -24, 12, -40, 8)
+          ..cubicTo(-30, 5, -36, 3, -55, 0)
+          ..cubicTo(-38, -2, -32, -5, -44, -9)
+          ..cubicTo(-28, -11, -16, -9, -5, -10.5)
+          ..cubicTo(5, -13, 15, -10, 15, 0)
           ..close();
-        Bk.blurFill(c, outer, 0x88B0300C, 3);
-        Bk.lin(c, outer, const Offset(-56, 0), const Offset(15, 0),
-            const [0x00B0300C, 0xCCB0300C, 0xFFE0501A], const [0, 0.45, 1]);
+        Cel.ink(c, outer, 1.4);
+        Cel.fill(c, outer, 0xFFB0300C);
         final mid = Path()
           ..moveTo(13, 0)
-          ..cubicTo(13, 7, 4, 9, -4, 6)
-          ..cubicTo(-14, 4, -22, 4, -34, 0)
-          ..cubicTo(-22, -4, -14, -4, -4, -6)
-          ..cubicTo(4, -9, 13, -7, 13, 0)
+          ..cubicTo(13, 7.5, 4, 9.5, -4, 7)
+          ..cubicTo(-13, 5, -20, 6, -32, 2.5)
+          ..cubicTo(-22, 0, -26, -2, -36, -4.5)
+          ..cubicTo(-20, -6, -12, -5, -4, -7)
+          ..cubicTo(4, -9.5, 13, -7.5, 13, 0)
           ..close();
-        Bk.lin(c, mid, const Offset(-34, 0), const Offset(13, 0),
-            const [0x00FF8A2A, 0xEEFF8A2A, 0xFFFFB050], const [0, 0.5, 1]);
-        final core = Bk.oval(5, 0, 8, 5.2);
-        Bk.blurFill(c, core, 0xFFFFE6A8, 1.6);
-        Bk.solid(c, Bk.oval(6, 0, 4.5, 3), 0xFFFFFFF4);
-      });
-
-  static Sprite _bakeShard() => Sprite.bake(const Rect.fromLTRB(-30, -9, 28, 9), (c) {
-        final top = Bk.poly([25, 0, 6, -6, -27, 0]);
-        final bot = Bk.poly([25, 0, 6, 6, -27, 0]);
-        Bk.lin(c, top, const Offset(0, -6), const Offset(0, 0), const [0xFFF2FCFF, 0xFFB8EAFF]);
-        Bk.lin(c, bot, const Offset(0, 0), const Offset(0, 6), const [0xFF7CC4EE, 0xFF2E6AA8]);
-        Bk.seg(c, -24, 0, 24, 0, 0xEEFFFFFF, 0.8);
-        // splinters
-        for (final s in [-1.0, 1.0]) {
-          final sp = Bk.poly([-6, s * 2, -18, s * 7.5, -12, s * 2]);
-          Bk.solid(c, sp, s < 0 ? 0xDDDDF6FF : 0xCC5A9AD8);
-        }
-        Bk.edge(c, Bk.poly([25, 0, 6, -6, -27, 0, 6, 6]), 0x66E8FBFF, 0.7);
-      });
-
-  static Sprite _bakeTomb() => Sprite.bake(const Rect.fromLTRB(-26, -26, 26, 26), (c) {
-        for (var k = 0; k < 6; k++) {
-          final a = k / 6 * math.pi * 2 + (k.isEven ? 0 : 0.18);
-          final l = k.isEven ? 24.0 : 17.0;
-          final ca = math.cos(a), sa = math.sin(a);
-          Offset t(double u, double v) => Offset(ca * u - sa * v, sa * u + ca * v);
-          final topP = Path()..addPolygon([t(3, 0), t(l * 0.45, -4.5), t(l, 0)], true);
-          final botP = Path()..addPolygon([t(3, 0), t(l * 0.45, 4.5), t(l, 0)], true);
-          Bk.solid(c, topP, 0xFFE4F8FF);
-          Bk.solid(c, botP, 0xFF4C92D0);
-          Bk.seg(c, t(4, 0).dx, t(4, 0).dy, t(l - 1, 0).dx, t(l - 1, 0).dy, 0xCCFFFFFF, 0.6);
-        }
-        final core = Bk.circle(0, 0, 8);
-        Bk.dome(c, core, -2, -2, 10, 0xFFBFEFFF, hi: 0.8, lo: 0.45);
-        Bk.inner(c, core, 2, 0xFF1E4A80, 0.6);
-        Bk.spec(c, -2.5, -2.5, 3, 2, 0.95);
-      });
-
-  static Sprite _bakeThorn() => Sprite.bake(const Rect.fromLTRB(-30, -10, 22, 10), (c) {
-        final p = Path()
-          ..moveTo(19, 0)
-          ..quadraticBezierTo(4, -4.2, -26, -3.2)
-          ..lineTo(-22, 0)
-          ..lineTo(-26, 3.2)
-          ..quadraticBezierTo(4, 4.2, 19, 0)
+        Cel.fill(c, mid, 0xFFFF7A1A);
+        final inner = Path()
+          ..moveTo(11.5, 0)
+          ..cubicTo(11.5, 5, 4, 6.5, -2, 4.5)
+          ..cubicTo(-10, 2.5, -16, 2, -22, 0)
+          ..cubicTo(-16, -2, -10, -2.5, -2, -4.5)
+          ..cubicTo(4, -6.5, 11.5, -5, 11.5, 0)
           ..close();
-        Bk.lin(c, p, const Offset(0, -4), const Offset(0, 4), const [0xFF8A7458, 0xFF4A3A2A, 0xFF1E1610]);
-        Bk.seg(c, -22, -0.8, 14, -0.4, 0x55E8D0A8, 0.7);
-        for (final b in [
+        Cel.fill(c, inner, 0xFFFFC040);
+        Cel.fill(c, Bk.oval(5.5, 0, 6, 4.2), 0xFFFFF0C0);
+        Cel.fill(c, Bk.oval(6.5, -0.6, 3.2, 2.2), 0xFFFFFFFF);
+        // dark heat licks inside the outer layer
+        Cel.stroke(c, Bk.curve([-8, 8, -20, 9.5, -34, 6.5]), 0xFF7A1A08, 1.0);
+        Cel.stroke(c, Bk.curve([-8, -8, -22, -9, -38, -7]), 0xFF7A1A08, 1.0);
+      });
+
+  static Sprite _bakeShard() => Sprite.bake(const Rect.fromLTRB(-32, -11, 30, 11), (c) {
+        _projLight();
+        LK.crystal(c, -16, -2.5, _pi + 0.35, 12, 4.6, ow: 1.0);
+        LK.crystal(c, -16, 2.5, _pi - 0.35, 12, 4.6, ow: 1.0);
+        LK.crystal(c, -27, 0, 0, 54, 12, ow: 1.4);
+        Cel.spec(c, 12, -2.2, 4, 0.8, 0, 0xEEFFFFFF);
+      });
+
+  static Sprite _bakeTomb() => Sprite.bake(const Rect.fromLTRB(-28, -28, 28, 28), (c) {
+        _projLight();
+        for (var k = 0; k < 7; k++) {
+          final a = k / 7 * math.pi * 2 + (k.isEven ? 0 : 0.2);
+          LK.crystal(c, math.cos(a) * 4, math.sin(a) * 4, a, k.isEven ? 22 : 16, k.isEven ? 8 : 6, ow: 1.1);
+        }
+        final core = Bk.circle(0, 0, 7.5);
+        Cel.ink(c, core, 1.2);
+        Bk.lin(c, core, const Offset(4, -5), const Offset(-4, 5), const [0xFFFFFFFF, 0xFF9FE6FF, 0xFF2A78B8]);
+        Cel.spec(c, 2, -2.6, 2.2, 1.2, -0.5);
+      });
+
+  static Sprite _bakeThorn() => Sprite.bake(const Rect.fromLTRB(-32, -11, 24, 11), (c) {
+        _projLight();
+        // barbed bramble spike with a leaf and amber sap
+        final barbs = <Path>[];
+        for (final b in const [
           [-4.0, -1.0],
           [-12.0, 1.0],
-          [2.0, 1.0],
-          [-18.0, -1.0]
+          [3.0, 1.0],
+          [-19.0, -1.0]
         ]) {
-          final bx = b[0], s = b[1];
-          final sp = Bk.poly([bx + 2, s * 2.6, bx - 5, s * 7.5, bx - 2, s * 2.2]);
-          Bk.solid(c, sp, 0xFF3A2C1E);
-          Bk.seg(c, bx + 1, s * 2.6, bx - 4.5, s * 7, 0x66C8B090, 0.5);
+          barbs.add(Bk.poly([b[0] + 2.4, b[1] * 2.2, b[0] - 5, b[1] * 8.5, b[0] - 1.6, b[1] * 2]));
         }
-        // amber sap glints
-        Bk.bakeGlow(c, -8, 0.5, 5, _sap, 0.7);
-        Bk.solid(c, Bk.circle(-8, 0.5, 1.1), 0xFFFFE0A0);
-        Bk.bakeGlow(c, 8, -0.5, 4, _sap, 0.5);
+        for (final b in barbs) {
+          Cel.ink(c, b, 0.9);
+        }
+        final p = Path()
+          ..moveTo(21, 0)
+          ..quadraticBezierTo(4, -4.6, -27, -3.4)
+          ..lineTo(-23, 0)
+          ..lineTo(-27, 3.4)
+          ..quadraticBezierTo(4, 4.6, 21, 0)
+          ..close();
+        Cel.part(c, p, 0xFF7A5A3A, ow: 1.2, d: 1.6, h: 1.0, hiC: 0xFFD8B080);
+        for (final b in barbs) {
+          Cel.fill(c, b, 0xFF5A4028);
+        }
+        Cel.part(c, Bk.leaf(-20, -1, _pi + 0.5, 10, 5), 0xFF6E9E44, ow: 0.9, d: 1, h: 0.6);
+        Cel.emit(c, Bk.oval(-8, 0.5, 1.8, 1.4), 0xFFC060, 1.4);
+        Cel.emit(c, Bk.circle(9, -0.4, 1.1), 0xFFC060, 1.0);
       });
 
   static Sprite _bakeRoots() => Sprite.bake(const Rect.fromLTRB(-80, -28, 30, 28), (c) {
@@ -407,53 +531,62 @@ class VfxArt {
         }
       });
 
-  static Sprite _bakeMarkOrb() => Sprite.bake(const Rect.fromLTRB(-16, -16, 16, 16), (c) {
-        final o = Bk.circle(0, 0, 8);
-        Bk.f
-          ..color = const Color(0xFFFFFFFF)
-          ..shader = rg(const Offset(-2, -2), 10, const [Color(0xFF6A3A8A), Color(0xFF2A1638), Color(0xFF0E0814)],
-              const [0, 0.45, 1]);
-        c.drawPath(o, Bk.f);
-        Bk.f.shader = null;
-        Bk.rim(c, o, 1.2, 1.2, 0xCCD04C9A, 1.4, 0.8);
-        final tri = Bk.poly([0, -12.5, 10.8, 6.25, -10.8, 6.25]);
-        Bk.line(c, tri, 0xCCFF9AD0, 0.9);
-        Bk.line(c, Bk.circle(0, 0, 13), 0x66A868F0, 0.8);
+  static Sprite _bakeMarkOrb() => Sprite.bake(const Rect.fromLTRB(-18, -18, 18, 18), (c) {
+        _projLight();
+        // void eye: ink-black orb, violet rim, magenta slit, sigil triangle
+        final o = Bk.circle(0, 0, 9);
+        Cel.ink(c, o, 1.4);
+        Cel.fill(c, o, 0xFF0C0812);
+        Cel.stroke(c, Path()..addArc(Rect.fromCircle(center: Offset.zero, radius: 7.6), -2.4, 2.2), 0xFFA868F0, 1.6);
+        final eye = Path()
+          ..moveTo(-6, 0)
+          ..quadraticBezierTo(0, -4.4, 6, 0)
+          ..quadraticBezierTo(0, 4.4, -6, 0)
+          ..close();
+        Cel.emit(c, eye, 0xD04C9A, 1.6);
+        Cel.fill(c, Bk.oval(0, 0, 1.2, 3.2), 0xFF0C0812);
+        final tri = Bk.poly([0, -14, 12.1, 7, -12.1, 7]);
+        Cel.ink(c, tri, 0.9);
+        Cel.stroke(c, tri, 0xFFFF9AD0, 1.0);
       });
 
-  static Sprite _bakeArrow() => Sprite.bake(const Rect.fromLTRB(-34, -7, 18, 7), (c) {
-        // silver shaft
-        Bk.seg(c, -30, 0, 6, 0, 0xFF8E96A0, 2.0);
-        Bk.seg(c, -30, -0.4, 6, -0.4, 0xFFE8EEF4, 0.8);
-        // starlight head
-        final head = Bk.poly([16, 0, 4, -4.2, 6.5, 0, 4, 4.2]);
-        Bk.bakeGlow(c, 9, 0, 9, _starTeal, 0.55);
-        Bk.lin(c, head, const Offset(4, -4), const Offset(4, 4), const [0xFFFFFFFF, 0xFFD8E8F4, 0xFF8A9AB0]);
-        Bk.seg(c, 5, 0, 15, 0, 0xFFFFFFFF, 0.6);
-        // fletching (pale teal, translucent)
+  static Sprite _bakeArrow() => Sprite.bake(const Rect.fromLTRB(-36, -8, 20, 8), (c) {
+        _projLight();
+        // starlight arrow: pale shaft, teal fletching, four-point star head
+        Cel.stroke(c, Bk.poly([-31, 0, 6, 0], close: false), kInk, 3.6);
+        Cel.stroke(c, Bk.poly([-31, 0, 6, 0], close: false), 0xFFD8C8A0, 1.6);
         for (final s in [-1.0, 1.0]) {
-          final f = Bk.poly([-30, 0, -22, s * 0.6, -18, s * 5, -27, s * 4.6]);
-          Bk.solid(c, f, 0xBB6ACFC8);
-          Bk.seg(c, -29, s * 0.4, -19, s * 4.4, 0x88E6FFFA, 0.5);
+          final f = Bk.poly([-31, 0, -22, s * 0.6, -18, s * 5.2, -28, s * 5.0]);
+          Cel.part(c, f, 0xFF4FD8D0, ow: 0.8, d: 0.8, h: 0.5, hiC: 0xFFD8FFFA);
         }
+        Bk.bakeGlow(c, 10, 0, 10, _starTeal, 0.5);
+        final head = Bk.star(10, 0, 7.5, 2.4, 0, 4);
+        Cel.ink(c, head, 1.0);
+        Cel.fill(c, head, 0xFFFFF4D8);
+        Cel.fill(c, Bk.circle(10, 0, 1.6), 0xFFFFFFFF);
       });
 
-  static Sprite _bakeZenith() => Sprite.bake(const Rect.fromLTRB(-92, -24, 50, 24), (c) {
-        Bk.bakeGlow(c, 16, 0, 34, _starTeal, 0.35);
-        Bk.seg(c, -88, 0, 12, 0, 0xFF7A8696, 4.5);
-        Bk.seg(c, -88, -0.9, 12, -0.9, 0xFFEFF4FA, 1.4);
-        final head = Bk.poly([46, 0, 10, -15, 18, 0, 10, 15]);
-        Bk.lin(c, head, const Offset(10, -15), const Offset(10, 15), const [0xFFFFFFFF, 0xFFDDEBF6, 0xFF7E90A8]);
-        Bk.seg(c, 14, 0, 44, 0, 0xFFFFFFFF, 1.0);
-        Bk.inner(c, head, 2, 0xFF3A4A60, 0.4);
+  static Sprite _bakeZenith() => Sprite.bake(const Rect.fromLTRB(-92, -26, 52, 26), (c) {
+        _projLight();
+        Bk.bakeGlow(c, 18, 0, 36, _starTeal, 0.35);
+        Cel.stroke(c, Bk.poly([-86, 0, 12, 0], close: false), kInk, 6.5);
+        Cel.stroke(c, Bk.poly([-86, 0, 12, 0], close: false), 0xFFE8DCC0, 3.4);
+        Cel.stroke(c, Bk.poly([-86, -1, 12, -1], close: false), 0xFFFFFFFF, 1.0);
         for (final s in [-1.0, 1.0]) {
-          final f = Bk.poly([-88, 0, -72, s * 1, -60, s * 13, -82, s * 12]);
-          Bk.lin(c, f, const Offset(-88, 0), Offset(-62, s * 13), const [0xEEE6FFFA, 0xAA4FD8D0]);
+          final f = Bk.poly([-88, 0, -72, s * 1.4, -60, s * 14, -82, s * 13]);
+          Cel.part(c, f, 0xFF4FD8D0, ow: 1.2, d: 1.6, h: 1.0, hiC: 0xFFE6FFFA);
         }
+        final head = Bk.star(22, 0, 26, 7, 0, 4);
+        Cel.ink(c, head, 1.6);
+        Cel.fill(c, head, 0xFFFFF0C8);
+        Cel.fill(c, Bk.star(22, 0, 17, 4, 0, 4), 0xFFFFFFFF);
+        Cel.fill(c, Bk.circle(22, 0, 4), 0xFFFFFFFF);
       });
 
   static Sprite _bakeEmberOrb() => Sprite.bake(const Rect.fromLTRB(-28, -28, 28, 28), (c) {
+        _projLight();
         final orb = Bk.circle(0, 0, 20);
+        Cel.ink(c, orb, 1.6);
         // molten interior
         Bk.f
           ..color = const Color(0xFFFFFFFF)
@@ -461,7 +594,7 @@ class VfxArt {
               const [0, 0.3, 0.7, 1]);
         c.drawPath(orb, Bk.f);
         Bk.f.shader = null;
-        // cinder crust plates (dark), leaving glowing cracks between them
+        // cinder crust plates (inked), glowing cracks between them
         final rng = ArtRng(13);
         c.save();
         c.clipPath(orb);
@@ -470,65 +603,268 @@ class VfxArt {
           final d = k < 3 ? rng.range(2, 8) : rng.range(11, 17);
           final cx = math.cos(a) * d, cy = math.sin(a) * d;
           final plate = Bk.blob(cx, cy, rng.range(6.5, 9), rng, n: 7, wobble: 0.25);
-          Bk.lin(c, plate, Offset(cx - 6, cy - 6), Offset(cx + 6, cy + 6), const [0xFF4A3024, 0xFF24160F, 0xFF140C08]);
-          Bk.rim(c, plate, 0.8, 0.8, 0x88FF8A2A, 1.2, 0.6);
+          Cel.stroke(c, plate, 0xFF1A0804, 1.6);
+          Cel.part(c, plate, 0xFF3A2418, ow: 0, d: 1.6, h: 1.0, shC: 0xFF180C08, hiC: 0xFF6A4A34);
         }
         c.restore();
-        Bk.inner(c, orb, 3, 0xFF050302, 0.55);
-        Bk.rim(c, orb, -1.2, -1.2, 0x66FFC080, 1.4, 1.0);
+        Cel.stroke(c, Path()..addArc(Rect.fromCircle(center: Offset.zero, radius: 18.6), -2.4, 1.6), 0xAAFFC080, 1.4);
       });
 
-  static Sprite _bakeFrostLance() => Sprite.bake(const Rect.fromLTRB(-70, -9, 38, 9), (c) {
-        // long crystalline spear
-        final top = Bk.poly([36, 0, 14, -4.2, -66, -1.6, -66, 0]);
-        final bot = Bk.poly([36, 0, 14, 4.2, -66, 1.6, -66, 0]);
-        Bk.lin(c, top, const Offset(0, -4), Offset.zero, const [0xFFF4FCFF, 0xFFB8E8FF]);
-        Bk.lin(c, bot, Offset.zero, const Offset(0, 4), const [0xFF6CB0E4, 0xFF2A5E9C]);
-        Bk.seg(c, -64, 0, 34, 0, 0xEEFFFFFF, 0.7);
-        // frost crystals branching near the head
-        for (final b in [
-          [10.0, -1.0, 7.0],
-          [4.0, 1.0, 6.0],
-          [-6.0, -1.0, 5.0],
-          [-16.0, 1.0, 4.0]
+  static Sprite _bakeFrostLance() => Sprite.bake(const Rect.fromLTRB(-72, -11, 40, 11), (c) {
+        _projLight();
+        // crystalline spear: a long spine of shards, hoarfrost barbs
+        for (final b in const [
+          [-46.0, -1.0, 9.0],
+          [-30.0, 1.0, 10.0],
+          [-14.0, -1.0, 9.0],
+          [-2.0, 1.0, 7.0]
         ]) {
-          final bx = b[0], s = b[1], l = b[2];
-          final cr = Bk.poly([bx + 2, s * 2, bx - l * 0.6, s * (2 + l), bx - 2, s * 1.6]);
-          Bk.solid(c, cr, s < 0 ? 0xEEDDF6FF : 0xCC4A8ACC);
+          LK.crystal(c, b[0], b[1] * 1.5, _pi + b[1] * 0.55, b[2], 3.6, ow: 0.8, glow: false);
         }
-        Bk.edge(c, Bk.poly([36, 0, 14, -4.2, -66, -1.6, -66, 1.6, 14, 4.2]), 0x5594D8FF, 0.6);
-        Bk.spec(c, 22, -1.2, 6, 1.2, 0.9);
+        LK.crystal(c, -68, 0, 0, 104, 8.4, ow: 1.3);
+        LK.crystal(c, 14, 0, 0, 24, 9.5, ow: 1.2);
+        Cel.spec(c, 24, -2, 5, 0.9, 0, 0xEEFFFFFF);
       });
 
-  static Sprite _bakeKunai() => Sprite.bake(const Rect.fromLTRB(-18, -6, 16, 6), (c) {
-        // ring pommel + wrapped grip
-        Bk.line(c, Bk.circle(-14, 0, 2.6), 0xFF5A5268, 1.2);
-        Bk.seg(c, -11, 0, -3, 0, 0xFF221A2A, 2.6);
+  static Sprite _bakeKunai() => Sprite.bake(const Rect.fromLTRB(-20, -7, 18, 7), (c) {
+        _projLight();
+        // ring pommel, wrapped grip, ink-black blade with a violet edge
+        final ring = Bk.circle(-15, 0, 2.6);
+        Cel.stroke(c, ring, kInk, 2.6);
+        Cel.stroke(c, ring, 0xFF6A5A80, 1.1);
+        Cel.stroke(c, Bk.poly([-12, 0, -3, 0], close: false), kInk, 4);
+        Cel.stroke(c, Bk.poly([-12, 0, -3, 0], close: false), 0xFF2A2036, 2.4);
         for (var k = 0; k < 3; k++) {
-          Bk.seg(c, -10 + k * 2.6, -1.3, -9 + k * 2.6, 1.3, 0xFF6A4A8A, 0.6);
+          Cel.seg(c, -11 + k * 2.8, -1.2, -10 + k * 2.8, 1.2, 0xFF7A52B8, 0.6);
         }
-        // dark steel diamond blade with violet edge
-        final blade = Bk.poly([15, 0, 3, -3.8, -3, 0, 3, 3.8]);
-        Bk.lin(c, blade, const Offset(0, -4), const Offset(0, 4), const [0xFF9A90B0, 0xFF3A3248, 0xFF141018]);
-        Bk.seg(c, -2, 0, 14, 0, 0xCCE8D8FF, 0.6);
-        Bk.edge(c, blade, 0xAAA868F0, 0.7);
-        Bk.bakeGlow(c, 9, 0, 6, _violet, 0.5);
+        final blade = Bk.poly([16, 0, 3, -4.4, -3, 0, 3, 4.4]);
+        Cel.ink(c, blade, 1.1);
+        Cel.fill(c, blade, 0xFF16121E);
+        Cel.fill(c, Bk.poly([16, 0, 3, -4.4, -3, 0]), 0xFF2E2640);
+        Cel.emitLine(c, Bk.poly([-1, -1.2, 3, -3.8, 15, 0], close: false), 0xC77DFF, 0.7);
+        Cel.seg(c, -2, 0, 14, 0, 0xFF6A5A80, 0.5);
       });
 
-  static Sprite _bakeGlassDagger() => Sprite.bake(const Rect.fromLTRB(-24, -6, 22, 6), (c) {
-        // ash-grey grip and rose pommel gem
-        Bk.seg(c, -20, 0, -11, 0, 0xFF2A2630, 2.8);
-        Bk.seg(c, -20, -0.5, -11, -0.5, 0xFF6A6474, 0.7);
-        Bk.seg(c, -11, -3.4, -11, 3.4, 0xFF8A8494, 1.3);
-        Bk.bakeGlow(c, -21, 0, 4, _rose, 0.8);
-        Bk.solid(c, Bk.circle(-21, 0, 1.5), 0xFFF8B0D4);
-        // glass blade
-        final top = Bk.poly([20, 0, 2, -2.8, -10, -1.8, -10, 0]);
-        final bot = Bk.poly([20, 0, 2, 2.8, -10, 1.8, -10, 0]);
-        Bk.solid(c, top, 0xEEFFFFFF);
-        Bk.solid(c, bot, 0xCCE8B8D2);
-        Bk.seg(c, -9, 0, 19, 0, 0xFFFFFFFF, 0.6);
-        Bk.edge(c, Bk.poly([20, 0, 2, -2.8, -10, -1.8, -10, 1.8, 2, 2.8]), 0x88F8C8E0, 0.5);
+  static Sprite _bakeGlassDagger() => Sprite.bake(const Rect.fromLTRB(-25, -7, 24, 7), (c) {
+        _projLight();
+        // ash grip, rose pommel gem, faceted glass blade
+        Cel.stroke(c, Bk.poly([-20, 0, -11, 0], close: false), kInk, 4.2);
+        Cel.stroke(c, Bk.poly([-20, 0, -11, 0], close: false), 0xFF2A2630, 2.6);
+        for (var k = 0; k < 3; k++) {
+          Cel.seg(c, -19 + k * 2.6, -1.2, -18 + k * 2.6, 1.2, 0xFFE05A9A, 0.5);
+        }
+        Cel.part(c, Path()..addRRect(RRect.fromLTRBR(-11.5, -4, -9.5, 4, const Radius.circular(0.8))), 0xFFD8D4E0,
+            ow: 0.7, d: 0.6, h: 0.3);
+        Cel.part(c, Bk.circle(-21.5, 0, 1.8), 0xFFF08CC0, ow: 0.6, d: 0.6, h: 0.4, hiC: 0xFFFFE0F0);
+        LK.crystal(c, -9.5, 0, 0, 31, 6.2, lit: 0xFFFFEAF4, dark: 0xFFD0609A, core: 0xFF8CC0, ow: 1.1);
+      });
+
+  /// Bakes the v3 projectile / splash / lingering sprites up front
+  /// (optional; otherwise baked on first use).
+  static void warmUp() {
+    _sprite('fire', _bakeFire);
+    _sprite('flame', _bakeFlame);
+    _sprite('shard', _bakeShard);
+    _sprite('tomb', _bakeTomb);
+    _sprite('thorn', _bakeThorn);
+    _sprite('roots', _bakeRoots);
+    _sprite('mark', _bakeMarkOrb);
+    _sprite('arrow', _bakeArrow);
+    _sprite('zenith', _bakeZenith);
+    _sprite('emberorb', _bakeEmberOrb);
+    _sprite('flance', _bakeFrostLance);
+    _sprite('kunai', _bakeKunai);
+    _sprite('gdagger', _bakeGlassDagger);
+    _sprite('comet', _bakeComet);
+    for (var e = 0; e < 7; e++) {
+      splashSprite(e);
+      lingerSprite(e);
+    }
+  }
+
+  // ------------------------------------------------- impact splash sprites
+  static Sprite splashSprite(int elem) => _sprite('splash$elem', () => Sprite.bake(const Rect.fromLTRB(-46, -46, 46, 46), (c) {
+        _projLight();
+        switch (elem) {
+          case 0: // fire: ring of flame tongues around a white-hot core
+            for (var layer = 0; layer < 3; layer++) {
+              final col = const [0xFFB0300C, 0xFFFF7A1A, 0xFFFFC040][layer];
+              final rr = const [40.0, 31.0, 22.0][layer];
+              final pth = Path();
+              const n = 9;
+              for (var j = 0; j < n; j++) {
+                final a0 = j / n * math.pi * 2 + layer * 0.25;
+                final a1 = a0 + math.pi / n;
+                final tipR = rr * (0.85 + 0.15 * ((j * 7) % 3) / 2);
+                final p0 = Offset(math.cos(a0) * rr * 0.45, math.sin(a0) * rr * 0.45);
+                final tip = Offset(math.cos(a0 + 0.2) * tipR, math.sin(a0 + 0.2) * tipR);
+                final p1 = Offset(math.cos(a1) * rr * 0.45, math.sin(a1) * rr * 0.45);
+                if (j == 0) pth.moveTo(p0.dx, p0.dy);
+                pth.quadraticBezierTo(math.cos(a0 - 0.1) * rr * 0.8, math.sin(a0 - 0.1) * rr * 0.8, tip.dx, tip.dy);
+                pth.quadraticBezierTo(math.cos(a1 - 0.3) * rr * 0.7, math.sin(a1 - 0.3) * rr * 0.7, p1.dx, p1.dy);
+              }
+              pth.close();
+              if (layer == 0) Cel.ink(c, pth, 1.6);
+              Cel.fill(c, pth, col);
+            }
+            Cel.fill(c, Bk.circle(0, 0, 9), 0xFFFFF0C0);
+            Cel.fill(c, Bk.circle(0, 0, 5), 0xFFFFFFFF);
+          case 1: // frost: radial ice shatter
+            for (var j = 0; j < 8; j++) {
+              final a = j / 8 * math.pi * 2;
+              LK.crystal(c, math.cos(a) * 6, math.sin(a) * 6, a, j.isEven ? 36 : 24, j.isEven ? 10 : 7, ow: 1.2);
+            }
+            Cel.part(c, Bk.circle(0, 0, 8), 0xFFE6F8FF, ow: 1.2, d: 1.6, h: 0.8);
+          case 2: // nature: thorn burst with leaves
+            for (var j = 0; j < 7; j++) {
+              final a = j / 7 * math.pi * 2;
+              final th = LK.rpoly(0, 0, a, [6, -3.2, 40, 0, 6, 3.2]);
+              Cel.part(c, th, 0xFF7A5A3A, ow: 1.2, d: 1.2, h: 0.8, hiC: 0xFFD8B080);
+              Cel.part(c, Bk.leaf(math.cos(a + 0.45) * 14, math.sin(a + 0.45) * 14, a + 0.45, 14, 6), j.isEven ? 0xFF8CBF4A : 0xFF5E8A3A,
+                  ow: 1.0, d: 1.0, h: 0.6);
+            }
+            Cel.part(c, Bk.circle(0, 0, 7), 0xFFE0A040, ow: 1.0, d: 1, h: 0.6, hiC: 0xFFFFE6A0);
+          case 3: // void: ink splat, violet rim, drips
+            final rng = ArtRng(17);
+            final blob = Bk.blob(0, 0, 30, rng, n: 12, wobble: 0.38);
+            Cel.fill(c, blob.shift(const Offset(-2, -2)), 0xFFA868F0);
+            Cel.fill(c, blob, 0xFF07040C);
+            for (var j = 0; j < 7; j++) {
+              final a = rng.next() * math.pi * 2, d = rng.range(32, 42);
+              final dr = Bk.circle(math.cos(a) * d, math.sin(a) * d, rng.range(2.5, 5));
+              Cel.fill(c, dr.shift(const Offset(-1, -1)), 0xFFA868F0);
+              Cel.fill(c, dr, 0xFF07040C);
+            }
+            Cel.emit(c, Bk.oval(0, 0, 6, 2.2), 0xD04C9A, 2);
+          case 4: // runes: stone shards + teal rune lines
+            final rng = ArtRng(19);
+            for (var j = 0; j < 7; j++) {
+              final a = j / 7 * math.pi * 2 + rng.signed() * 0.2;
+              final d = rng.range(18, 30);
+              final st = LK.rpoly(math.cos(a) * d, math.sin(a) * d, a, [-6, -5, 6, -6, 8, 4, -5, 6]);
+              Cel.part(c, st, 0xFF7A7468, ow: 1.2, d: 1.6, h: 1.0, hiC: 0xFFC8C0B0);
+            }
+            for (var j = 0; j < 6; j++) {
+              final a = j / 6 * math.pi * 2 + 0.26;
+              Cel.emitLine(c, Bk.poly([math.cos(a) * 6, math.sin(a) * 6, math.cos(a) * 40, math.sin(a) * 40], close: false), 0x3FE0E8, 1.4);
+            }
+            Cel.emit(c, Bk.circle(0, 0, 6), 0xCFFFFA, 2);
+          case 5: // stars: eight-point starburst
+            final big = Bk.star(0, 0, 42, 9, 0, 4);
+            Cel.ink(c, big, 1.4);
+            Cel.fill(c, big, 0xFF4FD8D0);
+            Cel.fill(c, Bk.star(0, 0, 34, 6, 0, 4), 0xFFEAF6FF);
+            final small = Bk.star(0, 0, 26, 6, math.pi / 4, 4);
+            Cel.ink(c, small, 1.0);
+            Cel.fill(c, small, 0xFFFFE08A);
+            Cel.fill(c, Bk.circle(0, 0, 6), 0xFFFFFFFF);
+          default: // glass: pink shards radiating
+            for (var j = 0; j < 9; j++) {
+              final a = j / 9 * math.pi * 2;
+              LK.crystal(c, math.cos(a) * 7, math.sin(a) * 7, a, j.isEven ? 34 : 22, j.isEven ? 8 : 6,
+                  lit: 0xFFFFEAF4, dark: 0xFFD0609A, core: 0xFF8CC0, ow: 1.1);
+            }
+            Cel.fill(c, Bk.circle(0, 0, 6), 0xFFFFE6F2);
+        }
+      }));
+
+  // ------------------------------------------------- lingering ground sprites
+  static Sprite lingerSprite(int elem) {
+    switch (elem) {
+      case 1:
+        return _sprite('lin1', () => Sprite.bake(const Rect.fromLTRB(-16, -16, 16, 16), (c) {
+              _projLight();
+              LK.crystal(c, -2, 2, -2.3, 14, 6, ow: 1.0);
+              LK.crystal(c, 1, 1, -1.2, 11, 5, ow: 1.0);
+              LK.crystal(c, 0, 3, -0.4, 9, 4.4, ow: 0.9);
+              Cel.part(c, Bk.oval(0, 3, 5, 2.4), 0xFFE6F8FF, ow: 0.8, d: 0.8, h: 0.4);
+            }));
+      case 2:
+        return _sprite('lin2', () => Sprite.bake(const Rect.fromLTRB(-16, -16, 16, 16), (c) {
+              _projLight();
+              final v = LK.taper([0, 8, -3, 2, 1, -4, 6, -7, 9, -4], 3.2, 1.2);
+              Cel.part(c, v, 0xFF5A7A34, ow: 1.0, d: 1.0, h: 0.6, hiC: 0xFFA8D070);
+              for (final b in const [
+                [-2.5, 3.5, 2.6],
+                [2.0, -4.6, -0.9],
+                [7.0, -6.2, 0.6]
+              ]) {
+                Cel.part(c, LK.rpoly(b[0], b[1], b[2], [0, -1, 4, 0, 0, 1]), 0xFF3E2A1A, ow: 0.6, d: 0.4, h: 0.2);
+              }
+              Cel.part(c, Bk.leaf(-2, 1, 2.6, 7, 3.4), 0xFF8CBF4A, ow: 0.8, d: 0.8, h: 0.5);
+              for (var k = 0; k < 5; k++) {
+                final a = k / 5 * math.pi * 2;
+                Cel.fill(c, Bk.circle(-6 + math.cos(a) * 1.6, 6 + math.sin(a) * 1.6, 1.3), 0xFFF4B8D0);
+              }
+              Cel.fill(c, Bk.circle(-6, 6, 0.9), 0xFFFFE080);
+            }));
+      case 3:
+        return _sprite('lin3', () => Sprite.bake(const Rect.fromLTRB(-30, -30, 30, 30), (c) {
+              final rng = ArtRng(31);
+              for (var k = 0; k < 6; k++) {
+                final a = k / 6 * math.pi * 2 + rng.signed() * 0.3;
+                final pth = Path()..moveTo(math.cos(a) * 4, math.sin(a) * 4);
+                var px = math.cos(a) * 4, py = math.sin(a) * 4;
+                for (var q = 0; q < 3; q++) {
+                  final aa = a + rng.signed() * 0.4;
+                  px += math.cos(aa) * rng.range(6, 9);
+                  py += math.sin(aa) * rng.range(6, 9);
+                  pth.lineTo(px, py);
+                }
+                Cel.stroke(c, pth, 0xFF07040C, 3.2);
+                Cel.emitLine(c, pth, 0xA868F0, 0.8);
+              }
+            }));
+      case 4:
+        return _sprite('lin4', () => Sprite.bake(const Rect.fromLTRB(-20, -20, 20, 20), (c) {
+              final ring = Bk.circle(0, 0, 15);
+              Cel.stroke(c, ring, 0xFF1A1612, 3.4);
+              Cel.emitLine(c, ring, 0x3FE0E8, 1.0);
+              final rune = Path()
+                ..moveTo(0, -9)
+                ..lineTo(0, 9)
+                ..moveTo(0, -4)
+                ..lineTo(6, -9)
+                ..moveTo(0, -4)
+                ..lineTo(-6, -9)
+                ..moveTo(0, 3)
+                ..lineTo(5, 7);
+              Cel.stroke(c, rune, 0xFF1A1612, 3.4);
+              Cel.emitLine(c, rune, 0x3FE0E8, 1.2);
+              for (var k = 0; k < 8; k++) {
+                final a = k / 8 * math.pi * 2;
+                Cel.seg(c, math.cos(a) * 16.5, math.sin(a) * 16.5, math.cos(a) * 19, math.sin(a) * 19, 0xFF1A1612, 1.4);
+              }
+            }));
+      case 6:
+        return _sprite('lin6', () => Sprite.bake(const Rect.fromLTRB(-18, -18, 18, 18), (c) {
+              _projLight();
+              final rng = ArtRng(37);
+              for (var k = 0; k < 6; k++) {
+                final a = rng.next() * math.pi * 2, d = rng.range(2, 12);
+                LK.crystal(c, math.cos(a) * d, math.sin(a) * d, rng.next() * 6.28, rng.range(4, 8), rng.range(2, 3.4),
+                    lit: 0xFFFFEAF4, dark: 0xFFD0609A, core: 0xFF8CC0, ow: 0.7, glow: false);
+              }
+            }));
+      default:
+        return _sprite('flame', _bakeFlame);
+    }
+  }
+
+  /// Additive comet tail behind a star arrow (points to -x, head at 0).
+  static Sprite _bakeComet() => Sprite.bake(const Rect.fromLTRB(-112, -10, 4, 10), (c) {
+        final outer = Bk.poly([0, -5.5, -110, 0, 0, 5.5]);
+        Bk.lin(c, outer, Offset.zero, const Offset(-110, 0), const [0xAA4FD8D0, 0x554FD8D0, 0x004FD8D0], const [0, 0.4, 1]);
+        final mid = Bk.poly([0, -2.6, -80, 0, 0, 2.6]);
+        Bk.lin(c, mid, Offset.zero, const Offset(-80, 0), const [0xFFEAF6FF, 0x88CFE6FF, 0x00CFE6FF], const [0, 0.4, 1]);
+        final core = Bk.poly([2, -1, -46, 0, 2, 1]);
+        Bk.lin(c, core, Offset.zero, const Offset(-46, 0), const [0xFFFFFFFF, 0x00FFFFFF]);
+        // star dust specks along the tail
+        final rng = ArtRng(41);
+        for (var k = 0; k < 9; k++) {
+          final px = -10 - rng.next() * 90, py = rng.signed() * (2 + -px * 0.03);
+          Bk.solid(c, Bk.circle(px, py, 0.8 + rng.next() * 0.7), withA(0xFFFFF4D8, 0.9 - (-px / 110) * 0.6));
+        }
       });
 
   // ---------------------------------------------------------------- areas
@@ -1141,6 +1477,13 @@ class VfxSystem {
   final Int32List _dcol = Int32List(_decalCap);
   int _dnext = 0;
 
+  // lingering ground patches (element by owning hero), drawn under heroes
+  static const int _linCap = 40;
+  final Int8List _lk = Int8List(_linCap); // element + 1, 0 = free
+  final Float32List _lx = Float32List(_linCap), _ly = Float32List(_linCap), _lr = Float32List(_linCap);
+  final Float32List _lt = Float32List(_linCap), _ld = Float32List(_linCap), _ls = Float32List(_linCap);
+  int _lnext = 0;
+
   // render buffers
   final Float32List _xf = Float32List(_cap * 4);
   final Float32List _rc = Float32List(_cap * 4);
@@ -1170,7 +1513,8 @@ class VfxSystem {
   static const int _sRing = 7, _sRune = 8, _sScorch = 9, _sCrack = 10, _sFrost = 11, _sGlass = 12, _sDebris = 13;
   static const int _sEmber = 14, _sWisp = 15, _sChain = 16, _sClaw = 17;
   static const int _sBramble = 18;
-  static const int _nSprites = 19;
+  static const int _sFlame = 19, _sPetal = 20, _sThorn = 21, _sInk = 22, _sMolten = 23;
+  static const int _nSprites = 24;
 
   VfxSystem() {
     _atlas ??= _bakeAtlas();
@@ -1252,22 +1596,44 @@ class VfxSystem {
         p.shader = rg(Offset.zero, 16, const [Color(0xFFFFFFFF), Color(0x66FFFFFF), Color(0x00FFFFFF)]);
         c.drawCircle(Offset.zero, 16, p);
       case _sLeaf:
-        final lf = Bk.leaf(-38, 0, 0, 76, 20);
-        p.shader = lg(const Offset(0, -18), const Offset(0, 18), const [Color(0xFF55703A), Color(0xFF2E4222), Color(0xFF17220F)]);
+        final lf = Bk.leaf(-38, 0, 0, 76, 26);
+        st
+          ..strokeWidth = 7
+          ..color = const Color(0xFF140C18);
+        c.drawPath(lf, st);
+        p.color = const Color(0xFF6E8E44);
         c.drawPath(lf, p);
+        c.save();
+        c.clipPath(lf);
+        p.color = const Color(0xFF94B860);
+        c.drawRect(const Rect.fromLTRB(-40, -16, 40, 0), p);
+        p.color = const Color(0xFF3E5A2A);
+        c.drawPath(Bk.leaf(-30, 6, 0, 62, 10), p);
+        c.restore();
         st
-          ..strokeWidth = 1.6
-          ..color = const Color(0x8890A068);
+          ..strokeWidth = 2.4
+          ..color = const Color(0xFF2E4222);
         c.drawLine(const Offset(-36, 0), const Offset(34, 0), st);
+        for (final x in const [-18.0, 0.0, 16.0]) {
+          c.drawLine(Offset(x, 0), Offset(x + 9, -8), st);
+          c.drawLine(Offset(x, 0), Offset(x + 9, 8), st);
+        }
       case _sShard:
-        p.shader = lg(const Offset(0, -11), Offset.zero, const [Color(0xFFF4FCFF), Color(0xFFBEEBFF)]);
-        c.drawPath(Bk.poly([44, 0, 4, -11, -36, 0]), p);
-        p.shader = lg(Offset.zero, const Offset(0, 11), const [Color(0xFF7FC4EE), Color(0xFF2E6AA8)]);
-        c.drawPath(Bk.poly([44, 0, 4, 11, -36, 0]), p);
+        final all = Bk.poly([44, 0, 6, -13, -38, -3, -38, 3, 6, 13]);
         st
-          ..strokeWidth = 1.4
-          ..color = const Color(0xEEFFFFFF);
-        c.drawLine(const Offset(-34, 0), const Offset(42, 0), st);
+          ..strokeWidth = 7
+          ..color = const Color(0xFF140C18);
+        c.drawPath(all, st);
+        p.color = const Color(0xFFFFFFFF);
+        c.drawPath(Bk.poly([44, 0, 6, -13, -38, -3, -38, 0]), p);
+        p.color = const Color(0xFF9AB4C8);
+        c.drawPath(Bk.poly([44, 0, -38, 0, -38, 3, 6, 13]), p);
+        p.color = const Color(0xFF5A7088);
+        c.drawPath(Bk.poly([44, 0, 6, 13, 14, 4]), p);
+        st
+          ..strokeWidth = 2.2
+          ..color = const Color(0xFFFFFFFF);
+        c.drawLine(const Offset(-34, -0.5), const Offset(40, 0), st);
       case _sRing:
         st
           ..strokeWidth = 10
@@ -1359,30 +1725,37 @@ class VfxSystem {
           }
         }
       case _sGlass:
-        p.color = const Color(0xF4FFFFFF);
-        c.drawPath(Bk.poly([40, 0, 6, -9, -34, -2]), p);
-        p.color = const Color(0xE0B8B4C4);
-        c.drawPath(Bk.poly([40, 0, -34, -2, -30, 4, 8, 7]), p);
+        final gl = Bk.poly([42, 0, 6, -11, -36, -3, -32, 5, 8, 9]);
         st
-          ..strokeWidth = 1.2
+          ..strokeWidth = 5
+          ..color = const Color(0xFF2A1A2A);
+        c.drawPath(gl, st);
+        p.color = const Color(0xFFFFFFFF);
+        c.drawPath(Bk.poly([42, 0, 6, -11, -36, -3]), p);
+        p.color = const Color(0xFFC8C0D0);
+        c.drawPath(Bk.poly([42, 0, -36, -3, -32, 5, 8, 9]), p);
+        p.color = const Color(0xFF8A8096);
+        c.drawPath(Bk.poly([42, 0, 8, 9, 14, 2]), p);
+        st
+          ..strokeWidth = 2
           ..color = const Color(0xFFFFFFFF);
-        c.drawLine(const Offset(-32, -1.5), const Offset(38, 0), st);
-        st
-          ..strokeWidth = 1
-          ..color = const Color(0xAAFFFFFF);
-        c.drawPath(Bk.poly([40, 0, 6, -9, -34, -2, -30, 4, 8, 7]), st);
+        c.drawLine(const Offset(-32, -2), const Offset(38, 0), st);
       case _sDebris:
         final stn = Bk.poly([-22, -14, 8, -24, 28, -4, 16, 22, -18, 18, -30, 0]);
-        p.shader = lg(const Offset(-20, -20), const Offset(20, 20), const [Color(0xFF7E786C), Color(0xFF4A453E), Color(0xFF24221E)]);
-        c.drawPath(stn, p);
-        p
-          ..shader = null
-          ..color = const Color(0x33FFFFFF);
-        c.drawPath(Bk.poly([-22, -14, 8, -24, 10, -6, -12, -2]), p);
         st
-          ..strokeWidth = 1.4
-          ..color = const Color(0x80101010);
+          ..strokeWidth = 7
+          ..color = const Color(0xFF140C18);
         c.drawPath(stn, st);
+        p.color = const Color(0xFF6A645A);
+        c.drawPath(stn, p);
+        p.color = const Color(0xFF9A9284);
+        c.drawPath(Bk.poly([-22, -14, 8, -24, 28, -4, 4, -2]), p);
+        p.color = const Color(0xFF3E3A34);
+        c.drawPath(Bk.poly([28, -4, 16, 22, -18, 18, 4, 4]), p);
+        st
+          ..strokeWidth = 2
+          ..color = const Color(0xFF2A2622);
+        c.drawLine(const Offset(-8, -6), const Offset(10, 8), st);
       case _sEmber:
         c.save();
         c.scale(1, 0.55);
@@ -1456,6 +1829,113 @@ class VfxSystem {
           p.color = Color.fromRGBO(20, 14, 10, r.range(0.4, 0.8));
           c.drawCircle(Offset(math.cos(a) * d, math.sin(a) * d), r.range(1.2, 3), p);
         }
+      case _sFlame:
+        // flame tongue pointing +x (aligned with velocity), white core for tinting
+        final fo = Path()
+          ..moveTo(46, 0)
+          ..cubicTo(30, -4, 22, -16, 4, -18)
+          ..cubicTo(-14, -20, -30, -12, -34, 0)
+          ..cubicTo(-30, 12, -14, 20, 4, 18)
+          ..cubicTo(22, 16, 30, 4, 46, 0)
+          ..close();
+        p
+          ..color = const Color(0xFFFFFFFF)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+        p.shader = rg(const Offset(-14, 0), 44, const [Color(0xFFFFFFFF), Color(0xC0FFFFFF), Color(0x40FFFFFF)],
+            const [0, 0.5, 1]);
+        c.drawPath(fo, p);
+        p
+          ..maskFilter = null
+          ..shader = null
+          ..color = const Color(0xFFFFFFFF);
+        c.drawPath(Bk.oval(-12, 0, 16, 9), p);
+      case _sPetal:
+        final pe = Path()
+          ..moveTo(36, 0)
+          ..quadraticBezierTo(14, -20, -26, -10)
+          ..quadraticBezierTo(-36, 0, -26, 10)
+          ..quadraticBezierTo(14, 20, 36, 0)
+          ..close();
+        st
+          ..strokeWidth = 6
+          ..color = const Color(0xFF2A1420);
+        c.drawPath(pe, st);
+        p.color = const Color(0xFFFFFFFF);
+        c.drawPath(pe, p);
+        c.save();
+        c.clipPath(pe);
+        p.color = const Color(0xFFC8B8C0);
+        c.drawRect(const Rect.fromLTRB(-40, 2, 40, 24), p);
+        c.restore();
+        st
+          ..strokeWidth = 2
+          ..color = const Color(0xFFB09AA6);
+        c.drawLine(const Offset(-24, 0), const Offset(24, 0), st);
+      case _sThorn:
+        final th = Path()
+          ..moveTo(44, 0)
+          ..quadraticBezierTo(0, -9, -38, -6)
+          ..lineTo(-38, 6)
+          ..quadraticBezierTo(0, 9, 44, 0)
+          ..close();
+        final barbs = Path();
+        for (final b in const [
+          [-14.0, -1.0],
+          [0.0, 1.0],
+          [14.0, -1.0],
+          [-26.0, 1.0]
+        ]) {
+          barbs.addPath(Bk.poly([b[0] + 6, b[1] * 5, b[0] - 8, b[1] * 18, b[0] - 2, b[1] * 4]), Offset.zero);
+        }
+        st
+          ..strokeWidth = 6
+          ..color = const Color(0xFF140C18);
+        c.drawPath(th, st);
+        c.drawPath(barbs, st);
+        p.color = const Color(0xFF8A6A48);
+        c.drawPath(th, p);
+        c.drawPath(barbs, p);
+        p.color = const Color(0xFFC8A070);
+        c.drawPath(Bk.poly([44, 0, 0, -8, -38, -6, -38, -1]), p);
+      case _sInk:
+        // ink splat: black body, pale rim that takes the particle tint
+        final r = ArtRng(23);
+        final blob = Bk.blob(0, 0, 30, r, n: 11, wobble: 0.35);
+        p.color = const Color(0xFFFFFFFF);
+        c.drawPath(blob.shift(const Offset(-2, -2)), p);
+        p.color = const Color(0xFF07050A);
+        c.drawPath(blob, p);
+        for (var k = 0; k < 5; k++) {
+          final a = r.next() * 6.28, d = r.range(34, 42);
+          p.color = const Color(0xFF07050A);
+          c.drawCircle(Offset(math.cos(a) * d, math.sin(a) * d), r.range(3, 6), p);
+        }
+      case _sMolten:
+        final r = ArtRng(29);
+        final rock = Bk.blob(0, 0, 30, r, n: 8, wobble: 0.28);
+        st
+          ..strokeWidth = 7
+          ..color = const Color(0xFF140C18);
+        c.drawPath(rock, st);
+        p.color = const Color(0xFF3A2620);
+        c.drawPath(rock, p);
+        p.color = const Color(0xFF5E4236);
+        c.drawPath(Bk.blob(-6, -8, 16, r, n: 7, wobble: 0.3), p);
+        st
+          ..strokeWidth = 3.4
+          ..color = const Color(0xFFFF8A2A);
+        final cr = Path()
+          ..moveTo(-18, 6)
+          ..lineTo(-4, 0)
+          ..lineTo(6, 10)
+          ..moveTo(-4, 0)
+          ..lineTo(8, -12)
+          ..lineTo(20, -4);
+        c.drawPath(cr, st);
+        st
+          ..strokeWidth = 1.4
+          ..color = const Color(0xFFFFE0A0);
+        c.drawPath(cr, st);
     }
   }
 
@@ -1564,6 +2044,30 @@ class VfxSystem {
         rgb1: rgb1, spr: spr, add: false, life: life, size: size, size1: size * 0.5, dir: dir, spread: spread, drag: 3.2, grav: grav);
   }
 
+  /// Flame tongues licking outward / upward (additive, aligned).
+  void _flames(double x, double y, int n, double speed,
+      {double size = 12, double life = 0.45, double dir = -math.pi / 2, double spread = math.pi * 2}) {
+    _burst(x, y, n, speed, _fireHot,
+        rgb1: _fireDeep, spr: _sFlame, align: true, life: life, size: size, size1: size * 0.35, dir: dir, spread: spread,
+        drag: 3.5, grav: -90);
+  }
+
+  /// Molten rock chunks (normal blend, falling).
+  void _molten(double x, double y, int n, double speed, {double size = 5}) {
+    _burst(x, y, n, speed, 0xFFFFFF, spr: _sMolten, add: false, life: 0.6, size: size, size1: size * 0.6, grav: 260, drag: 2.5);
+  }
+
+  /// Ink splats with a violet rim (normal blend), spreading.
+  void _ink(double x, double y, int n, double speed, {double size = 8}) {
+    _burst(x, y, n, speed, 0xC77DFF, spr: _sInk, add: false, life: 0.55, size: size, size1: size * 1.4, drag: 5);
+  }
+
+  /// Petals (pink and white) fluttering out.
+  void _petals(double x, double y, int n, double speed, {double size = 5}) {
+    _burst(x, y, (n + 1) ~/ 2, speed, 0xF4B8D0, spr: _sPetal, add: false, life: 0.9, size: size, size1: size * 0.7, drag: 3, grav: 30);
+    _burst(x, y, n ~/ 2, speed, 0xFFF4F8, spr: _sPetal, add: false, life: 0.9, size: size, size1: size * 0.7, drag: 3, grav: 30);
+  }
+
   int _eff(int type, double x, double y, double dur, int rgb, {double a = 0, double r = 0, double w = 0, double x2 = 0, double y2 = 0}) {
     final i = _enext;
     _enext = (_enext + 1) % _effCap;
@@ -1584,7 +2088,7 @@ class VfxSystem {
   // effect types
   static const int _eRing = 1, _eFlash = 2, _eArc = 3, _eCone = 4, _eBeam = 5, _eMeteor = 6, _eScan = 7, _eLine = 8;
   static const int _eSnap = 9, _eGlint = 10, _eDarkRing = 11;
-  static const int _eSpikes = 12, _eWave = 13, _eBind = 14, _eSlash = 15;
+  static const int _eSpikes = 12, _eWave = 13, _eBind = 14, _eSlash = 15, _eSplash = 16;
 
   void _decal(double x, double y, double size, int spr, double life, {int rgb = 0xFFFFFF, double alpha = 1}) {
     final i = _dnext;
@@ -1624,6 +2128,170 @@ class VfxSystem {
     for (var i = 0; i < _decalCap; i++) {
       if (_dlife[i] > 0) _dlife[i] -= dt;
     }
+    for (var i = 0; i < _linCap; i++) {
+      if (_lk[i] == 0) continue;
+      _lt[i] += dt;
+      if (_lt[i] >= _ld[i]) _lk[i] = 0;
+    }
+  }
+
+  /// Lingering element patch at an impact / footprint.
+  void _linger(int spellIndex, double x, double y, double r, double dur) {
+    final e = _spellElem(spellIndex);
+    if (e < 0) return;
+    final i = _lnext;
+    _lnext = (_lnext + 1) % _linCap;
+    _lk[i] = e + 1;
+    _lx[i] = x;
+    _ly[i] = y;
+    _lr[i] = r;
+    _lt[i] = 0;
+    _ld[i] = dur;
+    _ls[i] = _r() * 100;
+  }
+
+  void _renderLinger(Canvas c) {
+    for (var i = 0; i < _linCap; i++) {
+      final e = _lk[i] - 1;
+      if (e < 0) continue;
+      final t = _lt[i], dur = _ld[i];
+      final k = t / dur;
+      final fin = (t / 0.15).clamp(0.0, 1.0);
+      final fade = ((1 - k) / 0.35).clamp(0.0, 1.0) * fin;
+      final x = _lx[i], y = _ly[i], r = _lr[i], sd = _ls[i];
+      final n = (2 + r / 14).clamp(2, 7).toInt();
+      switch (e) {
+        case 0: // fire: flickering tongues on a glowing scorch
+          Fx.glow(c, x, y, r * 1.2, 0xC0300C, 0.32 * fade);
+          final fs = VfxArt.lingerSprite(0);
+          for (var j = 0; j < n; j++) {
+            final a = j * 2.39996 + sd;
+            final d = j == 0 ? 0.0 : r * (0.3 + 0.45 * ((j * 0.618 + sd) % 1.0));
+            final fl = 0.75 + 0.25 * math.sin(t * 14 + j * 2.1 + sd);
+            final sc = (0.28 + 0.1 * ((j + 1) % 3)) * (r / 34).clamp(0.6, 1.6) * fade * fl;
+            if (sc < 0.02) continue;
+            c.save();
+            c.translate(x + math.cos(a) * d, y + math.sin(a) * d * 0.8);
+            c.scale(sc, sc * (0.9 + 0.2 * math.sin(t * 19 + j)));
+            fs.draw(c, _plus);
+            c.restore();
+          }
+          for (var j = 0; j < 3; j++) {
+            final ph0 = t * 1.4 + j * 0.33 + sd;
+            final ph = ph0 - ph0.floorToDouble();
+            Fx.glow(c, x + math.sin(j * 2.1 + sd) * r * 0.5, y - ph * 30, 2.4, 0xFFB050, (1 - ph) * fade);
+          }
+        case 1: // frost: crystals sprouting, mist, glints (melt at the end)
+          Fx.soft(c, x, y, r * 1.25, 0xBFE8FF, 0.2 * fade);
+          final cs = VfxArt.lingerSprite(1);
+          for (var j = 0; j < n; j++) {
+            final a = j * 2.39996 + sd;
+            final d = j == 0 ? 0.0 : r * (0.35 + 0.4 * ((j * 0.618 + sd) % 1.0));
+            final sc = (0.9 + 0.4 * ((j * 0.37 + sd) % 1.0)) * (r / 34).clamp(0.6, 1.5) * fade * math.min(1.0, t / 0.2);
+            if (sc < 0.02) continue;
+            c.save();
+            c.translate(x + math.cos(a) * d, y + math.sin(a) * d * 0.8);
+            c.rotate(a * 0.3);
+            c.scale(sc);
+            cs.draw(c, _normal);
+            c.restore();
+          }
+          final tw = 0.5 + 0.5 * math.sin(t * 6 + sd);
+          Fx.flare(c, x + r * 0.3, y - r * 0.2, 4 + 3 * tw, 0xF2FCFF, 0.7 * fade * tw, sd);
+        case 2: // nature: thorny sprouts, blossoms, rising spores
+          Fx.glow(c, x, y, r * 1.1, 0x7C9A52, 0.2 * fade);
+          final vs = VfxArt.lingerSprite(2);
+          for (var j = 0; j < n; j++) {
+            final a = j * 2.39996 + sd;
+            final d = r * (0.25 + 0.5 * ((j * 0.618 + sd) % 1.0));
+            final sc = (0.85 + 0.3 * ((j * 0.41 + sd) % 1.0)) * (r / 34).clamp(0.6, 1.5) * fade * math.min(1.0, t / 0.25);
+            if (sc < 0.02) continue;
+            c.save();
+            c.translate(x + math.cos(a) * d, y + math.sin(a) * d * 0.8);
+            c.rotate(a);
+            c.scale(sc);
+            vs.draw(c, _normal);
+            c.restore();
+          }
+          for (var j = 0; j < 4; j++) {
+            final ph0 = t * 0.7 + j * 0.25 + sd;
+            final ph = ph0 - ph0.floorToDouble();
+            Fx.glow(c, x + math.sin(j * 1.9 + sd + ph * 2) * r * 0.6, y - ph * 26, 2.2, j.isEven ? 0xC8E870 : 0xE0B060,
+                (1 - ph) * 0.8 * fade);
+          }
+        case 3: // void: ink pool, violet cracks, tendrils
+          Fx.soft(c, x, y, r * 1.15, 0x07040C, 0.6 * fade);
+          final ks = VfxArt.lingerSprite(3);
+          final sc = (r / 30).clamp(0.6, 2.4) * (0.7 + 0.3 * fin);
+          c.save();
+          c.translate(x, y);
+          c.rotate(sd);
+          c.scale(sc);
+          _normal.color = Color.fromRGBO(255, 255, 255, fade);
+          ks.draw(c, _normal);
+          _normal.color = const Color(0xFFFFFFFF);
+          c.restore();
+          for (var j = 0; j < 3; j++) {
+            final a = j * 2.1 + sd;
+            final bx = x + math.cos(a) * r * 0.4, by = y + math.sin(a) * r * 0.35;
+            _tmp
+              ..reset()
+              ..moveTo(bx, by);
+            for (var q = 1; q <= 4; q++) {
+              _tmp.lineTo(bx + math.sin(t * 3 + q + j) * q * 1.6, by - q * 6 * fade);
+            }
+            _ns
+              ..strokeWidth = 2.4
+              ..color = Color(_ac(0.75 * fade, 0x0A0610));
+            c.drawPath(_tmp, _ns);
+            _as
+              ..strokeWidth = 0.8
+              ..color = Color(_ac(0.6 * fade, 0xA868F0));
+            c.drawPath(_tmp, _as);
+          }
+        case 4: // runes: glowing rune circle, dust
+          Fx.soft(c, x, y, r * 1.1, 0x4A443C, 0.25 * fade);
+          final rs = VfxArt.lingerSprite(4);
+          final pu = 0.7 + 0.3 * math.sin(t * 5 + sd);
+          Fx.glow(c, x, y, r * 0.9, 0x3FE0E8, 0.25 * fade * pu);
+          c.save();
+          c.translate(x, y);
+          c.rotate(sd + t * 0.3);
+          c.scale((r / 26).clamp(0.6, 3.0) * (0.8 + 0.2 * fin));
+          _normal.color = Color.fromRGBO(255, 255, 255, fade);
+          rs.draw(c, _normal);
+          _normal.color = const Color(0xFFFFFFFF);
+          c.restore();
+        case 5: // stars: twinkling star dust and a faint sigil ring
+          _as
+            ..strokeWidth = 1.2
+            ..color = Color(_ac(0.45 * fade, 0x4FD8D0));
+          c.drawCircle(Offset(x, y), r * (0.6 + 0.2 * fin), _as);
+          for (var j = 0; j < n + 2; j++) {
+            final a = j * 2.39996 + sd;
+            final d = r * (0.2 + 0.6 * ((j * 0.618 + sd) % 1.0));
+            final tw = 0.5 + 0.5 * math.sin(t * 7 + j * 1.7 + sd);
+            Fx.flare(c, x + math.cos(a) * d, y + math.sin(a) * d * 0.8, 3 + 3 * tw, j.isEven ? 0xEAF2FF : 0xFFE08A,
+                fade * (0.3 + 0.7 * tw), a);
+          }
+        case 6: // glass: shards strewn on the ground, rose glints
+          final gs = VfxArt.lingerSprite(6);
+          c.save();
+          c.translate(x, y);
+          c.rotate(sd);
+          c.scale((r / 24).clamp(0.6, 2.6));
+          _normal.color = Color.fromRGBO(255, 255, 255, fade);
+          gs.draw(c, _normal);
+          _normal.color = const Color(0xFFFFFFFF);
+          c.restore();
+          for (var j = 0; j < 3; j++) {
+            final a = j * 2.39996 + sd;
+            final tw = 0.5 + 0.5 * math.sin(t * 8 + j * 2.3 + sd);
+            Fx.flare(c, x + math.cos(a) * r * 0.5, y + math.sin(a) * r * 0.4, 3 + 3 * tw, j == 0 ? 0xFFFFFF : 0xF08CC0,
+                fade * tw * 0.8, a);
+          }
+      }
+    }
   }
 
   /// Decals under characters (scorch marks, cracks, frost).
@@ -1652,6 +2320,7 @@ class VfxSystem {
       c.drawRawAtlas(atlas, Float32List.sublistView(_xf, 0, n * 4), Float32List.sublistView(_rc, 0, n * 4),
           Int32List.sublistView(_cols, 0, n), BlendMode.modulate, null, _normal);
     }
+    _renderLinger(c);
   }
 
   /// Particles / flashes over everything.
@@ -2023,8 +2692,28 @@ class VfxSystem {
             c.drawLine(Offset(x - ca * len * 0.85, y - sa * len * 0.85), Offset(x + ca * len * 0.85, y + sa * len * 0.85), _as);
           }
           Fx.glow(c, x, y, _er[i] * 0.6, rgb, 0.6 * fade);
+        case _eSplash:
+          // element impact silhouette: pops out, then fades
+          final e = 1 - (1 - k) * (1 - k);
+          final sp = VfxArt.splashSprite(_ew[i].round());
+          final fade = math.pow(1 - k, 1.5).toDouble();
+          c.save();
+          c.translate(x, y);
+          c.rotate(_ea[i] + k * 0.3);
+          c.scale(_er[i] / 40 * (0.45 + 0.55 * e));
+          _normal.color = Color.fromRGBO(255, 255, 255, fade);
+          sp.draw(c, _normal);
+          _normal.color = const Color(0xFFFFFFFF);
+          c.restore();
       }
     }
+  }
+
+  /// Element impact splash (silhouette that reads at a glance).
+  void _splash(int spellIndex, double x, double y, double r, [double dur = 0.38]) {
+    final e = _spellElem(spellIndex);
+    if (e < 0) return;
+    _eff(_eSplash, x, y, dur, 0xFFFFFF, r: r, w: e.toDouble(), a: _r() * 6.28);
   }
 
   // -------------------------------------------------------------- events
@@ -2034,9 +2723,11 @@ class VfxSystem {
     final g = _spellGlow(spellIndex);
     final ca = math.cos(angle), sa = math.sin(angle);
     final mx = x + ca * 46, my = y + sa * 46;
+    _castLinger(spellIndex, id, def, x, y, ca, sa, tx, ty);
     switch (id) {
       case 'fireball':
         _eff(_eFlash, mx, my, 0.16, _fireMid, r: 30);
+        _flames(mx, my, 3, 140, size: 9, dir: angle, spread: 1.2, life: 0.3);
         _sparks(mx, my, 6, 260, _fireHot, rgb1: _fireDeep, dir: angle, spread: 1.0);
         _embers(mx, my, 4, 0xFFB050, speed: 60, life: 0.6);
         _smoke(mx, my, 1, _smokeDark, size: 10, alpha: 0.4);
@@ -2105,6 +2796,7 @@ class VfxSystem {
         shake += 3;
       case 'flame_dash':
         _eff(_eRing, x, y, 0.3, _fireMid, r: 46, w: 7);
+        _flames(x, y, 6, 160, size: 12, dir: angle + math.pi, spread: 2.0);
         _sparks(x, y, 10, 260, _fireHot, rgb1: _fireDeep, dir: angle + math.pi, spread: 2.0);
         _embers(x, y, 6, 0xFFB050);
         _smoke(x, y, 3, _smokeDark, size: 16, alpha: 0.5);
@@ -2153,12 +2845,15 @@ class VfxSystem {
           _emit(mx, my, math.cos(a) * 460, math.sin(a) * 460, 0.2, 12, 3, 0xFFEAF2FF, _starTeal, _sStreak, align: true, drag: 1);
         }
       case 'shadow_step':
+        _ink(x, y, 5, 130);
+        _ink(tx, ty, 4, 110);
         _smoke(x, y, 6, _voidViolet, size: 20, alpha: 0.7);
         _wisps(x, y, 5, _violet, speed: 60, life: 0.5, size: 12, up: 20);
         _eff(_eBeam, x, y, 0.28, _violet, x2: tx, y2: ty);
         _smoke(tx, ty, 5, _voidViolet, size: 18, alpha: 0.65);
         _eff(_eRing, tx, ty, 0.3, _magenta, r: 40, w: 6);
       case 'veil':
+        _ink(x, y, 6, 150, size: 9);
         _smoke(x, y, 10, _voidViolet, size: 24, speed: 70, alpha: 0.7);
         _wisps(x, y, 8, _violet, speed: 70, life: 0.7, size: 14, up: 30);
         _eff(_eRing, x, y, 0.45, _violet, r: 60, w: 7);
@@ -2178,11 +2873,18 @@ class VfxSystem {
       case 'earthquake':
       case 'bloom':
       case 'brambles':
+        if (id == 'bloom') {
+          _petals(tx, ty, 12, 170, size: 5.5);
+          _burst(tx, ty, 6, 120, 0xFFFFFF, spr: _sLeaf, add: false, life: 0.8, size: 5, drag: 3);
+        } else if (id == 'nova' || id == 'meteor_rain') {
+          _flames(mx, my, 4, 120, size: 10, dir: angle, spread: 1.4, life: 0.3);
+        }
         _eff(_eFlash, mx, my, 0.22, g, r: 32);
         _eff(_eGlint, tx, ty, 0.35, g, r: 18);
         _sparks(mx, my, 4, 160, g, dir: angle, spread: 1.2, size: 7);
       case 'ember_orb':
         _eff(_eFlash, mx, my, 0.25, 0xE0501A, r: 46);
+        _flames(mx, my, 5, 160, size: 12, dir: angle, spread: 1.6);
         _eff(_eFlash, mx, my, 0.14, _fireHot, r: 20);
         _embers(mx, my, 12, 0xFFB050, speed: 120, jitter: 10);
         _sparks(mx, my, 8, 260, _fireHot, rgb1: _fireDeep, dir: angle, spread: 1.6, size: 9);
@@ -2245,21 +2947,65 @@ class VfxSystem {
     }
   }
 
+  /// Lingering ground marks left by instant / self spells at cast time.
+  void _castLinger(int si, String id, SpellDef? def, double x, double y, double ca, double sa, double tx, double ty) {
+    final range = def?.range ?? 100;
+    switch (id) {
+      case 'shadow_blade':
+      case 'hammer_swing':
+      case 'claw':
+        _linger(si, x + ca * range * 0.7, y + sa * range * 0.7, 26, 1.4);
+        _splash(si, x + ca * range * 0.75, y + sa * range * 0.75, 24, 0.3);
+      case 'frost_cone':
+      case 'shockwave':
+        for (var k = 1; k <= 3; k++) {
+          final d = range * (0.1 + k * 0.25);
+          _linger(si, x + ca * d, y + sa * d, 22 + k * 10.0, 2.5);
+        }
+      case 'shadow_step':
+        _linger(si, x, y, 30, 2);
+        _linger(si, tx, ty, 26, 2);
+      case 'veil':
+        _linger(si, x, y, 36, 2.4);
+      case 'bulwark':
+        _linger(si, x, y, 40, 2.5);
+      case 'ice_wall':
+        _linger(si, tx, ty, 50, 3);
+      case 'bloom':
+        _linger(si, tx, ty, (def?.radius ?? 120) * 0.6, 2.5);
+      case 'mirage':
+        _linger(si, x, y, 30, 2);
+      case 'wild_form':
+        _linger(si, x, y, 40, 2);
+      default:
+    }
+  }
+
   void onHit(int spellIndex, double x, double y) {
     final id = _sid(spellIndex);
     final g = _spellGlow(spellIndex);
+    final ult = _isUlt(spellIndex);
+    _linger(spellIndex, x, y, ult ? 48 : 22, ult ? 3 : 1.5);
+    _splash(spellIndex, x, y, ult ? 72 : 30, ult ? 0.5 : 0.38);
+    if (ult) {
+      _eff(_eRing, x, y, 0.45, g, r: 90, w: 16);
+      shake += 6;
+    }
     switch (id) {
       case 'ember_orb':
         _eff(_eFlash, x, y, 0.24, 0xE0501A, r: 50);
         _eff(_eRing, x, y, 0.3, _fireMid, r: 46, w: 8);
         _sparks(x, y, 12, 320, _fireHot, rgb1: _fireDeep, size: 10);
         _embers(x, y, 10, 0xFFB050, speed: 110, jitter: 12);
+        _flames(x, y, 8, 200, size: 14);
+        _molten(x, y, 4, 180);
         _smoke(x, y, 4, _smokeDark, size: 18, alpha: 0.55);
         _decal(x, y, 34, _sScorch, 3.5, alpha: 0.65);
       case 'fireball':
       case 'flame_dash':
       case 'meteor_rain':
         _eff(_eFlash, x, y, 0.2, _fireMid, r: 34);
+        _flames(x, y, 6, 160, size: 11);
         _sparks(x, y, 10, 300, _fireHot, rgb1: _fireDeep, size: 9);
         _embers(x, y, 6, 0xFFB050);
         _smoke(x, y, 3, _smokeDark, size: 14, alpha: 0.5);
@@ -2286,6 +3032,8 @@ class VfxSystem {
         shake += 2;
       case 'void_kunai':
         _eff(_eSlash, x, y, 0.24, _violet, r: 36, a: _r() * 3);
+        _ink(x, y, 3, 150, size: 6.5);
+        _decal(x, y, 18, _sCrack, 2, rgb: 0x2A1440, alpha: 0.6);
         _sparks(x, y, 6, 260, 0xF0C8FF, rgb1: _violet, size: 8);
         _wisps(x, y, 2, _violet, speed: 40, life: 0.4, size: 9, up: 8, alpha: 0.5);
       case 'binding_arrow':
@@ -2297,9 +3045,10 @@ class VfxSystem {
       case 'thorn':
       case 'roots':
         _eff(_eFlash, x, y, 0.16, _sap, r: 26);
-        _burst(x, y, 5, 180, _bark, rgb1: 0x2A2018, spr: _sClaw, add: false, life: 0.45, size: 5, drag: 4, grav: 120);
+        _burst(x, y, 5, 180, 0xFFFFFF, spr: _sThorn, add: false, life: 0.45, size: 5, drag: 4, grav: 120);
         _sparks(x, y, 5, 170, _sap, size: 7);
         _burst(x, y, 3, 120, 0xFFFFFF, spr: _sLeaf, add: false, life: 0.6, size: 5, drag: 4);
+        _petals(x, y, 2, 100, size: 4);
       case 'hammer_swing':
       case 'earthquake':
       case 'shockwave':
@@ -2310,6 +3059,7 @@ class VfxSystem {
       case 'shadow_blade':
       case 'mark':
         _eff(_eFlash, x, y, 0.18, _magenta, r: 30);
+        _ink(x, y, 4, 170);
         _sparks(x, y, 8, 240, 0xF0C8FF, rgb1: _violet, size: 9);
         _wisps(x, y, 3, _violet, speed: 50, life: 0.45, size: 10, up: 12, alpha: 0.6);
       case 'claw':
@@ -2339,9 +3089,12 @@ class VfxSystem {
   void onProjectileEnd(int spellIndex, double x, double y) {
     final id = _sid(spellIndex);
     final g = _spellGlow(spellIndex);
+    _linger(spellIndex, x, y, 18, 1.2);
+    _splash(spellIndex, x, y, 20, 0.3);
     switch (id) {
       case 'fireball':
         _eff(_eFlash, x, y, 0.16, _fireMid, r: 26);
+        _flames(x, y, 3, 100, size: 8);
         _sparks(x, y, 6, 200, _fireHot, rgb1: _fireDeep, size: 7);
         _embers(x, y, 3, 0xFFB050, speed: 60);
         _smoke(x, y, 2, _smokeDark, size: 12, alpha: 0.45);
@@ -2352,7 +3105,7 @@ class VfxSystem {
         _shards(x, y, 6, 160, 0xFFFFFF, rgb1: _iceMid, size: 5, life: 0.35);
       case 'thorn':
       case 'roots':
-        _burst(x, y, 4, 130, _bark, rgb1: 0x2A2018, spr: _sClaw, add: false, life: 0.4, size: 4, drag: 4, grav: 120);
+        _burst(x, y, 4, 130, 0xFFFFFF, spr: _sThorn, add: false, life: 0.4, size: 4, drag: 4, grav: 120);
         _sparks(x, y, 3, 120, _sap, size: 6);
       case 'glass_dagger':
         _glassShatter(x, y, 0.6);
@@ -2383,6 +3136,8 @@ class VfxSystem {
 
   void onExplosion(int spellIndex, double x, double y, double radius) {
     final id = _sid(spellIndex);
+    _linger(spellIndex, x, y, radius * 0.55, 3.0);
+    _splash(spellIndex, x, y, radius * 0.75, 0.5);
     switch (id) {
       case 'earthquake':
         _eff(_eRing, x, y, 0.55, _teal, r: radius * 1.05, w: 22);
@@ -2403,7 +3158,8 @@ class VfxSystem {
         _eff(_eFlash, x, y, 0.25, _sap, r: radius * 0.7);
         _eff(_eRing, x, y, 0.4, 0x8A7048, r: radius * 1.02, w: 12);
         _decal(x, y, radius * 0.95, _sBramble, 3.5, alpha: 0.85);
-        _burst(x, y, 10, radius * 2.6, _bark, rgb1: 0x2A2018, spr: _sClaw, add: false, life: 0.5, size: 3.5, drag: 4, grav: 160);
+        _burst(x, y, 10, radius * 2.6, 0xFFFFFF, spr: _sThorn, add: false, life: 0.5, size: 4.5, drag: 4, grav: 160);
+        _petals(x, y, 8, radius * 1.8, size: 5);
         _burst(x, y, 10, radius * 2, 0xFFFFFF, spr: _sDebris, add: false, life: 0.5, size: 4.5, grav: 260, rgb1: 0x6A5A44);
         _burst(x, y, 6, radius * 1.6, 0xFFFFFF, spr: _sLeaf, add: false, life: 0.8, size: 5, drag: 3);
         _sparks(x, y, 10, radius * 2.4, 0xFFE0A0, rgb1: _sap, size: 8);
@@ -2444,7 +3200,11 @@ class VfxSystem {
         _eff(_eFlash, x, y, 0.18, fire ? _fireHot : 0xFFFFFF, r: radius * 0.45);
         _decal(x, y, radius * 0.85, _sScorch, 4.5, alpha: 0.75);
         _sparks(x, y, 20, radius * 4, fire ? _fireHot : 0xFFFFFF, rgb1: fire ? _fireDeep : g, size: 13, life: 0.4);
-        if (fire) _embers(x, y, 16, 0xFFB050, speed: radius * 2, jitter: radius * 0.3);
+        if (fire) {
+          _embers(x, y, 16, 0xFFB050, speed: radius * 2, jitter: radius * 0.3);
+          _flames(x, y, 16, radius * 2.2, size: 18, life: 0.5);
+          _molten(x, y, 6, radius * 2.4, size: 6);
+        }
         _burst(x, y, 6, radius * 2.5, 0xFFFFFF, spr: _sDebris, add: false, life: 0.5, size: 5, grav: 280);
         for (var k = 0; k < 8; k++) {
           final a = k / 8 * 6.28;
@@ -2459,13 +3219,16 @@ class VfxSystem {
   }
 
   void _meteorImpact(double x, double y) {
+    _linger(Spells.meteorRain.index, x, y, 34, 2.5);
+    _splash(Spells.meteorRain.index, x, y, 46, 0.42);
     _eff(_eRing, x, y, 0.38, _fireMid, r: 70, w: 14);
     _eff(_eFlash, x, y, 0.28, 0xE0501A, r: 66);
     _eff(_eFlash, x, y, 0.14, _fireHot, r: 30);
     _decal(x, y, 50, _sScorch, 3.5, alpha: 0.8);
     _sparks(x, y, 12, 320, _fireHot, rgb1: _fireDeep, size: 11);
     _embers(x, y, 8, 0xFFB050, speed: 120);
-    _burst(x, y, 5, 220, 0xFFFFFF, spr: _sDebris, add: false, life: 0.5, size: 5, grav: 280);
+    _flames(x, y, 8, 220, size: 15);
+    _molten(x, y, 5, 240, size: 5.5);
     _smoke(x, y, 4, _smokeDark, size: 22, alpha: 0.55);
     shake += 6;
   }
@@ -2506,6 +3269,7 @@ class VfxSystem {
   void onDashStep(int spellIndex, double x, double y, double angle) {
     final id = _sid(spellIndex);
     final back = angle + math.pi;
+    if (id != 'shadow_step' && _r() < 0.3) _linger(spellIndex, x, y, id == 'flame_dash' ? 22 : 16, 1.6);
     switch (id) {
       case 'flame_dash':
         _emit(x + _rs() * 10, y + _rs() * 10, math.cos(back) * 60 + _rs() * 40, math.sin(back) * 60 + _rs() * 40 - 20,
@@ -2610,6 +3374,8 @@ class VfxSystem {
     _eff(_eRing, x, y, 0.55, _violet, r: 46, w: 6);
     _eff(_eFlash, x, y, 0.32, 0xF08AC4, r: 60);
     _sparks(x, y, 14, 320, 0xFFD0EA, rgb1: _magenta, size: 11);
+    _ink(x, y, 8, 220, size: 10);
+    _decal(x, y, 46, _sCrack, 3, rgb: 0x2A1440, alpha: 0.7);
     _wisps(x, y, 6, _violet, speed: 90, life: 0.6, size: 14, up: 10);
     _smoke(x, y, 3, _voidViolet, size: 20, alpha: 0.5);
     shake += 5;

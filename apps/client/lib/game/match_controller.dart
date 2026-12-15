@@ -48,6 +48,9 @@ class MatchController extends ChangeNotifier {
   /// Camera centre and half extents in world units (written by the renderer,
   /// read by the minimap frame).
   double camX = 0, camY = 0, camHalfW = 0, camHalfH = 0;
+
+  /// Frames actually drawn per second (measured by the game view).
+  int measuredFps = 0;
   double _acc = 0;
   double _pingTimer = 0;
   int pingMs = 0;

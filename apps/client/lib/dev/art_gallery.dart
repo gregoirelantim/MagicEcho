@@ -17,7 +17,7 @@ import '../game/art/monster_art.dart';
 import '../game/art/prop_art.dart';
 import '../game/art/vfx.dart';
 
-const _pages = ['scene', 'roster', 'zoom3', 'anim0', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
+const _pages = ['scene', 'spells', 'roster', 'zoom3', 'anim0', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
 
 class ArtGalleryApp extends StatelessWidget {
   const ArtGalleryApp({super.key});
@@ -29,7 +29,7 @@ class ArtGalleryApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Magic Echo – art gallery',
       theme: ThemeData.dark(),
-      home: ArtGalleryPage(initialPage: _pages.contains(q) || q.startsWith('anim') ? q : 'scene'),
+      home: ArtGalleryPage(initialPage: _pages.contains(q) || q.startsWith('anim') || q.startsWith('fx') ? q : 'scene'),
     );
   }
 }
@@ -108,7 +108,101 @@ class _GalleryWorld {
   EnvArt? env;
   final VfxSystem vfx = VfxSystem();
   final VfxSystem sceneVfx = VfxSystem();
+  final VfxSystem spellVfx = VfxSystem();
   double t = 0;
+
+  // ---- 'spells' sheet: 7 heroes x 5 spells, looping cast -> impact, with
+  // an optional freeze time (?freeze=s) for deterministic screenshots
+  static const double spellCycle = 2.4, spellHit = 0.45;
+  double spellT = 0;
+  final double freeze = double.tryParse(Uri.base.queryParameters['freeze'] ?? '') ?? 0;
+
+  static List<SpellDef> heroSpells(int h) {
+    final d = Heroes.all[h];
+    return [d.basic, d.spell1, d.spell2, d.spell3, d.ultimate];
+  }
+
+  static Offset spellCell(int r, int k) => Offset(150 + k * 770.0, 210 + r * 292.0);
+
+  static double spellRange(SpellDef d) => math.min(d.range > 0 ? d.range : 300, 520);
+
+  void _spellStep(double dt) {
+    final u0 = spellT % spellCycle;
+    spellT += dt;
+    final u1 = spellT % spellCycle;
+    if (u1 >= u0) {
+      _spellTick(u0, u1);
+    } else {
+      _spellTick(u0, spellCycle);
+      _spellTick(-1, u1);
+    }
+    spellVfx.update(dt);
+  }
+
+  /// Fires the VFX events of one looping spell demo for the phase step u0 -> u1.
+  static void spellEvents(VfxSystem sys, SpellDef d, double x0, double y0, double tx, double ty, double u0, double u1) {
+    bool cross(double a) => u0 < a && u1 >= a;
+    final si = d.index;
+    if (cross(0.0001)) sys.onCast(si, x0, y0, 0, tx, ty);
+    switch (d.kind) {
+      case SpellKind.projectile:
+      case SpellKind.volley:
+        if (cross(spellHit)) sys.onHit(si, tx, ty);
+        if (d.id == 'mark' && cross(spellHit + 1.2)) sys.onMarkDetonate(tx, ty);
+      case SpellKind.blast:
+        if (cross(spellHit)) sys.onExplosion(si, tx, ty, d.radius);
+      case SpellKind.rain:
+        for (var m = 0; m < 5; m++) {
+          if (cross(0.25 + m * 0.25)) sys.onMeteor(tx + ((m * 37) % 120 - 60), ty + ((m * 53) % 100 - 50));
+        }
+      case SpellKind.dash:
+        if (u1 < 0.3) sys.onDashStep(si, x0 + (tx - x0) * u1 / 0.3, y0, 0);
+      case SpellKind.decoy:
+        if (cross(1.0)) sys.onExplosion(si, tx, ty, d.radius * 0.6);
+      case SpellKind.trap:
+        if (cross(1.2)) sys.onExplosion(si, tx, ty, d.radius);
+      default:
+    }
+  }
+
+  void _spellTick(double u0, double u1) {
+    for (var r = 0; r < 7; r++) {
+      final list = heroSpells(r);
+      for (var k = 0; k < 5; k++) {
+        final d = list[k];
+        final p = spellCell(r, k);
+        spellEvents(spellVfx, d, p.dx, p.dy, p.dx + spellRange(d), p.dy, u0, u1);
+      }
+    }
+  }
+
+  // ---- per-hero spell contact sheet: 5 spells x 4 frozen phases, each
+  // phase with its own deterministic particle system
+  static const List<double> fxPhases = [0.1, 0.3, 0.55, 1.3];
+  final Map<int, List<List<VfxSystem>>> _fx = {};
+
+  /// [phase][spell] particle systems, each simulated to its phase.
+  List<List<VfxSystem>> fxSheet(int h) => _fx[h] ??= () {
+        final list = heroSpells(h);
+        final out = <List<VfxSystem>>[];
+        for (final ph in fxPhases) {
+          final row = <VfxSystem>[];
+          for (var k = 0; k < 5; k++) {
+            final sys = VfxSystem();
+            final d = list[k];
+            var u = 0.0;
+            while (u < ph) {
+              final u1 = math.min(ph, u + 1 / 60);
+              spellEvents(sys, d, 0, 0, spellRange(d), 0, u == 0 ? -1 : u, u1);
+              sys.update(u1 - u);
+              u = u1;
+            }
+            row.add(sys);
+          }
+          out.add(row);
+        }
+        return out;
+      }();
   double _nextEvent = 0;
   int _evt = 0;
   double _sceneNext = 0;
@@ -118,6 +212,14 @@ class _GalleryWorld {
     t += dt;
     vfx.update(dt);
     sceneVfx.update(dt);
+    if (freeze > 0) {
+      // deterministic: simulate straight to the freeze time in fixed steps
+      while (spellT < freeze) {
+        _spellStep(1 / 60);
+      }
+    } else {
+      _spellStep(dt);
+    }
     // looping vfx events for the vfx page (grid of cells 200 wide)
     if (t >= _nextEvent) {
       _nextEvent = t + 1.1;
@@ -265,12 +367,19 @@ class _GalleryPainter extends CustomPainter {
     canvas.translate((size.width - 1600 * s) / 2, (size.height - 900 * s) / 2);
     canvas.scale(s);
     canvas.clipRect(const Rect.fromLTWH(0, 0, 1600, 900));
+    if (page.startsWith('fx')) {
+      _fxSheet(canvas, env, (int.tryParse(page.substring(2)) ?? 0).clamp(0, 6));
+      canvas.restore();
+      return;
+    }
     if (page.startsWith('anim')) {
       _anim(canvas, env, t, int.tryParse(page.substring(4)) ?? 0);
       canvas.restore();
       return;
     }
     switch (page) {
+      case 'spells':
+        _spells(canvas, env, t);
       case 'roster':
         _roster(canvas, env, t);
       case 'zoom3':
@@ -552,6 +661,124 @@ class _GalleryPainter extends CustomPainter {
       HeroRig.paint(c, x, y, v, l);
     } else {
       HeroArt.paint(c, x, y, v);
+    }
+  }
+
+  /// Spell sheet: every hero spell looping cast -> projectile -> impact ->
+  /// lingering ground effect (world drawn at x0.4).
+  void _spells(Canvas c, EnvArt env, double t) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0x40000000));
+    final st = world.spellT;
+    final tt = world.freeze > 0 ? st : t;
+    final u = st % _GalleryWorld.spellCycle;
+    label(c, 'Sorts v3 (lancement · projectile · impact · effet au sol) — monde x0.4', 700, 4, size: 14);
+    for (var r = 0; r < 7; r++) {
+      final list = _GalleryWorld.heroSpells(r);
+      final rowY = _GalleryWorld.spellCell(r, 0).dy * 0.4;
+      label(c, Heroes.all[r].name, 24, rowY - 8, size: 12);
+      for (var k = 0; k < 5; k++) {
+        final p = _GalleryWorld.spellCell(r, k);
+        label(c, list[k].name, p.dx * 0.4 + 90, p.dy * 0.4 - 52, size: 10, color: const Color(0xAAFFFFFF));
+      }
+    }
+    c.save();
+    c.scale(0.4);
+    world.spellVfx.renderGround(c);
+    const slots = [0, 1, 2, 5, 3];
+    for (var r = 0; r < 7; r++) {
+      final list = _GalleryWorld.heroSpells(r);
+      for (var k = 0; k < 5; k++) {
+        final p = _GalleryWorld.spellCell(r, k);
+        _spellStatic(c, list[k], r, slots[k], p.dx, p.dy, u, tt);
+      }
+    }
+    world.spellVfx.renderTop(c);
+    c.restore();
+  }
+
+  /// Stateless part of a spell demo at phase [u]: projectile, ground area,
+  /// wall / mark, and the casting hero.
+  void _spellStatic(Canvas c, SpellDef d, int hero, int slot, double x0, double y0, double u, double tt) {
+    const hit = _GalleryWorld.spellHit;
+    final si = d.index;
+    final tx = x0 + _GalleryWorld.spellRange(d), ty = y0;
+    {
+      {
+        switch (d.kind) {
+          case SpellKind.projectile:
+            if (u < hit) VfxArt.drawProjectile(c, si, x0 + 30 + (tx - x0 - 30) * u / hit, y0, 0, tt);
+            if (d.id == 'mark' && u >= hit && u < hit + 1.2) VfxArt.drawShadowMark(c, tx, ty, tt, hit + 1.2 - u);
+          case SpellKind.volley:
+            if (u < hit) {
+              for (final a in const [-0.2, 0.0, 0.2]) {
+                final dd = 30 + (tx - x0 - 30) * u / hit;
+                VfxArt.drawProjectile(c, si, x0 + math.cos(a) * dd, y0 + math.sin(a) * dd, a, tt);
+              }
+            }
+          case SpellKind.blast:
+            final dl = d.delay > 0 ? d.delay : 0.6;
+            if (u < hit) {
+              VfxArt.drawArea(c, si, tx, ty, d.radius, delayLeft: dl * (1 - u / hit), remaining: 1, time: tt, friendly: false);
+            }
+          case SpellKind.rain:
+            if (u > 0.1) {
+              VfxArt.drawArea(c, si, tx, ty, math.min(d.radius, 220), delayLeft: 0, remaining: math.max(0.0, 2.2 - u), time: tt, friendly: false);
+            }
+          case SpellKind.heal:
+            VfxArt.drawArea(c, si, tx, ty, d.radius, delayLeft: 0, remaining: math.max(0.0, 2.0 - u), time: tt, friendly: true);
+          case SpellKind.wall:
+            VfxArt.drawIceWall(c, tx, ty - 90, tx, ty + 90, math.max(0.0, 2.2 - u), tt);
+          case SpellKind.trap:
+            if (u < 1.2) {
+              VfxArt.drawArea(c, si, tx, ty, d.radius, delayLeft: u < 0.6 ? 0.8 * (1 - u / 0.6) : 0, remaining: 40, time: tt, friendly: true);
+            }
+          case SpellKind.smoke:
+            VfxArt.drawArea(c, si, tx, ty, math.min(d.radius, 230),
+                delayLeft: u < 0.3 ? 0.3 - u : 0, remaining: math.max(0.0, (d.duration > 0 ? d.duration : 7) - u * 2.5), time: tt, friendly: true);
+          default:
+        }
+        HeroArt.paint(c, x0, y0, HeroVisual()
+          ..heroIndex = hero
+          ..aim = 0
+          ..time = tt
+          ..ring = 1
+          ..castSlot = slot
+          ..castTime = u
+          ..dashing = d.kind == SpellKind.dash && u < 0.3);
+      }
+    }
+  }
+
+  /// Per-hero spell sheet: rows = basic, spell 1-3, ultimate; columns =
+  /// cast flash, in flight, impact, lingering.
+  void _fxSheet(Canvas c, EnvArt env, int h) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), 3);
+    c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0x48000000));
+    final sys = world.fxSheet(h);
+    final list = _GalleryWorld.heroSpells(h);
+    label(c, '${Heroes.all[h].name} — sorts : lancement · en vol · impact · effet au sol', 640, 4, size: 15);
+    const cols = ['lancement', 'en vol', 'impact', 'au sol'];
+    const slots = [0, 1, 2, 5, 3];
+    const k = 0.5;
+    for (var r = 0; r < 5; r++) {
+      label(c, list[r].name, 62, 120 + r * 168.0, size: 12);
+    }
+    for (var p = 0; p < 4; p++) {
+      final cx = 150 + p * 362.0;
+      label(c, '${cols[p]}  t=${_GalleryWorld.fxPhases[p]}s', cx + 150, 30, size: 12, color: const Color(0xFFE8C070));
+      c.save();
+      c.clipRect(Rect.fromLTWH(cx - 30, 44, 356, 856));
+      for (var r = 0; r < 5; r++) {
+        c.save();
+        c.translate(cx, 130 + r * 168.0);
+        c.scale(k);
+        sys[p][r].renderGround(c);
+        _spellStatic(c, list[r], h, slots[r], 0, 0, _GalleryWorld.fxPhases[p], 3 + _GalleryWorld.fxPhases[p]);
+        sys[p][r].renderTop(c);
+        c.restore();
+      }
+      c.restore();
     }
   }
 

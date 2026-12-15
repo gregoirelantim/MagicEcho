@@ -25,6 +25,8 @@ class _GameViewState extends State<GameView> {
   Timer? _wait;
   final Stopwatch _sinceFrame = Stopwatch()..start();
   bool _alive = true;
+  int _frames = 0;
+  final Stopwatch _fpsWindow = Stopwatch()..start();
 
   @override
   void initState() {
@@ -41,6 +43,15 @@ class _GameViewState extends State<GameView> {
       ..start();
     var dt = last == null ? 1 / 60 : (now - last).inMicroseconds / 1e6;
     if (dt > 0.1) dt = 0.1;
+    _frames++;
+    final w = _fpsWindow.elapsedMicroseconds;
+    if (w >= 500000) {
+      widget.controller.measuredFps = (_frames * 1e6 / w).round();
+      _frames = 0;
+      _fpsWindow
+        ..reset()
+        ..start();
+    }
     if (dt > 0) {
       widget.controller.update(dt);
       _renderer.update(dt);
