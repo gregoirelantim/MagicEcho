@@ -385,7 +385,17 @@ class Player {
         (epicBuff[1] > 0 ? 1.3 : 1);
     return blinded ? math.min(v, GameConfig.smokeVision) : v;
   }
-  double get rangeMul => 1 + equipValue(ItemCategory.aim) + items.range;
+  double get rangeMul =>
+      1 + equipValue(ItemCategory.aim) + items.range + (frenzyActive ? Spells.byIndex(empowerSpell).frenzyRange : 0);
+
+  /// ADC steroid running (Kael's Frénésie).
+  bool get frenzyActive => empowerTimer > 0 && empowerSpell >= 0 && Spells.byIndex(empowerSpell).frenzyTime > 0;
+
+  /// Basic attack speed bonus (items + frenzy).
+  double get attackSpeed => items.attackSpeed + (frenzyActive ? Spells.byIndex(empowerSpell).frenzySpeed : 0);
+
+  /// Basic attacks landed (Arc-tempête: every third one is empowered).
+  int basicCount = 0;
   /// Additive so bonuses do not compound into runaway snowballs.
   double get damageMul =>
       1 +
@@ -402,6 +412,7 @@ class Player {
 
   /// Cooldown applied after casting [spell] from [slot].
   double cooldownFor(int slot, SpellDef spell) {
+    if (slot == 0) return spell.cooldown / (1 + attackSpeed);
     if (!isSpell(slot)) return spell.cooldown;
     final base = spell.cooldown * (1 - Levels.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
     return math.max(spell.cooldown * 0.35, base - cdrSeconds);
@@ -681,6 +692,11 @@ class Projectile {
   final double speed;
   final double radius;
   double remaining;
+
+  /// Ranged basic attack locked on a target (Wild Rift style): hero id, or
+  /// monster id when [homingMonster]; -1 = flies straight.
+  int homing = -1;
+  bool homingMonster = false;
   double traveled = 0;
   final double damage;
   final int castSeq;

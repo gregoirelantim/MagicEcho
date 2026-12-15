@@ -253,19 +253,28 @@ void chapterTwo() {
       expect(me.rankOf(3), greaterThanOrEqualTo(1));
       // Camps: kill one creature of the camp.
       final reach = math.min(160.0, me.hero.basic.range * 0.6 + 30);
+      var focus2 = -1;
       expect(
-          waitStep(2, 60, () {
+          waitStep(2, 150, () {
             Monster? m;
             for (final o in t.w.monsters) {
-              if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+              if (o.id == focus2) m = o;
+            }
+            if (m == null) {
+              for (final o in t.w.monsters) {
+                if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+              }
+              focus2 = m?.id ?? -1;
             }
             if (m == null) {
               if (t.targetX != null) near(t.targetX!, t.targetY!, 0);
               return;
             }
-            me
-              ..x = m.homeX
-              ..y = m.homeY;
+            if (dist2(m.x, m.y, m.homeX, m.homeY) > 40 * 40) {
+              me
+                ..x = m.homeX
+                ..y = m.homeY;
+            }
             near(m.x, m.y, reach);
             me.hp = me.maxHp;
             // Re-aimed every tick: the scripted position moves around the creature.

@@ -158,7 +158,7 @@ class Heroes {
     role: 'Dégâts de zone',
     description:
         'Enchaîne ses sorts pour cumuler la Brûlure et faire exploser ses cibles.',
-    maxHp: 1000,
+    maxHp: 980,
     speed: 185,
     vision: 430,
     passive: PassiveDef(
@@ -179,7 +179,7 @@ class Heroes {
     secondaryColor: 0xFF7A1F2B,
     accentColor: 0xFFFFC44D,
     glowColor: 0xFFFF7A1A,
-    preferredRange: 420,
+    preferredRange: 300,
     difficulty: 1,
     maxMana: 130,
     manaRegen: 5.1,
@@ -192,7 +192,7 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Ralentit, enferme et gèle. Le Givre cumulé finit par figer ses ennemis.',
-    maxHp: 1220,
+    maxHp: 1120,
     speed: 185,
     vision: 420,
     passive: PassiveDef(
@@ -214,7 +214,7 @@ class Heroes {
     secondaryColor: 0xFF1D3F78,
     accentColor: 0xFFE6F6FF,
     glowColor: 0xFF7FE3FF,
-    preferredRange: 380,
+    preferredRange: 300,
     difficulty: 2,
     maxMana: 130,
     manaRegen: 4.8,
@@ -227,7 +227,7 @@ class Heroes {
     role: 'Soutien / métamorphe',
     description:
         'Soigne, crée des buissons pour son équipe et se transforme en bête.',
-    maxHp: 1050,
+    maxHp: 1080,
     speed: 195,
     vision: 450,
     passive: PassiveDef(
@@ -248,7 +248,7 @@ class Heroes {
     secondaryColor: 0xFF2A5A2E,
     accentColor: 0xFFF2D86B,
     glowColor: 0xFF9BFF6A,
-    preferredRange: 400,
+    preferredRange: 300,
     difficulty: 2,
     maxMana: 110,
     manaRegen: 4.0,
@@ -261,7 +261,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 1150,
+    maxHp: 950,
     speed: 228,
     vision: 410,
     passive: PassiveDef(
@@ -296,7 +296,7 @@ class Heroes {
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
-    maxHp: 1250,
+    maxHp: 1550,
     speed: 190,
     vision: 400,
     passive: PassiveDef(
@@ -323,7 +323,7 @@ class Heroes {
     difficulty: 1,
     maxMana: 80,
     manaRegen: 3.4,
-    damageReduction: 0.10,
+    damageReduction: 0.12,
   );
 
   static const kael = HeroDef(
@@ -333,15 +333,15 @@ class Heroes {
     role: 'Tireur',
     description:
         'Charge ses flèches et punit à très longue distance. Voit plus loin que tous.',
-    maxHp: 950,
+    maxHp: 900,
     speed: 198,
     vision: 480,
     passive: PassiveDef(
       kind: PassiveKind.longshot,
       name: 'Œil de lynx',
       description:
-          'Les flèches qui touchent après 450 unités de vol infligent 30 % de dégâts en plus.',
-      a: 450,
+          'Les flèches qui touchent après 300 unités de vol infligent 30 % de dégâts en plus.',
+      a: 300,
       b: 0.30,
     ),
     basic: Spells.astralArrow,
@@ -353,11 +353,11 @@ class Heroes {
     secondaryColor: 0xFF1B4D5C,
     accentColor: 0xFFFFE08A,
     glowColor: 0xFFFFD45C,
-    preferredRange: 520,
+    preferredRange: 360,
     difficulty: 2,
     maxMana: 95,
     manaRegen: 4.2,
-    critChance: 0.12,
+    critChance: 0.15,
   );
 
   static const vesper = HeroDef(
@@ -367,7 +367,7 @@ class Heroes {
     role: 'Infiltratrice',
     description:
         'Disparaît hors combat, piège les passages et frappe depuis l\'invisible.',
-    maxHp: 900,
+    maxHp: 920,
     speed: 215,
     vision: 430,
     passive: PassiveDef(
@@ -390,7 +390,7 @@ class Heroes {
     secondaryColor: 0xFF2A2630,
     accentColor: 0xFFF08CC0,
     glowColor: 0xFFE05A9A,
-    preferredRange: 340,
+    preferredRange: 300,
     difficulty: 3,
     maxMana: 100,
     manaRegen: 4.2,

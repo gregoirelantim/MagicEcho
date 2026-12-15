@@ -22,6 +22,9 @@ class ItemStats {
   double lowHpShield = 0; // shield under 40 % HP, fraction of max HP
   double immolate = 0; // in combat: max HP fraction per second to enemies around
   double hpOnHit = 0; // basic attacks: + max HP fraction
+  double attackSpeed = 0; // basic attack cooldown divided by (1 + this)
+  double thirdHit = 0; // every third basic attack: + this fraction
+  double basicSlow = 0; // basic attacks slow by this for 1 s
   double firstHitReduction = 0; // first hero hit taken out of combat
   double speedOutOfCombat = 0;
   double ultCooldown = 0; // seconds
@@ -32,7 +35,7 @@ class ItemStats {
     power = hp = speed = haste = reduction = lifesteal = range = crit = 0;
     mana = manaRegen = monsterDamage = monsterReward = execute = 0;
     regenOutOfCombat = lowHpShield = firstHitReduction = speedOutOfCombat = ultCooldown = 0;
-    immolate = hpOnHit = 0;
+    immolate = hpOnHit = attackSpeed = thirdHit = basicSlow = 0;
     secondWind = false;
     blink = false;
   }
@@ -55,6 +58,9 @@ class ItemStats {
     lowHpShield += d.lowHpShield;
     immolate += d.immolate;
     hpOnHit += d.hpOnHit;
+    attackSpeed += d.attackSpeed;
+    thirdHit += d.thirdHit;
+    basicSlow += d.basicSlow;
     firstHitReduction += d.firstHitReduction;
     speedOutOfCombat += d.speedOutOfCombat;
     ultCooldown += d.ultCooldown;
@@ -79,7 +85,7 @@ class ShopItemDef {
   final double power, hp, speed, haste, reduction, lifesteal, range, crit;
   final double mana, manaRegen, monsterDamage, monsterReward, execute;
   final double regenOutOfCombat, lowHpShield, firstHitReduction, speedOutOfCombat, ultCooldown;
-  final double immolate, hpOnHit;
+  final double immolate, hpOnHit, attackSpeed, thirdHit, basicSlow;
   final bool secondWind, blink;
 
   /// Icon colour (ARGB) and glyph kind for the client.
@@ -112,6 +118,9 @@ class ShopItemDef {
     this.ultCooldown = 0,
     this.immolate = 0,
     this.hpOnHit = 0,
+    this.attackSpeed = 0,
+    this.thirdHit = 0,
+    this.basicSlow = 0,
     this.secondWind = false,
     this.blink = false,
     required this.color,
@@ -132,6 +141,7 @@ class ShopItemDef {
     String sec(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1).replaceAll('.', ',');
     return [
       if (power > 0) '+${pct(power)} de puissance',
+      if (attackSpeed > 0) '+${pct(attackSpeed)} de vitesse d\'attaque',
       if (hp > 0) '+${hp.round()} PV',
       if (speed > 0) '+${pct(speed)} de vitesse',
       if (haste > 0) '-${sec(haste)} s de délai des sorts',
@@ -186,6 +196,7 @@ class ShopItems {
       from: ['tome', 'fang'],
       power: 0.12,
       lifesteal: 0.12,
+      attackSpeed: 0.08,
       color: 0xFFE0344F,
       glyph: ItemGlyph.blade);
   static const lynxLens = ShopItemDef(
@@ -197,6 +208,7 @@ class ShopItems {
       speed: 0.05,
       range: 0.18,
       crit: 0.10,
+      attackSpeed: 0.12,
       color: 0xFF5CF2C8,
       glyph: ItemGlyph.lens);
   static const golemHeart = ShopItemDef(
@@ -299,10 +311,38 @@ class ShopItems {
       glyph: ItemGlyph.shard);
 
   /// Network order: append only.
+  static const dagger = ShopItemDef(
+      id: 'dagger', name: 'Dague véloce', cost: 150, attackSpeed: 0.12, color: 0xFFF2C14E, glyph: ItemGlyph.blade);
+  static const stormBow = ShopItemDef(
+      id: 'storm_bow',
+      name: 'Arc-tempête',
+      unique: 'Une attaque de base sur trois inflige +50 % de dégâts.',
+      cost: 230,
+      from: ['dagger', 'dagger'],
+      power: 0.08,
+      attackSpeed: 0.30,
+      crit: 0.15,
+      thirdHit: 0.5,
+      color: 0xFF6FD3FF,
+      glyph: ItemGlyph.lens);
+  static const twilightBlade = ShopItemDef(
+      id: 'twilight_blade',
+      name: 'Lame du crépuscule',
+      unique: 'Tes attaques de base ralentissent de 25 % pendant 1 s.',
+      cost: 220,
+      from: ['dagger', 'tome'],
+      power: 0.18,
+      attackSpeed: 0.08,
+      basicSlow: 0.25,
+      color: 0xFF9B6BFF,
+      glyph: ItemGlyph.blade);
+
+  // New items go at the end (item indices are on the wire).
   static const List<ShopItemDef> all = [
     tome, crystal, boots, glass, plate, fang, //
     grimoire, leechBlade, lynxLens, golemHeart, runicCuirass, watcherCloak,
     stormBoots, goldenGlass, springStaff, hunterTrophy, secondWind, blinkShard,
+    dagger, stormBow, twilightBlade,
   ];
 
   static final Map<String, int> _index = {for (var i = 0; i < all.length; i++) all[i].id: i};
@@ -340,14 +380,14 @@ class ShopItems {
     ['spring_staff', 'grimoire', 'golden_glass', 'golem_heart', 'second_wind'], // Pyra
     ['spring_staff', 'golden_glass', 'grimoire', 'runic_cuirass', 'second_wind'], // Glacius
     ['hunter_trophy', 'golem_heart', 'golden_glass', 'leech_blade', 'runic_cuirass'], // Sylve
-    ['leech_blade', 'golem_heart', 'grimoire', 'storm_boots', 'second_wind'], // Umbra
+    ['twilight_blade', 'grimoire', 'storm_boots', 'leech_blade', 'second_wind'], // Umbra
     ['golem_heart', 'runic_cuirass', 'storm_boots', 'watcher_cloak', 'golden_glass'], // Brann
-    ['hunter_trophy', 'lynx_lens', 'grimoire', 'leech_blade', 'blink_shard'], // Kael
-    ['hunter_trophy', 'lynx_lens', 'grimoire', 'storm_boots', 'second_wind'], // Vesper
-    ['hunter_trophy', 'golden_glass', 'lynx_lens', 'grimoire', 'golem_heart'], // Hakon
+    ['hunter_trophy', 'storm_bow', 'lynx_lens', 'leech_blade', 'blink_shard'], // Kael
+    ['hunter_trophy', 'twilight_blade', 'grimoire', 'storm_boots', 'second_wind'], // Vesper
+    ['hunter_trophy', 'storm_bow', 'lynx_lens', 'golden_glass', 'golem_heart'], // Hakon
     ['golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots', 'second_wind'], // Morga
-    ['lynx_lens', 'grimoire', 'golden_glass', 'storm_boots', 'blink_shard'], // Rikko
-    ['grimoire', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots'], // Vhar
+    ['storm_bow', 'lynx_lens', 'hunter_trophy', 'storm_boots', 'blink_shard'], // Rikko
+    ['twilight_blade', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots'], // Vhar
     ['spring_staff', 'grimoire', 'golden_glass', 'second_wind', 'blink_shard'], // Nyx
   ];
   static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind'];
