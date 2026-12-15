@@ -376,14 +376,17 @@ class Spells {
   static const shadowBlade = SpellDef(
     id: 'shadow_blade',
     name: "Lame d'ombre",
-    description: 'Attaque de mêlée rapide.',
+    description: 'Attaque de mêlée rapide qui bondit vers la cible et ralentit (−30 %).',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.45,
     range: 100,
     angle: 120 * math.pi / 180,
     damage: 92,
-    lunge: 40,
+    lunge: 85,
+    effect: StatusEffect.slow,
+    effectPower: 0.3,
+    effectDuration: 1.0,
   );
   static const shadowStep = SpellDef(
     id: 'shadow_step',
@@ -434,13 +437,17 @@ class Spells {
   static const hammerSwing = SpellDef(
     id: 'hammer_swing',
     name: 'Coup de marteau',
-    description: 'Large coup de marteau. À 3 runes : onde de choc étourdissante.',
+    description: 'Large coup de marteau qui bondit vers la cible et ralentit (−20 %). À 3 runes : onde de choc étourdissante.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.75,
     range: 118,
     angle: 140 * math.pi / 180,
     damage: 105,
+    lunge: 70,
+    effect: StatusEffect.slow,
+    effectPower: 0.2,
+    effectDuration: 0.8,
   );
   static const runicCharge = SpellDef(
     id: 'runic_charge',

@@ -1039,7 +1039,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           style: capsStyle(9.5 * u, color: MagicColors.textDim, spacing: 1.4),
         ),
       ),
-      if (members.length < 5)
+      if (members.length < GameMode.squads.teamSize)
         RoundGlyphButton(Glyph.userPlus,
             size: 28 * u, color: MagicColors.gold, tooltip: 'Inviter', onTap: _inviteDialog),
     ]);

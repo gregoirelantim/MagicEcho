@@ -115,12 +115,35 @@ class TutorialDirector {
       ..y = y;
   }
 
+  /// Puts [p] about [dist] in front of the player, turning until there is a
+  /// clear line of fire (so ranged heroes can hit it).
   void _placeNear(Player p, double dist, {double angleOffset = 0}) {
-    final a = me.aim + angleOffset;
-    final (x, y) = w.map.pushOut(me.x + math.cos(a) * dist, me.y + math.sin(a) * dist, p.radius);
+    double? bx, by;
+    for (var k = 0; k < 16; k++) {
+      final turn = (k.isEven ? 1 : -1) * ((k + 1) ~/ 2) * 0.4;
+      final a = me.aim + angleOffset + turn;
+      final (x, y) = w.map.pushOut(me.x + math.cos(a) * dist, me.y + math.sin(a) * dist, p.radius);
+      bx ??= x;
+      by ??= y;
+      if (_clearLine(me.x, me.y, x, y)) {
+        bx = x;
+        by = y;
+        break;
+      }
+    }
     p
-      ..x = x
-      ..y = y;
+      ..x = bx!
+      ..y = by!;
+  }
+
+  bool _clearLine(double x1, double y1, double x2, double y2) {
+    final d = dist(x1, y1, x2, y2);
+    final n = math.max(1, (d / 20).ceil());
+    for (var i = 1; i < n; i++) {
+      final t = i / n;
+      if (w.collider.blocked(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, 8)) return false;
+    }
+    return true;
   }
 
   void _drop(ItemDef item, double dx, double dy) {

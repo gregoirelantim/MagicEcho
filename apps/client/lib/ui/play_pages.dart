@@ -44,7 +44,7 @@ class PageHeader extends StatelessWidget {
 String modeBlurb(GameMode m) => switch (m) {
       GameMode.solo => '${GameMode.solo.maxPlayers} joueurs · chacun pour soi',
       GameMode.duos => '${GameMode.duos.teamCount} équipes de 2',
-      GameMode.squads => '${GameMode.squads.teamCount} escouades de 5',
+      GameMode.squads => '${GameMode.squads.teamCount} escouades de ${GameMode.squads.teamSize}',
       GameMode.quick => '6 joueurs · environ 5 min',
     };
 

@@ -1,8 +1,8 @@
 /// Game modes.
 enum GameMode {
-  solo(teamSize: 1, maxPlayers: 15, label: 'Solo', mapSize: GameConfig.bigMapSize),
-  duos(teamSize: 2, maxPlayers: 14, label: 'Duos', mapSize: GameConfig.bigMapSize),
-  squads(teamSize: 5, maxPlayers: 15, label: 'Escouades', mapSize: GameConfig.bigMapSize),
+  solo(teamSize: 1, maxPlayers: 16, label: 'Solo', mapSize: GameConfig.bigMapSize),
+  duos(teamSize: 2, maxPlayers: 16, label: 'Duos', mapSize: GameConfig.bigMapSize),
+  squads(teamSize: 4, maxPlayers: 16, label: 'Escouades', mapSize: GameConfig.bigMapSize),
 
   /// Short game: 6 players, smaller map, faster zone and epics.
   quick(teamSize: 1, maxPlayers: 6, label: 'Rapide', mapSize: 3700, pace: 0.5);
@@ -58,8 +58,8 @@ class GameConfig {
 
   static const double mapSize = 5200;
 
-  /// Map side for 15-player matches (area x1.5).
-  static const double bigMapSize = 6400;
+  /// Map side for 16-player matches (area x1.6).
+  static const double bigMapSize = 6600;
 
   /// Countdown before players can move.
   static const double startCountdown = 3;

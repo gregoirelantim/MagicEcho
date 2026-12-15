@@ -62,7 +62,7 @@ class MatchSeat {
 
 extension _Lobby on GameServer {
   static const double draftTime = 25;
-  static const int maxPartySize = 5;
+  static const int maxPartySize = 4;
 
   // ------------------------------------------------------------- messages
 
@@ -279,7 +279,7 @@ extension _Lobby on GameServer {
     final tc = _online[target.id];
     if (tc == null) throw AccountError('${target.username} n\'est pas en ligne.');
     if (p.members.contains(tc)) throw AccountError('${target.username} est déjà dans ton groupe.');
-    if (p.size >= maxPartySize) throw AccountError('Groupe complet (5 joueurs max).');
+    if (p.size >= maxPartySize) throw AccountError('Groupe complet ($maxPartySize joueurs max).');
     if (tc.state == ClientState.playing || tc.draft != null) {
       throw AccountError('${target.username} est en partie.');
     }

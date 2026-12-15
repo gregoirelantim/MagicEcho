@@ -278,8 +278,10 @@ class PlayerSim {
         p.barrierTimer = spell.duration;
       case SpellKind.melee:
         if (spell.lunge > 0) {
+          // Hop towards the aimed target, stopping at contact range.
+          final step = len >= 1 ? math.min(spell.lunge, math.max(0.0, len - p.radius - 34)) : spell.lunge * 0.5;
           final (nx, ny) = col.resolve(
-              p.x + dirX * spell.lunge, p.y + dirY * spell.lunge, p.radius);
+              p.x + dirX * step, p.y + dirY * step, p.radius);
           p.x = nx;
           p.y = ny;
         }

@@ -245,6 +245,10 @@ class World implements CastSink {
             continue;
           }
           final dealt = _hit(p, t, spell, dmg);
+          // Melee "contact" effect (e.g. a slow) so close fighters can stick.
+          if (spell.effect != StatusEffect.none) {
+            _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+          }
           if (c.empowered) _applyEffect(p, t, StatusEffect.stun, 0, p.hero.passive.a);
           if (spell.lifeSteal > 0 && dealt > 0) _heal(p, dealt * spell.lifeSteal);
           events.add(GameEvent(EventType.hit,

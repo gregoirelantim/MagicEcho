@@ -23,12 +23,32 @@ void main() {
         }
       }
 
+      bool clear(double x1, double y1, double x2, double y2) {
+        for (var i = 1; i < 20; i++) {
+          final k = i / 20;
+          if (t.w.collider.blocked(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k, 10)) return false;
+        }
+        return true;
+      }
+
+      // Teleports next to (x, y); with [back], at that distance with a clear
+      // line of fire (turning around the target if a tree is in the way).
       void goTo(double x, double y, {double back = 0}) {
-        final a = math.atan2(y - me.y, x - me.x);
-        final (px, py) = t.w.map.pushOut(x - math.cos(a) * back, y - math.sin(a) * back, me.radius);
+        final a0 = math.atan2(y - me.y, x - me.x);
+        var best = t.w.map.pushOut(x - math.cos(a0) * back, y - math.sin(a0) * back, me.radius);
+        if (back > 0) {
+          for (var k = 0; k < 12; k++) {
+            final a = a0 + (k.isEven ? 1 : -1) * ((k + 1) ~/ 2) * 0.5;
+            final p = t.w.map.pushOut(x - math.cos(a) * back, y - math.sin(a) * back, me.radius);
+            if (clear(p.$1, p.$2, x, y)) {
+              best = p;
+              break;
+            }
+          }
+        }
         me
-          ..x = px
-          ..y = py;
+          ..x = best.$1
+          ..y = best.$2;
       }
 
       bool waitStep(int s, double maxSec, [void Function()? each]) {
