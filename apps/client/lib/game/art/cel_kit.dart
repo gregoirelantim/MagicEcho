@@ -124,9 +124,25 @@ class Rig {
     ..strokeJoin = StrokeJoin.round;
   static final Path _lp = Path();
 
+  static final List<Paint> _frost = [
+    for (var i = 1; i <= 6; i++)
+      Paint()
+        ..filterQuality = FilterQuality.low
+        ..colorFilter = ColorFilter.mode(Color.fromRGBO(150, 210, 245, i / 6 * 0.6), BlendMode.srcATop)
+  ];
+  static final List<Paint> _dark = [
+    for (var i = 1; i <= 6; i++)
+      Paint()
+        ..filterQuality = FilterQuality.low
+        ..colorFilter = ColorFilter.mode(Color.fromRGBO(10, 12, 18, i / 6 * 0.55), BlendMode.srcATop)
+  ];
+
   static Paint cur = p;
   static Paint? rim;
+
+  /// Overlay mix for live parts (limbs, cords): amount + colour.
   static double flashK = 0;
+  static int flashCol = 0xFFFFF6EC;
   static double dx = 0, dy = 0, rx = 0, ry = 0;
 
   static Paint rimPaint(int rgb, [double a = 0.9]) => _rims.putIfAbsent(
@@ -146,13 +162,32 @@ class Rig {
     rim = rimRgb == null ? null : rimPaint(rimRgb, rimA);
     final f = flash.clamp(0.0, 1.0);
     flashK = f * 0.85;
+    flashCol = 0xFFFFF6EC;
     cur = f > 0.05 ? _flash[(f * 6).ceil().clamp(1, 6) - 1] : p;
+  }
+
+  /// Optional status tint after [begin]: [frost] (frozen / slowed) or [dark]
+  /// (downed), each 0..1. A running hit flash wins.
+  static void tint(double frost, double dark) {
+    if (flashK > 0.04) return;
+    if (frost > 0.03) {
+      final f = frost.clamp(0.0, 1.0);
+      cur = _frost[(f * 6).ceil().clamp(1, 6) - 1];
+      flashK = f * 0.6;
+      flashCol = 0xFF96D2F5;
+    } else if (dark > 0.03) {
+      final f = dark.clamp(0.0, 1.0);
+      cur = _dark[(f * 6).ceil().clamp(1, 6) - 1];
+      flashK = f * 0.55;
+      flashCol = 0xFF0A0C12;
+    }
   }
 
   static void end() {
     rim = null;
     cur = p;
     flashK = 0;
+    flashCol = 0xFFFFF6EC;
   }
 
   static void d(Canvas c, Sprite s, double x, double y,
@@ -201,11 +236,11 @@ class Rig {
     c.drawPath(_lp, _ls);
     _ls
       ..strokeWidth = w
-      ..color = Color(mixC(col, 0xFFFFF6EC, flashK));
+      ..color = Color(mixC(col, flashCol, flashK));
     c.drawPath(_lp, _ls);
     _ls
       ..strokeWidth = w * 0.3
-      ..color = Color(mixC(Cel.hi(col, 0.35), 0xFFFFF6EC, flashK));
+      ..color = Color(mixC(Cel.hi(col, 0.35), flashCol, flashK));
     c.save();
     c.translate(-dx * 0.35, -dy * 0.35);
     c.drawPath(_lp, _ls);

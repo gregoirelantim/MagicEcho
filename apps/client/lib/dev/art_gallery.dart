@@ -17,7 +17,7 @@ import '../game/art/monster_art.dart';
 import '../game/art/prop_art.dart';
 import '../game/art/vfx.dart';
 
-const _pages = ['scene', 'proof', 'proofport', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
+const _pages = ['scene', 'roster', 'zoom3', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
 
 class ArtGalleryApp extends StatelessWidget {
   const ArtGalleryApp({super.key});
@@ -266,10 +266,16 @@ class _GalleryPainter extends CustomPainter {
     canvas.scale(s);
     canvas.clipRect(const Rect.fromLTWH(0, 0, 1600, 900));
     switch (page) {
+      case 'roster':
+        _roster(canvas, env, t);
+      case 'zoom3':
+        _zoom3(canvas, env, t);
       case 'proof':
         _proof(canvas, env, t);
       case 'proofport':
         _proofPort(canvas, t);
+      case 'portraits3':
+        _portraits3(canvas, t);
       case 'style':
         _style(canvas, env, t);
       case 'monsters':
@@ -544,6 +550,67 @@ class _GalleryPainter extends CustomPainter {
     }
   }
 
+  void _zoom3(Canvas c, EnvArt env, double t) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    for (var i = 0; i < 7; i++) {
+      final x = 200 + (i % 4) * 400.0, y = i < 4 ? 230.0 : 680.0;
+      label(c, Heroes.all[i].name, x, y - 215, size: 15);
+      c.save();
+      c.translate(x, y);
+      c.scale(4);
+      _proofHero(c, i, 0, 0, HeroVisual()
+        ..time = t + i * 0.37
+        ..ring = 1
+        ..aim = -math.pi / 2);
+      c.restore();
+    }
+  }
+
+  void _roster(Canvas c, EnvArt env, double t) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0x30000000));
+    label(c, 'v3 — les 7 héros (x2 repos · x2 attaque · x1 marche / équipes · silhouettes noires x1)', 800, 6, size: 16);
+    for (var i = 0; i < 7; i++) {
+      final x = 118 + i * 228.0;
+      label(c, Heroes.all[i].name, x, 34, size: 15);
+      c.save();
+      c.translate(x, 160);
+      c.scale(2);
+      _proofHero(c, i, 0, 0, HeroVisual()
+        ..time = t + i * 0.37
+        ..ring = 1
+        ..aim = -0.75);
+      c.restore();
+      c.save();
+      c.translate(x, 400);
+      c.scale(2);
+      _proofHero(c, i, 0, 0, HeroVisual()
+        ..time = t + i * 0.37
+        ..ring = 3
+        ..aim = 0.6
+        ..charge = i == 5 ? (t * 0.7) % 1.0 : 0
+        ..castSlot = 0
+        ..castTime = (t % 1.3) * 0.7);
+      c.restore();
+      _proofHero(c, i, x - 45, 590, HeroVisual()
+        ..time = t + i
+        ..ring = 2
+        ..aim = math.pi - 0.4
+        ..moveAmount = 1
+        ..walkPhase = t * 9 + i);
+      _proofHero(c, i, x + 45, 590, HeroVisual()
+        ..time = t + i * 0.5
+        ..ring = 3
+        ..aim = -1.2);
+      c.saveLayer(Rect.fromCircle(center: Offset(x, 720), radius: 70), Paint()..colorFilter = const ColorFilter.matrix(_alphaCut));
+      _proofHero(c, i, x, 720, HeroVisual()
+        ..time = t
+        ..aim = -0.5);
+      c.restore();
+      HeroArt.paintPortrait(c, Rect.fromCircle(center: Offset(x, 835), radius: 32), i, time: t);
+    }
+  }
+
   void _proof(Canvas c, EnvArt env, double t) {
     env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
     c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0x40000000));
@@ -633,6 +700,45 @@ class _GalleryPainter extends CustomPainter {
     row('olive/bronze · lilas/argent · corail/sarcelle · acier bleu/ambre · bordeaux/vert');
     row('turquoise/blanc · ocre/noir · rose poudré/or · ardoise/citron');
     row('Tailles : S agile (0.92) · M (1.0) · L (1.04) · XL colosse (1.12+)', color: const Color(0xFF9FD8FF));
+  }
+
+  void _portraits3(Canvas c, double t) {
+    c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0xFF0C0E12));
+    final frame = Paint()
+      ..style = PaintingStyle.stroke
+      ..color = const Color(0xFF6A7078);
+    label(c, 'Portraits v3 — cartes (300 px · 64 px · 26 px · puce HUD 48 px)', 800, 8, size: 16);
+    for (var i = 0; i < 7; i++) {
+      final r = Rect.fromLTWH(22 + i * 225.0, 44, 210, 210);
+      PortraitArt.paint(c, r, i, time: t);
+      c.drawOval(r.deflate(1), frame..strokeWidth = 2.5);
+      label(c, Heroes.all[i].name, r.center.dx, 262, size: 16);
+      final a = Rect.fromLTWH(r.left + 50, 310, 43, 43);
+      PortraitArt.paint(c, a, i, time: t);
+      c.drawOval(a, frame..strokeWidth = 1.2);
+      final b = Rect.fromLTWH(r.left + 130, 323, 17, 17);
+      PortraitArt.paint(c, b, i, time: t);
+      c.drawOval(b, frame..strokeWidth = 0.8);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(r.left + 10, 380, 190, 60), const Radius.circular(12)),
+          Paint()..color = const Color(0xFF1A1E26));
+      PortraitArt.paint(c, Rect.fromLTWH(r.left + 18, 386, 48, 48), i, time: t);
+      label(c, Heroes.all[i].name, r.left + 135, 402, size: 13);
+    }
+    // a lobby-like row of the 7 at 64 px and a minimap-like row at 26 px
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(200, 480, 1200, 120), const Radius.circular(16)),
+        Paint()..color = const Color(0xFF151A22));
+    for (var i = 0; i < 7; i++) {
+      final a = Rect.fromLTWH(250 + i * 160.0, 498, 84, 84);
+      PortraitArt.paint(c, a, i, time: t);
+      c.drawOval(a, frame..strokeWidth = 1.6);
+    }
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(500, 640, 600, 70), const Radius.circular(12)),
+        Paint()..color = const Color(0xFF22302A));
+    for (var i = 0; i < 7; i++) {
+      final a = Rect.fromLTWH(540 + i * 78.0, 660, 30, 30);
+      PortraitArt.paint(c, a, i, time: t);
+      c.drawOval(a, frame..strokeWidth = 1);
+    }
   }
 
   void _proofPort(Canvas c, double t) {

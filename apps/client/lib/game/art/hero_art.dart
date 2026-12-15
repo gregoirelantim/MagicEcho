@@ -14,6 +14,9 @@ import 'dart:ui';
 import 'package:game_core/data.dart';
 
 import 'art_kit.dart';
+import 'hero_looks.dart';
+import 'hero_rig.dart';
+import 'portrait_art.dart';
 
 /// Mutable render state of one hero, reused every frame by the caller.
 class HeroVisual {
@@ -134,6 +137,15 @@ class HeroArt {
     if (v.slowed) frost = math.max(frost, 0.26);
     if (v.chillStacks > 0) frost = math.max(frost, 0.08 * v.chillStacks.clamp(0, 3));
     final dark = v.downed ? 0.45 : 0.0;
+
+    // ---------------- v3 rig (data-driven look); Sylve's beast form stays v2
+    final look = beast ? null : HeroLooks.of(ai);
+    if (look != null) {
+      HeroRig.paint(c, x, y, v, look, ground: false, frost: frost, dark: dark);
+      _statuses(c, x, y, v, ai, t, beast);
+      if (layered) c.restore();
+      return;
+    }
     _setTone(flash, frost, dark);
 
     // ---------------- hero body (local frame: +x forward, +y right hand)
@@ -190,8 +202,11 @@ class HeroArt {
     }
     _setTone(0, 0, 0);
     _sp.colorFilter = null;
+    _statuses(c, x, y, v, ai, t, beast);
+    if (layered) c.restore();
+  }
 
-    // ---------------- statuses over the hero
+  static void _statuses(Canvas c, double x, double y, HeroVisual v, int ai, double t, bool beast) {
     if (v.chillStacks > 0 && !v.frozen) _chill(c, x, y, v.chillStacks, t);
     if (v.burnStacks > 0) _burn(c, x, y, v.burnStacks, t);
     if (v.rooted) _rooted(c, x, y, t);
@@ -206,8 +221,6 @@ class HeroArt {
     if (v.silenced) _sigil(c, _silenceSigil(), x + (above > 0 ? 24 : 0), y - 46, t, 0x8A70D8, above++);
     if (v.revealed) _revealPing(c, x - (above > 0 ? 24 : 0), y - 46, t);
     if (v.downed) _reviveArc(c, x, y, v.reviveProgress, t);
-
-    if (layered) c.restore();
   }
 
   /// Round 3/4 front bust for HUD / menus / hero select.
@@ -219,13 +232,18 @@ class HeroArt {
     final r = rect.shortestSide / 2;
     final ctr = rect.center;
     final circle = Rect.fromCircle(center: ctr, radius: r);
-    _drawBust(c, circle, ai);
-    // live magic shimmer
-    final p = 0.5 + 0.5 * math.sin(time * 2.2 + hi);
-    c.save();
-    c.clipPath(Path()..addOval(circle));
-    Fx.glow(c, ctr.dx + r * 0.62, ctr.dy - r * 0.2, r * 0.6, h.glowColor, 0.06 + p * 0.08);
-    c.restore();
+    if (PortraitArt.has(ai)) {
+      // v3 card art (cached raster per size bucket + live key light)
+      PortraitArt.paint(c, circle, ai, time: time);
+    } else {
+      _drawBust(c, circle, ai);
+      // live magic shimmer
+      final p = 0.5 + 0.5 * math.sin(time * 2.2 + hi);
+      c.save();
+      c.clipPath(Path()..addOval(circle));
+      Fx.glow(c, ctr.dx + r * 0.62, ctr.dy - r * 0.2, r * 0.6, h.glowColor, 0.06 + p * 0.08);
+      c.restore();
+    }
     // thin metallic frame
     final fw = math.max(1.4, r * 0.055);
     final fr = Paint()
@@ -2600,7 +2618,12 @@ class HeroArt {
   /// Bakes every hero sprite now (optional; otherwise done lazily on first draw).
   static void warmUp() {
     for (var i = 0; i < _arts; i++) {
-      _sprites(i);
+      final l = HeroLooks.of(i);
+      if (l != null) {
+        HeroRig.warmUp(l);
+      } else {
+        _sprites(i);
+      }
     }
     _beast ??= _bakeBeast();
     _vinesSprite();

@@ -65,6 +65,22 @@ class HeroLook {
   // ---- parts
   final PartDef body, back, face, headgear, weapon;
   final PartDef? headTip, pad, lock, boot;
+
+  /// Extra baked part used by some grips: the nocked arrow (bow), the
+  /// off-hand gauntlet (orb).
+  final PartDef? aux;
+
+  /// Daggers held blade-back along the forearms (Umbra) instead of forward.
+  final bool reverseGrip;
+
+  /// Outward angle of the daggers at rest (radians).
+  final double gripSplay;
+
+  /// Off-hand dagger tucked low in a reverse grip (asymmetric duelist).
+  final bool offhandReverse;
+
+  /// Weapon-space point where the cast glow blooms (staff gem, orb, tip...).
+  final double castX, castY;
   // ---- anchors (local units)
   final double backX; // back piece attach point (x)
   final double headTipX, headTipY;
@@ -98,6 +114,12 @@ class HeroLook {
     this.pad,
     this.lock,
     this.boot,
+    this.aux,
+    this.reverseGrip = false,
+    this.gripSplay = 0.12,
+    this.offhandReverse = false,
+    this.castX = 41,
+    this.castY = 0,
     this.backX = -3,
     this.headTipX = -5,
     this.headTipY = 0,
@@ -148,6 +170,7 @@ class HeroRig {
     if (l.headTip != null) _sp(l, 'headTip', l.headTip!);
     if (l.pad != null) _sp(l, 'pad', l.pad!);
     if (l.lock != null) _sp(l, 'lock', l.lock!);
+    if (l.aux != null) _sp(l, 'aux', l.aux!);
     _boot(l);
     _hand(l.hand);
   }
@@ -165,26 +188,62 @@ class HeroRig {
   // anchor frames for this frame (local): weapon origin + rotation, head offset
   static double _wx = 0, _wy = 0, _wr = 0, _hx = 0, _hy = 0, _bx = 0;
 
-  /// Draws the hero body (ring, shadow, rig, ambient FX). Statuses are drawn
-  /// by HeroArt around it.
-  static void paint(Canvas c, double x, double y, HeroVisual v, HeroLook l, {bool ambient = true}) {
+  static final Paint _shimA = Paint()
+    ..filterQuality = FilterQuality.low
+    ..blendMode = BlendMode.plus
+    ..colorFilter = const ColorFilter.mode(Color(0x66F08CC0), BlendMode.srcIn);
+  static final Paint _shimB = Paint()
+    ..filterQuality = FilterQuality.low
+    ..blendMode = BlendMode.plus
+    ..colorFilter = const ColorFilter.mode(Color(0x5570D8FF), BlendMode.srcIn);
+
+  /// Draws the hero body (ground glow, ring, shadow, rig, ambient FX).
+  /// Statuses are drawn by HeroArt around it. With [ground] false the ring
+  /// and the contact shadow are left to the caller. [frost] / [dark] tint the
+  /// whole rig (frozen, slowed, downed).
+  static void paint(Canvas c, double x, double y, HeroVisual v, HeroLook l,
+      {bool ambient = true, bool ground = true, double frost = 0, double dark = 0}) {
     final t = v.time;
     final sc = l.scale;
-    Fx.glow(c, x, y, 44 * sc, l.glow, 0.12);
-    if (v.ring != 0) _ring(c, x, y, v.ring, 24 * math.max(1.0, sc));
-    Fx.shadow(c, x + 4, y + 6, 26 * sc, 23 * sc, 0.95);
-    final mv = v.moveAmount.clamp(0.0, 1.0);
+    Fx.glow(c, x, y, 44 * sc, l.glow, v.downed ? 0.05 : 0.12);
+    if (ground) {
+      if (v.ring != 0) _ring(c, x, y, v.ring, 24 * math.max(1.0, sc));
+      Fx.shadow(c, x + 4, y + 6, 26 * sc, 23 * sc, 0.95);
+    }
+    final mv = v.downed ? 0.0 : v.moveAmount.clamp(0.0, 1.0);
     final w = v.walkPhase;
-    final rot = v.aim + math.sin(w) * 0.05 * mv;
-    Rig.begin(rot, 1.6, 2.2, -1.25, -1.0, v.ring != 0 ? teamColour(v.ring) : l.glow, v.hitFlash, 0.92);
+    var rot = v.aim + math.sin(w) * 0.05 * mv;
+    if (v.downed) rot += 0.5 + math.sin(t * 1.3) * 0.05;
+    Rig.begin(rot, 1.6, 2.2, -1.25, -1.0, v.ring != 0 ? teamColour(v.ring) : l.glow, v.hitFlash,
+        v.downed || v.frozen ? 0.35 : 0.92);
+    if (frost > 0 || dark > 0) Rig.tint(frost, dark);
     c.save();
     c.translate(x, y);
     c.rotate(rot);
-    c.scale(sc, sc * (1 + math.sin(t * 2.4) * 0.012));
+    final ds = v.downed ? 0.9 : 1.0;
+    c.scale(sc * ds, sc * ds * (1 + math.sin(t * 2.4) * 0.012));
     _rig(c, v, l, t, mv, w);
+    if (v.opacity < 0.995 && l.ambient == Ambient.glass) _shimmer(c, l, t);
     c.restore();
     Rig.end();
-    if (ambient) paintAmbient(c, x, y, l.ambient, t, sc);
+    if (ambient && !v.downed) paintAmbient(c, x, y, l.ambient, t, sc);
+  }
+
+  /// Stealth refraction: two additive, jittering silhouette copies.
+  static void _shimmer(Canvas c, HeroLook l, double t) {
+    final ph = t * 5;
+    for (var i = 0; i < 2; i++) {
+      final pt = i == 0 ? _shimA : _shimB;
+      final sg = i == 0 ? 1.0 : -1.0;
+      c.save();
+      c.translate(sg * math.sin(ph) * 1.8, sg * math.cos(ph * 0.7) * 1.4);
+      _sp(l, 'back', l.back).drawAt(c, l.backX, 0, pt);
+      _sp(l, 'body', l.body).drawAt(c, 0, 0, pt);
+      _sp(l, 'headgear', l.headgear).drawAt(c, 0, 0, pt);
+      c.restore();
+    }
+    final gx = ((t * 0.8) % 1.0) * 56 - 32;
+    Fx.flare(c, gx, math.sin(t * 2) * 10, 6, 0xF8C8E0, 0.5, 0.4);
   }
 
   static void _ring(Canvas c, double x, double y, int ring, double r) {
@@ -218,7 +277,13 @@ class HeroRig {
     switch (l.grip) {
       case Grip.hammer:
         _poseHammer(c, l, ct);
-      default:
+      case Grip.orb:
+        _poseOrb(c, l, ct, t, mv, w);
+      case Grip.bow:
+        _poseBow(c, l, v, t, mv, w);
+      case Grip.daggers:
+        _poseDaggers(c, l, ct, t, mv, w);
+      case Grip.staff:
         _poseStaff(c, l, ct, t);
     }
     // ---- pads
@@ -288,7 +353,7 @@ class HeroRig {
     c.drawPath(_cp, _cordP);
     _cordP
       ..strokeWidth = d.width
-      ..color = Color(mixC(d.cord, 0xFFFFF6EC, Rig.flashK));
+      ..color = Color(mixC(d.cord, Rig.flashCol, Rig.flashK));
     c.drawPath(_cp, _cordP);
     if (d.bead != null) {
       Rig.d(c, _spRaw('${l.id}/bead${d.bead.hashCode}', d.bead!), ex, ey, rot: ang - _pi, useRim: false);
@@ -344,10 +409,122 @@ class HeroRig {
     Rig.d(c, h, h2x, h2y, useRim: false, sx: l.handR, sy: l.handR);
   }
 
+  // orb: floating crystal orb over the right palm, open gauntlet in the left
+  static void _poseOrb(Canvas c, HeroLook l, double ct, double t, double mv, double w) {
+    final th = ct >= 0 && ct < 0.32 ? math.sin(ct / 0.32 * _pi) : 0.0;
+    final sw = math.sin(w) * 1.8 * mv;
+    final hx = 12.5 + th * 6 + sw, hy = 10.0 - th * 2.5;
+    final fx = 11.5 + th * 4 - sw, fy = -10.5 + th * 2;
+    final sy = l.shoulderY;
+    Rig.limb(c, 1, sy, 6, sy + 2.5, hx - 1, hy, l.armW, l.sleeve);
+    Rig.limb(c, 1, -sy, 6, -sy - 2.5, fx - 1, fy, l.armW, l.sleeve);
+    final h = _hand(l.hand);
+    Rig.d(c, h, hx, hy, useRim: false, sx: l.handR, sy: l.handR);
+    if (l.aux != null) {
+      Rig.d(c, _sp(l, 'aux', l.aux!), fx, fy, rot: -0.2 + th * 0.3);
+    } else {
+      Rig.d(c, h, fx, fy, useRim: false, sx: l.handR, sy: l.handR);
+    }
+    _wx = hx + 4 + th * 3;
+    _wy = hy - 0.5 + math.sin(t * 2.2) * 0.7;
+    _wr = 0;
+    Fx.glow(c, _wx, _wy, 12 + th * 8, l.glow, 0.35 + th * 0.4);
+    Rig.d(c, _sp(l, 'weapon', l.weapon), _wx, _wy, drop: false);
+    // motes orbiting the orb
+    for (var i = 0; i < 3; i++) {
+      final a = t * 2.6 + i * 2.094;
+      Fx.glow(c, _wx + math.cos(a) * 9, _wy + math.sin(a) * 4.5, 2.2, l.glow, 0.55 + 0.3 * math.sin(a));
+    }
+  }
+
+  // bow: grip hand forward-left, string hand draws back with the charge
+  static void _poseBow(Canvas c, HeroLook l, HeroVisual v, double t, double mv, double w) {
+    final ct = v.castTime;
+    var draw = 0.3 + v.charge.clamp(0.0, 1.0) * 0.7;
+    if (ct >= 0 && ct < 0.45) draw = ct < 0.07 ? 0.0 : math.min(draw, (ct - 0.07) / 0.38 * draw);
+    if (v.channeling) draw = math.max(draw, 0.85);
+    final rc = ct >= 0 && ct < 0.12 ? math.sin(ct / 0.12 * _pi) * 2.2 : 0.0;
+    final sw = math.sin(w) * 1.2 * mv;
+    final bx = 17.5 - rc + sw, by = -2.0;
+    final sy = l.shoulderY;
+    _wx = bx;
+    _wy = by;
+    _wr = 0;
+    // bow arm (left) then the bow
+    Rig.limb(c, 1, -sy, 9, -sy + 1, bx - 1.5, by - 0.5, l.armW, l.sleeve);
+    Rig.d(c, _sp(l, 'weapon', l.weapon), bx, by);
+    final nx = bx - 7 - draw * 13, ny = by;
+    // string (tips at -5.5, +-28.5 in bow space)
+    _cp
+      ..reset()
+      ..moveTo(bx - 5.5, by - 28.5)
+      ..lineTo(nx, ny)
+      ..lineTo(bx - 5.5, by + 28.5);
+    _cordP
+      ..strokeWidth = 1.5
+      ..color = const Color(0x90140C18);
+    c.drawPath(_cp, _cordP);
+    _cordP
+      ..strokeWidth = 0.6
+      ..color = Color(mixC(0xFFF0E6CC, Rig.flashCol, Rig.flashK));
+    c.drawPath(_cp, _cordP);
+    final chg = v.charge.clamp(0.0, 1.0);
+    if (l.aux != null && (ct < 0 || ct > 0.1 || v.channeling)) {
+      Rig.d(c, _sp(l, 'aux', l.aux!), nx, ny, useRim: false);
+      final tx = nx + 31;
+      Fx.glow(c, tx, ny, 5 + chg * 12, l.glow, 0.45 + chg * 0.4);
+      Fx.glow(c, tx, ny, 1.6 + chg * 2, 0xFFFFFF, 0.8);
+      if (chg > 0.6) Fx.flare(c, tx, ny, 7 + chg * 5, 0xFFF0C0, chg * 0.6, t * 1.5);
+    }
+    // string arm (right)
+    Rig.limb(c, 1, sy, 3 - draw * 3, sy - 1, nx - 0.5, ny + 1.8, l.armW, l.sleeve);
+    final h = _hand(l.hand);
+    Rig.d(c, h, bx - 0.5, by, useRim: false, sx: l.handR, sy: l.handR);
+    Rig.d(c, h, nx - 0.5, ny + 1.4, useRim: false, sx: l.handR, sy: l.handR);
+  }
+
+  static double _slash(double ct, double delay) {
+    final u = ct - delay;
+    if (ct < 0 || u < 0 || u > 0.4) return 0;
+    if (u < 0.06) return -_ease(u / 0.06) * 0.35;
+    if (u < 0.15) return -0.35 + 1.35 * _ease((u - 0.06) / 0.09);
+    return 1 - _ease((u - 0.15) / 0.25);
+  }
+
+  // daggers: one per hand, alternating slashes (forward or reverse grip)
+  static void _poseDaggers(Canvas c, HeroLook l, double ct, double t, double mv, double w) {
+    final s1 = _slash(ct, 0), s2 = _slash(ct, 0.09) * 0.75;
+    final sw = math.sin(w) * 2.4 * mv;
+    final rev = l.reverseGrip, off = l.offhandReverse;
+    final wide = rev ? 2.5 : 0.0;
+    final rx = 12 + s1 * 9 + sw, ry = 10 + wide - s1 * 11;
+    final lx = (off ? 6.5 : 12) + s2 * 8 - sw, ly = -10 - wide - (off ? 1.5 : 0) + s2 * 9;
+    final base = rev ? _pi - l.gripSplay : l.gripSplay;
+    final lb = off ? _pi - 0.75 : base;
+    final rr = base - s1 * (rev ? 0.7 : 1.15);
+    final lr = -lb + s2 * (rev || off ? 0.7 : 1.15);
+    final sy = l.shoulderY;
+    Rig.limb(c, 1, sy, 6, sy + 2.5, rx - 1, ry, l.armW, l.sleeve);
+    Rig.limb(c, 1, -sy, 6, -sy - 2.5, lx - 1, ly, l.armW, l.sleeve);
+    final wp = _sp(l, 'weapon', l.weapon);
+    Rig.d(c, wp, rx, ry, rot: rr);
+    Rig.d(c, wp, lx, ly, rot: lr, sy: -1);
+    final h = _hand(l.hand);
+    Rig.d(c, h, rx, ry, useRim: false, sx: l.handR, sy: l.handR);
+    Rig.d(c, h, lx, ly, useRim: false, sx: l.handR, sy: l.handR);
+    _wx = rx;
+    _wy = ry;
+    _wr = rr;
+    if (s1 > 0.3) {
+      final p = _anchor(Anchor.weapon, l.castX, 0);
+      Fx.glow(c, p.dx, p.dy, 9 * s1, l.glow, 0.55 * s1);
+    }
+  }
+
   static void _castGlow(Canvas c, HeroLook l, double ct, double t) {
-    if (ct > 0.45) return;
+    if (ct < 0 || ct > 0.45) return;
     final k = 1 - ct / 0.45;
-    final p = _anchor(Anchor.weapon, l.grip == Grip.hammer ? 35 : 41, 0);
+    final p = _anchor(Anchor.weapon, l.castX, l.castY);
     Fx.glow(c, p.dx, p.dy, 14 + 16 * k, l.glow, 0.5 * k);
   }
 

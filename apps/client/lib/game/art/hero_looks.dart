@@ -6,6 +6,11 @@ import 'dart:ui';
 import 'art_kit.dart';
 import 'cel_kit.dart';
 import 'hero_rig.dart';
+import 'looks/glacius.dart';
+import 'looks/kael.dart';
+import 'looks/sylve.dart';
+import 'looks/umbra.dart';
+import 'looks/vesper.dart';
 
 const int _gold = 0xFFE8B048;
 const int _copper = 0xFFD08A42;
@@ -13,7 +18,7 @@ const double _pi = math.pi;
 
 class HeroLooks {
   /// Looks by hero index (null = still on the v2 rig).
-  static const List<HeroLook?> byIndex = [pyra, null, null, null, brann, null, null];
+  static const List<HeroLook?> byIndex = [pyra, glaciusLook, sylveLook, umbraLook, brann, kaelLook, vesperLook];
 
   static HeroLook? of(int heroIndex) =>
       heroIndex >= 0 && heroIndex < byIndex.length ? byIndex[heroIndex] : null;
