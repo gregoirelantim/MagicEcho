@@ -12,6 +12,7 @@ import '../sim/vision.dart';
 import '../sim/world.dart';
 import '../util/geom.dart';
 import '../util/rng.dart';
+import 'hero_bots.dart';
 import 'nav_grid.dart';
 
 /// Simple but lively bot: loots, opens chests, flees the zone, fights with
@@ -296,6 +297,7 @@ class BotBrain {
       _wanderTimer = rng.range(6, 12);
     }
     _moveTo(w, me, inp, _goalX, _goalY, dt);
+    HeroBots.idleCast(w, me, inp, rng);
     return _finish(me, inp);
   }
 
@@ -427,9 +429,11 @@ class BotBrain {
       _moveDir(w, me, inp, kx, ky);
     }
     final aimX = m.x - me.x, aimY = m.y - me.y;
+    if (HeroBots.farmCast(w, me, m, inp, d)) return;
     for (final slot in const [5, 2, 1, 0]) {
       if (me.cooldownLeft(slot) > 0) continue;
       final s = me.spellFor(slot);
+      if (!HeroBots.farmOk(me, s)) continue;
       final range = s.range * me.rangeMul;
       var ok = false;
       switch (s.kind) {
@@ -600,6 +604,8 @@ class BotBrain {
   (double, double)? _spellAim(World w, Player me, Player e, double d,
       SpellDef s, double hpFrac,
       (double, double) Function(SpellDef, [double]) predicted) {
+    final hero = HeroBots.aim(w, me, e, d, s, hpFrac, predicted, rng);
+    if (hero != null) return hero.skip ? null : (hero.x, hero.y);
     final range = s.range * me.rangeMul;
     final dx = e.x - me.x, dy = e.y - me.y;
     switch (s.kind) {

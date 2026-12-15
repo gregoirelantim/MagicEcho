@@ -441,7 +441,7 @@ class Heroes {
     role: 'Combattante',
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
-    maxHp: 1300,
+    maxHp: 1600,
     speed: 238,
     vision: 410,
     passive: PassiveDef(
@@ -450,7 +450,7 @@ class Heroes {
       description:
           'Ses attaques de base infligent +25 % de dégâts aux cibles ralenties, immobilisées, '
           'étourdies, gelées ou en train d\'être déplacées.',
-      a: 0.25,
+      a: 0.4,
     ),
     basic: Spells.flail,
     spell1: Spells.grapple,
@@ -461,7 +461,7 @@ class Heroes {
     secondaryColor: 0xFFD8CFC0,
     accentColor: 0xFFFF7A2A,
     glowColor: 0xFFFF8A3A,
-    preferredRange: 100,
+    preferredRange: 40,
     difficulty: 2,
     maxMana: 90,
     manaRegen: 2.8,
@@ -474,7 +474,7 @@ class Heroes {
     role: 'Tireur',
     description:
         'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
-    maxHp: 940,
+    maxHp: 1160,
     speed: 250,
     vision: 440,
     passive: PassiveDef(
@@ -495,7 +495,7 @@ class Heroes {
     secondaryColor: 0xFF26242A,
     accentColor: 0xFF4FE8FF,
     glowColor: 0xFF5CF0FF,
-    preferredRange: 420,
+    preferredRange: 480,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 3.2,
@@ -530,7 +530,7 @@ class Heroes {
     secondaryColor: 0xFF5E5650,
     accentColor: 0xFFEDE8E0,
     glowColor: 0xFFFF3A2A,
-    preferredRange: 90,
+    preferredRange: 60,
     difficulty: 2,
     maxMana: 0,
     manaRegen: 0,
@@ -543,7 +543,7 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
-    maxHp: 920,
+    maxHp: 980,
     speed: 240,
     vision: 450,
     passive: PassiveDef(

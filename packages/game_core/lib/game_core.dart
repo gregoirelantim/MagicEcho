@@ -10,6 +10,7 @@ export 'src/map/map_generator.dart';
 export 'src/sim/collider.dart';
 export 'src/sim/entities.dart';
 export 'src/sim/events.dart';
+export 'src/sim/hero_mech.dart';
 export 'src/sim/input.dart';
 export 'src/sim/player_sim.dart';
 export 'src/sim/vision.dart';
