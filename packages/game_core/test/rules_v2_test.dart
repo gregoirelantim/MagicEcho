@@ -124,4 +124,56 @@ void main() {
     expect(w.loot.contains(l2), isFalse);
     expect(d.alive, isFalse);
   });
+
+  test('first blood and kill-streak bounty', () {
+    final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
+    final w = World(map: map, mode: GameMode.solo, seed: 9)..jungleEnabled = false;
+    final a = w.addPlayer('A', 0, Heroes.brann);
+    final b = w.addPlayer('B', 1, Heroes.pyra);
+    final c = w.addPlayer('C', 2, Heroes.brann);
+    void step([Map<Player, PlayerInput>? ins]) {
+      w.beginTick();
+      for (final p in w.players) {
+        w.applyInput(p, ins?[p] ?? PlayerInput());
+      }
+      w.update();
+    }
+
+    while (!w.started) {
+      step();
+    }
+    GameEvent? killHit(Player killer, Player victim) {
+      final (vx, vy) = w.map.pushOut(killer.x + 70, killer.y, victim.radius);
+      victim
+        ..x = vx
+        ..y = vy
+        ..hp = 1
+        ..shield = 0;
+      for (var i = 0; i < 20; i++) {
+        killer.cooldowns[0] = 0;
+        w.beginTick();
+        for (final p in w.players) {
+          w.applyInput(p, p == killer ? PlayerInput(cast: 0, aimX: victim.x - killer.x, aimY: victim.y - killer.y) : PlayerInput());
+        }
+        w.update();
+        for (final e in w.events) {
+          if (e.type == EventType.eliminated && e.a == victim.id) return e;
+        }
+      }
+      return null;
+    }
+
+    final fb = killHit(a, b);
+    expect(fb, isNotNull);
+    expect(fb!.y2, greaterThanOrEqualTo(1000)); // first blood
+    expect(a.streak, 1);
+    expect(w.firstBloodDone, isTrue);
+    a.streak = 2; // pretend A is on a 2-kill streak
+    final bounty = killHit(c, a);
+    expect(bounty, isNotNull);
+    expect(bounty!.x2, 2); // A's streak was worth a bounty
+    expect(bounty.y2, lessThan(1000)); // not first blood
+    expect(a.streak, 0);
+    expect(c.streak, 1);
+  });
 }

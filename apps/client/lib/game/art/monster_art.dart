@@ -8,8 +8,12 @@ import 'art_kit.dart';
 import 'cel_kit.dart';
 
 class MonsterArt {
-  /// Gameplay radius per type (art fills it).
-  static const List<double> radius = [27, 36, 44, 23, 82, 76];
+  /// Gameplay radius per type (= Monsters.all radius). Jungle monsters are
+  /// kept clearly bigger than a hero (26) so they never read as players.
+  static const List<double> radius = [36, 46, 56, 32, 82, 76];
+
+  /// Radius the part sprites were drawn for (art is scaled to [radius]).
+  static const List<double> _design = [27, 36, 44, 23, 82, 76];
 
   // rim-light tint per type
   static const List<int> _rimRgb = [0xBFD8FF, 0x5FFFE0, 0x6FFFC8, 0x7FF4FF, 0xFFB850, 0xB070FF];
@@ -24,7 +28,15 @@ class MonsterArt {
     if (s != null) return s;
     Cel.lx = 0.45;
     Cel.ly = -0.89;
-    return _c[k] = Sprite.bake(b, f, res: res);
+    // Same "punchy" volume as the heroes: deeper tones and gloss highlights.
+    Cel.toneMul = 1.45;
+    Cel.gloss = true;
+    try {
+      return _c[k] = Sprite.bake(b, f, res: res);
+    } finally {
+      Cel.toneMul = 1;
+      Cel.gloss = false;
+    }
   }
 
   /// Optional: bakes every sprite up front (avoids a hitch on first sight).
@@ -62,7 +74,8 @@ class MonsterArt {
     final t = time + ph;
     final w = walk + ph;
 
-    _shadow(c, ty, x, y, r, aim, t, op);
+    final sz = r / _design[ty];
+    _shadow(c, ty, x, y, _design[ty], aim, t, op, sz);
     final layered = op < 0.995;
     if (layered) {
       _layer.color = Color.fromRGBO(255, 255, 255, op);
@@ -71,6 +84,7 @@ class MonsterArt {
     var rot = aim;
     c.save();
     c.translate(x, y);
+    c.scale(sz);
     if (dd > 0) {
       rot += dd * 0.45;
       c.scale(1 - 0.2 * dd);
@@ -97,8 +111,12 @@ class MonsterArt {
   }
 
   // ================================================================ ground
-  static void _shadow(Canvas c, int ty, double x, double y, double r, double aim, double t, double op) {
+  static void _shadow(Canvas c, int ty, double x, double y, double r, double aim, double t, double op, double sz) {
     c.save();
+    c.translate(x, y);
+    c.scale(sz);
+    x = 0;
+    y = 0;
     switch (ty) {
       case 3: // floating wisp
         final b = 0.5 + 0.5 * math.sin(t * 2.6);

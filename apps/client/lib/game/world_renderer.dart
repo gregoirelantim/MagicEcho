@@ -473,6 +473,18 @@ class WorldRenderer implements EventListener, CastSink {
       if (!cull.inflate(120).contains(Offset(cp.x, cp.y))) continue;
       _drawCampDen(canvas, cp, i < snap.campTimers.length ? snap.campTimers[i] : 0);
     }
+    // Epic lairs: a big ring, solid while the boss is up.
+    for (final lr in map.lairs) {
+      if (!cull.inflate(300).contains(Offset(lr.x, lr.y))) continue;
+      var up = false;
+      for (final m in snap.monsters) {
+        if (m.type >= 4 && dist2(m.x, m.y, lr.x, lr.y) < 700 * 700) {
+          up = true;
+          break;
+        }
+      }
+      _campRing(canvas, lr.x, lr.y, 250, _lairCols[lr.type % _lairCols.length], !up);
+    }
 
     // Interactive props.
     for (final pr in map.props) {
@@ -1120,6 +1132,43 @@ class WorldRenderer implements EventListener, CastSink {
 
   /// Jungle camp ground: trampled den with claw marks, and the respawn timer
   /// when the camp is empty.
+  // camp types: 0 wolves (icy blue), 1 golem (green), 2 wisps (cyan)
+  static const List<Color> _campCols = [Color(0xFFA9CCFF), Color(0xFF6FFFB8), Color(0xFF7FF4FF)];
+  // epic lairs: 0 colossus (amber), 1 wyrm (violet)
+  static const List<Color> _lairCols = [Color(0xFFFFB24A), Color(0xFFC07CFF)];
+
+  /// Ground ring around a camp / lair: soft glow + solid line (alive), or
+  /// dim dashes (empty / waiting).
+  void _campRing(Canvas canvas, double x, double y, double r, Color col, bool empty) {
+    final o = Offset(x, y);
+    _paint
+      ..shader = null
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    if (empty) {
+      _paint
+        ..strokeWidth = 2.5
+        ..color = const Color(0x55FFFFFF);
+      for (var k = 0; k < 32; k += 2) {
+        final a0 = k * math.pi / 16, a1 = (k + 1) * math.pi / 16;
+        canvas.drawArc(Rect.fromCircle(center: o, radius: r), a0, a1 - a0, false, _paint);
+      }
+    } else {
+      final pulse = 0.5 + 0.5 * math.sin(time * 2.2 + x * 0.01);
+      _paint
+        ..strokeWidth = 12
+        ..color = col.withOpacity(0.10 + 0.06 * pulse);
+      canvas.drawCircle(o, r, _paint);
+      _paint
+        ..strokeWidth = 3.5
+        ..color = col.withOpacity(0.75);
+      canvas.drawCircle(o, r, _paint);
+    }
+    _paint
+      ..style = PaintingStyle.fill
+      ..strokeCap = StrokeCap.butt;
+  }
+
   void _drawCampDen(Canvas canvas, CampSpot cp, int timer) {
     const r = 120.0;
     final empty = timer > 0;
@@ -1147,14 +1196,9 @@ class WorldRenderer implements EventListener, CastSink {
             Offset(cx + ox + math.cos(a) * 10, cy + oy + math.sin(a) * 10), _paint);
       }
     }
-    // dashed boundary
-    _paint
-      ..strokeWidth = 2
-      ..color = empty ? const Color(0x33FFFFFF) : const Color(0x55E8A93A);
-    for (var k = 0; k < 24; k += 2) {
-      final a0 = k * math.pi / 12, a1 = (k + 1) * math.pi / 12;
-      canvas.drawArc(Rect.fromCircle(center: Offset(cp.x, cp.y), radius: r * 0.92), a0, a1 - a0, false, _paint);
-    }
+    // Camp boundary: a clear ring in the camp's colour (dim dashes when empty)
+    // so a camp is never missed.
+    _campRing(canvas, cp.x, cp.y, r * 1.1, _campCols[cp.type % _campCols.length], empty);
     _paint
       ..style = PaintingStyle.fill
       ..strokeCap = StrokeCap.butt;
@@ -1289,6 +1333,19 @@ class WorldRenderer implements EventListener, CastSink {
         canvas.restore();
         at.paint(canvas, Offset(ax + 10, y - at.height - 2));
       }
+    }
+    // Bounty: an enemy on a kill streak (2+) is worth more.
+    final streak = c.streaks[v.id] ?? 0;
+    if (!ally && !isMe && streak >= 2) {
+      final bt = _label('PRIME ×$streak', 10, const Color(0xFF2A1A00));
+      final bw = bt.width + 12, bh = bt.height + 3;
+      final br = Rect.fromCenter(center: Offset(v.x, top - bh / 2 - 3), width: bw, height: bh);
+      _paint
+        ..shader = null
+        ..color = const Color(0xFFFFC94D);
+      canvas.drawRRect(RRect.fromRectAndRadius(br, Radius.circular(bh / 2)), _paint);
+      bt.paint(canvas, Offset(br.left + 6, br.top + 1.5));
+      top = br.top - 2;
     }
     _statusBadge(canvas, v, isMe, Offset(v.x, top - 16));
     if (v.has(PF.downed)) {

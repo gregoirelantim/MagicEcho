@@ -215,6 +215,9 @@ class Player {
   /// Already brought back once by an Écho de ralliement this match.
   bool rallyUsed = false;
 
+  /// Player kills since the last death (bounty when >= 2).
+  int streak = 0;
+
   bool has(ItemDef aug) => augLevels[aug.aug] > 0;
 
   /// Volley: arrows of one cast that already hit this player (max 3).

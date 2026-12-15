@@ -20,6 +20,14 @@ class Cel {
   /// Unit vector toward the light, in sprite space.
   static double lx = -0.6, ly = -0.8;
 
+  /// Bake-time volume boost (monsters): deeper shadow / lit crescents and a
+  /// soft gloss highlight on every part big enough to read.
+  static double toneMul = 1;
+  static bool gloss = false;
+  static final Paint _g = Paint()
+    ..isAntiAlias = true
+    ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
+
   static int sh(int c, [double k = 0.5]) => mixC(c, (c & 0xFF000000) | 0x1A1032, k);
   static int hi(int c, [double k = 0.42]) => mixC(c, (c & 0xFF000000) | 0xFFF2DA, k);
 
@@ -54,6 +62,8 @@ class Cel {
 
   /// Base + hard shadow crescent (away from the light) + lit crescent.
   static void tone(Canvas c, Path p, int base, {double d = 3, double h = 1.5, int? shC, int? hiC}) {
+    d *= toneMul;
+    h *= toneMul;
     fill(c, p, base);
     if (d > 0) {
       fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(lx * d, ly * d))), shC ?? sh(base));
@@ -67,6 +77,21 @@ class Cel {
       {double ow = 1.3, double d = 3, double h = 1.5, int? shC, int? hiC}) {
     if (ow > 0) ink(c, p, ow);
     tone(c, p, base, d: d, h: h, shC: shC, hiC: hiC);
+    if (gloss) _gloss(c, p);
+  }
+
+  /// Soft specular sheen toward the light, clipped to the part.
+  static void _gloss(Canvas c, Path p) {
+    final b = p.getBounds();
+    if (b.shortestSide < 6) return;
+    c.save();
+    c.clipPath(p);
+    final cx = b.center.dx + lx * b.width * 0.24, cy = b.center.dy + ly * b.height * 0.24;
+    _g.color = const Color(0x55FFFFFF);
+    c.drawOval(Rect.fromCenter(center: Offset(cx, cy), width: b.width * 0.42, height: b.height * 0.3), _g);
+    _g.color = const Color(0xB0FFFFFF);
+    c.drawOval(Rect.fromCenter(center: Offset(cx + lx * 1.2, cy + ly * 1.2), width: b.width * 0.12, height: b.height * 0.08), _g);
+    c.restore();
   }
 
   /// Crisp specular glint.

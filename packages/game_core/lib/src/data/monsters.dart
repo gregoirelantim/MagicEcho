@@ -62,7 +62,7 @@ class Monsters {
       range: 58,
       attackCooldown: 1.0,
       speed: 235,
-      radius: 27,
+      radius: 36,
       xp: 32,
       orbs: 1);
   static const alpha = MonsterDef(
@@ -73,7 +73,7 @@ class Monsters {
       range: 66,
       attackCooldown: 1.2,
       speed: 235,
-      radius: 36,
+      radius: 46,
       xp: 70,
       orbs: 2,
       lootTier: 1);
@@ -85,7 +85,7 @@ class Monsters {
       range: 74,
       attackCooldown: 1.8,
       speed: 160,
-      radius: 44,
+      radius: 56,
       xp: 110,
       orbs: 3,
       lootTier: 1);
@@ -97,7 +97,7 @@ class Monsters {
       range: 360,
       attackCooldown: 1.6,
       speed: 200,
-      radius: 23,
+      radius: 32,
       attack: MonsterAttack.ranged,
       xp: 30,
       orbs: 1);

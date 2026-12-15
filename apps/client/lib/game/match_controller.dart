@@ -346,6 +346,7 @@ class MatchController extends ChangeNotifier {
     }
     _updateRally(dt);
     _updateBanner(dt);
+    _updateAnnounce(dt);
     _trimFeed();
     if (_pingDemo) {
       for (var k = 0; k < pings.length; k++) {
@@ -836,6 +837,74 @@ class MatchController extends ChangeNotifier {
   final Set<int> _fallenIds = {};
   final Set<int> ralliedIds = {};
 
+  /// Kill streak (player kills without dying) per player id, from the global
+  /// elimination events: a streak of 2+ carries a bounty.
+  final Map<int, int> streaks = {};
+
+  /// Wild Rift style centre announcement (first blood, multi-kills, streaks).
+  final ValueNotifier<KillAnnounce?> announce = ValueNotifier(null);
+  double _announceTimer = 0;
+  double _lastMyKill = -99;
+  int _multi = 0;
+
+  void _announce(KillAnnounce a) {
+    // A bigger announcement is never replaced by a smaller one mid-display.
+    final cur = announce.value;
+    if (cur != null && _announceTimer > 0.6 && cur.rank > a.rank) return;
+    announce.value = a;
+    _announceTimer = a.rank >= 2 ? 2.6 : 2.0;
+  }
+
+  void _killAnnouncements(GameEvent e) {
+    final victimStreak = e.x2.round();
+    final firstBlood = e.y2 >= 1000;
+    final byPlayer = e.b >= 0 && e.b != e.a && session.entry(e.b)?.team != session.entry(e.a)?.team;
+    streaks[e.a] = 0;
+    if (!byPlayer) return;
+    // Older servers send no streak: count it here.
+    final ks = e.y2 > 0 ? (e.y2 % 1000).round() : (streaks[e.b] ?? 0) + 1;
+    streaks[e.b] = ks;
+    final killer = nameOf(e.b), victim = nameOf(e.a);
+    final kh = session.entry(e.b)?.hero ?? -1, vh = session.entry(e.a)?.hero ?? e.extra;
+    final bounty = victimStreak >= 2
+        ? 'Prime : +${(GameConfig.streakBountyXp * victimStreak).round()} XP, '
+            '+${math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax)} orbe${victimStreak > 2 ? 's' : ''}'
+        : null;
+    if (e.b == myId) {
+      final now = time;
+      _multi = now - _lastMyKill <= 10 ? _multi + 1 : 1;
+      _lastMyKill = now;
+      const names = ['ÉLIMINATION !', 'DOUBLE ÉLIMINATION !', 'TRIPLE ÉLIMINATION !', 'QUADRUPLE ÉLIMINATION !', 'MASSACRE !'];
+      final t = firstBlood && _multi == 1 ? 'PREMIER SANG !' : names[math.min(_multi, 5) - 1];
+      final parts = <String>[
+        'Tu as éliminé $victim',
+        if (firstBlood) '+${GameConfig.firstBloodXp.round()} XP, +${GameConfig.firstBloodOrbs} orbes',
+        if (bounty != null) 'Fin de série · $bounty',
+        if (ks == 3) 'Tu es en série !',
+        if (ks == 5) 'Tu es INARRÊTABLE !',
+        if (ks >= 7 && ks.isOdd) 'Tu es LÉGENDAIRE !',
+      ];
+      _announce(KillAnnounce(t, parts.join('  ·  '), 0xFFFFD45C, kh, vh, rank: 2 + math.min(_multi, 5)));
+      if (firstBlood || _multi >= 2 || bounty != null) {
+        if (listener != null) Sound.I.play(Sfx.ultAlly, volume: 0.9, minGapMs: 300);
+      }
+      return;
+    }
+    final ally = session.entry(e.b)?.team == myTeam;
+    if (firstBlood) {
+      _announce(KillAnnounce('PREMIER SANG', '$killer a éliminé $victim', ally ? 0xFF7CFF9B : 0xFFFF7A7A, kh, vh, rank: 2));
+    } else if (victimStreak >= 2) {
+      _announce(KillAnnounce('FIN DE SÉRIE', '$killer a stoppé la série de $victim ($victimStreak)', 0xFFFFC94D, kh, vh,
+          rank: 2));
+    } else if (ks == 3 || ks == 5 || (ks >= 7 && ks.isOdd)) {
+      final t = ks == 3 ? 'EN SÉRIE' : (ks == 5 ? 'INARRÊTABLE' : 'LÉGENDAIRE');
+      _announce(KillAnnounce(t, '$killer a $ks éliminations d\'affilée · prime sur sa tête', ally ? 0xFF7CFF9B : 0xFFFF7A7A,
+          kh, vh, rank: 2));
+    } else if (ally) {
+      _announce(KillAnnounce('ALLIÉ', '$killer a éliminé $victim', 0xFF7CFF9B, kh, vh, rank: 0));
+    }
+  }
+
   void _updateRally(double dt) {
     final snap = session.latest;
     final me = session.predicted;
@@ -948,6 +1017,7 @@ class MatchController extends ChangeNotifier {
             heroA: session.entry(e.a)?.hero ?? -1, ringA: _ringOf(e.a));
         if (listener != null) Sound.I.play(Sfx.pings[k - 1], volume: 0.8, minGapMs: 200);
       case EventType.eliminated:
+        _killAnnouncements(e);
         _fallenIds.add(e.a);
         if (e.a == myId) recap = _buildRecap(e.b);
         final victim = nameOf(e.a);
@@ -1061,6 +1131,12 @@ class MatchController extends ChangeNotifier {
     }
   }
 
+  void _updateAnnounce(double dt) {
+    if (_announceTimer <= 0) return;
+    _announceTimer -= dt;
+    if (_announceTimer <= 0) announce.value = null;
+  }
+
   void _showBanner(String text, double seconds) {
     banner.value = text;
     _bannerTimer = seconds;
@@ -1105,6 +1181,18 @@ class _Pulse extends ChangeNotifier {
 }
 
 /// A team ping (kind 1..4) at a world point, sent by [from] at [t].
+/// Centre kill announcement. [rank] orders them (bigger is not replaced by
+/// smaller): 0 ally kill, 2 global (first blood, streak), 3+ own (multi).
+class KillAnnounce {
+  final String title;
+  final String sub;
+  final int color;
+  final int killerHero;
+  final int victimHero;
+  final int rank;
+  KillAnnounce(this.title, this.sub, this.color, this.killerHero, this.victimHero, {this.rank = 0});
+}
+
 class TeamPing {
   final int kind;
   final double x, y;

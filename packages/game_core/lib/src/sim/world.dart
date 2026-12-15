@@ -1615,8 +1615,14 @@ class World implements CastSink {
     _eliminate(t, src ?? _byId[t.lastHitBy]);
   }
 
+  /// The first player kill of the match happened (first blood).
+  bool firstBloodDone = false;
+
   void _eliminate(Player t, Player? killer) {
     if (!t.alive) return;
+    final victimStreak = t.streak;
+    t.streak = 0;
+    var firstBlood = false;
     t.alive = false;
     t.downed = false;
     t.hp = 0;
@@ -1629,9 +1635,23 @@ class World implements CastSink {
     t.markTimer = 0;
     if (killer != null && killer.team != t.team) {
       killer.kills++;
-      // Bounty: killing a hero on a streak pays more (comeback lever).
-      this._grantXp(killer, GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level + GameConfig.killXpBounty * t.kills,
-          share: true);
+      killer.streak++;
+      var xp = GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level;
+      var orbs = 0;
+      // First blood pays extra (pushes early fights).
+      if (!firstBloodDone) {
+        firstBloodDone = true;
+        firstBlood = true;
+        xp += GameConfig.firstBloodXp;
+        orbs += GameConfig.firstBloodOrbs;
+      }
+      // Bounty: ending a kill streak (2+) pays more (comeback lever).
+      if (victimStreak >= 2) {
+        xp += GameConfig.streakBountyXp * victimStreak;
+        orbs += math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax);
+      }
+      this._grantXp(killer, xp, share: true);
+      killer.orbs += orbs;
       if (!(t.spareLives > 0 && respawnAllowed && !ended)) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.
       for (final o in players) {
@@ -1641,8 +1661,17 @@ class World implements CastSink {
     }
     final comesBack = t.spareLives > 0 && respawnAllowed && !ended;
     _dropLoot(t, keepPower: comesBack);
+    // x2 = the victim's streak (bounty), y2 = the killer's streak after the
+    // kill, + 1000 if this was the first blood.
     events.add(GameEvent(EventType.eliminated,
-        a: t.id, b: killer?.id ?? -1, x: t.x, y: t.y, extra: t.hero.index, value: comesBack ? 1 : 0));
+        a: t.id,
+        b: killer?.id ?? -1,
+        x: t.x,
+        y: t.y,
+        x2: victimStreak.toDouble(),
+        y2: (killer != null && killer.team != t.team ? killer.streak : 0) + (firstBlood ? 1000.0 : 0),
+        extra: t.hero.index,
+        value: comesBack ? 1 : 0));
     if (comesBack) {
       // Second life: keeps level, ranks, augments and orbs; the gear is lost.
       t

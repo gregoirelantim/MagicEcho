@@ -116,6 +116,25 @@ class _GameScreenState extends State<GameScreen> {
               ),
             ),
           ),
+          // kill announcement (first blood, multi-kills, streaks)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: MediaQuery.of(context).size.height * 0.1,
+            child: IgnorePointer(
+              child: ValueListenableBuilder<KillAnnounce?>(
+                valueListenable: c.announce,
+                builder: (_, a, __) => AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  transitionBuilder: (w, anim) => ScaleTransition(
+                    scale: Tween(begin: 1.35, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
+                    child: FadeTransition(opacity: anim, child: w),
+                  ),
+                  child: a == null || c.endOverlay ? const SizedBox.shrink() : _AnnounceView(a, key: ValueKey(a)),
+                ),
+              ),
+            ),
+          ),
           // banner
           Positioned(
             left: 0,
@@ -216,6 +235,61 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
     if (ok == true && mounted) _quit();
+  }
+}
+
+/// Centre kill announcement: killer ⚔ victim portraits, title, details.
+class _AnnounceView extends StatelessWidget {
+  final KillAnnounce a;
+  const _AnnounceView(this.a, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final col = Color(a.color);
+    final big = a.rank >= 2;
+    final portrait = big ? 34.0 : 24.0;
+    Widget face(int hero) => hero < 0
+        ? const SizedBox.shrink()
+        : SizedBox(width: portrait, height: portrait, child: CustomPaint(painter: _PortraitPainter(hero, col)));
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        face(a.killerHero),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Icon(Icons.close_rounded, size: big ? 22 : 16, color: col),
+        ),
+        face(a.victimHero),
+      ]),
+      const SizedBox(height: 4),
+      Text(
+        a.title,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: big ? 30 : 18,
+          fontWeight: FontWeight.w900,
+          color: col,
+          letterSpacing: 2,
+          shadows: const [
+            Shadow(color: Colors.black, blurRadius: 6, offset: Offset(0, 2)),
+            Shadow(color: Color(0x99000000), blurRadius: 16),
+          ],
+        ),
+      ),
+      if (a.sub.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            a.sub,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: big ? 13 : 11.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.white.withOpacity(0.92),
+              shadows: const [Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 1))],
+            ),
+          ),
+        ),
+    ]);
   }
 }
 
