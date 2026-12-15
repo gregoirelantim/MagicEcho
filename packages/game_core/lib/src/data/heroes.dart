@@ -119,7 +119,7 @@ class HeroDef {
     this.maxMana = 100,
     this.manaRegen = 3,
     this.damageReduction = 0,
-    this.critChance = 0.05,
+    this.critChance = 0,
   });
 
   /// Spells by cast slot: 0 basic, 1-2 spells, 3 ultimate, 4 (echo, unused
@@ -150,7 +150,7 @@ class Heroes {
           'Chaque sort touché ajoute une Brûlure (dégâts sur la durée). À 3 Brûlures, la cible s\'embrase et explose.',
       a: 14, // damage per second per stack
       b: 4, // stack duration
-      c: 130, // ignite damage
+      c: 110, // ignite damage
     ),
     basic: Spells.fireball,
     spell1: Spells.flameDash,
@@ -174,8 +174,8 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Ralentit, enferme et gèle. Le Givre cumulé finit par figer ses ennemis.',
-    maxHp: 1150,
-    speed: 222,
+    maxHp: 1220,
+    speed: 230,
     vision: 420,
     passive: PassiveDef(
       kind: PassiveKind.chill,
@@ -242,7 +242,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 900,
+    maxHp: 1060,
     speed: 270,
     vision: 410,
     passive: PassiveDef(
@@ -268,7 +268,6 @@ class Heroes {
     difficulty: 3,
     maxMana: 90,
     manaRegen: 3.0,
-    critChance: 0.2,
   );
 
   static const brann = HeroDef(
@@ -278,17 +277,17 @@ class Heroes {
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
-    maxHp: 1400,
-    speed: 240,
+    maxHp: 1250,
+    speed: 234,
     vision: 400,
     passive: PassiveDef(
       kind: PassiveKind.runes,
       name: 'Runes de pierre',
       description:
-          'Peau de pierre : subit toujours 15 % de dégâts en moins. '
+          'Peau de pierre : subit toujours 10 % de dégâts en moins. '
           'Gagne une rune quand il frappe ou est frappé ; à 3 runes, son '
           'prochain coup libère une onde de choc qui étourdit.',
-      a: 0.7, // stun
+      a: 0.5, // stun
       b: 80, // bonus damage
       c: 1.4, // range multiplier
     ),
@@ -305,7 +304,7 @@ class Heroes {
     difficulty: 1,
     maxMana: 80,
     manaRegen: 2.6,
-    damageReduction: 0.15,
+    damageReduction: 0.10,
   );
 
   static const kael = HeroDef(
@@ -324,7 +323,7 @@ class Heroes {
       description:
           'Les flèches qui touchent après 450 unités de vol infligent 25 % de dégâts en plus.',
       a: 450,
-      b: 0.25,
+      b: 0.30,
     ),
     basic: Spells.astralArrow,
     spell1: Spells.volley,
@@ -376,7 +375,6 @@ class Heroes {
     difficulty: 3,
     maxMana: 100,
     manaRegen: 3.2,
-    critChance: 0.1,
   );
 
   static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper];

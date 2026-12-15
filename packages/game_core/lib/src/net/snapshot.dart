@@ -71,6 +71,9 @@ class PlayerView {
   /// Thrown through the air (blast bulb / wind rune).
   bool get airborne => flags2 & 4 != 0;
 
+  /// Preparing a telegraphed spell (flash the caster).
+  bool get windingUp => flags2 & 8 != 0;
+
   void copyFrom(PlayerView o) {
     id = o.id;
     x = o.x;
@@ -152,7 +155,10 @@ class PlayerView {
     if (p.buffTimer > 0) f |= PF.buffed;
     v.flags = f;
     v.level = p.level;
-    v.flags2 = (p.epicBuff[0] > 0 ? 1 : 0) | (p.epicBuff[1] > 0 ? 2 : 0) | (p.knockTimer > 0 && p.knockAir ? 4 : 0);
+    v.flags2 = (p.epicBuff[0] > 0 ? 1 : 0) |
+        (p.epicBuff[1] > 0 ? 2 : 0) |
+        (p.knockTimer > 0 && p.knockAir ? 4 : 0) |
+        (p.windupTimer > 0 ? 8 : 0);
     return v;
   }
 }
@@ -260,6 +266,9 @@ class LootView {
   int kind = 0;
   int index = 0;
   int hero = 0;
+
+  /// Echo: player it belongs to (-1 otherwise).
+  int owner = -1;
   double x = 0;
   double y = 0;
 }
@@ -525,6 +534,7 @@ class SnapshotCodec {
         ..u8(l.kind)
         ..u8(l.index)
         ..u8(l.hero)
+        ..i8(l.owner)
         ..f32(l.x)
         ..f32(l.y);
     }
@@ -623,6 +633,7 @@ class SnapshotCodec {
   static bool _eventVisible(
       World w, GameEvent e, List<Player> viewers, int team, int recipient) {
     if (e.isGlobal) return true;
+    if (e.type == EventType.teamPing) return e.value.round() == team;
     switch (e.type) {
       // a = monster id (masked), b = player
       case EventType.monsterHit:
@@ -765,7 +776,18 @@ class SnapshotCodec {
       ..f32(p.combatTimer)
       ..f32(p.wardCooldown)
       ..f32(p.probeCooldown)
-      ..f32(_spotted(p));
+      ..f32(_spotted(p))
+      ..f32(p.underdogTimer)
+      ..f32(p.attackSlowTimer)
+      ..f32(p.windupTimer)
+      ..i8(p.windupSlot)
+      ..f32(p.windupAimX)
+      ..f32(p.windupAimY)
+      ..f32(p.veilArmorTimer)
+      ..f32(p.stepMarkTimer)
+      ..f32(p.stepMarkX)
+      ..f32(p.stepMarkY)
+      ..f32(p.healPotionCooldown);
     for (final l in p.augLevels) {
       o.u8(l);
     }
@@ -867,7 +889,18 @@ class SnapshotCodec {
       ..combatTimer = r.f32()
       ..wardCooldown = r.f32()
       ..probeCooldown = r.f32()
-      ..spotted = r.f32();
+      ..spotted = r.f32()
+      ..underdogTimer = r.f32()
+      ..attackSlowTimer = r.f32()
+      ..windupTimer = r.f32()
+      ..windupSlot = r.i8()
+      ..windupAimX = r.f32()
+      ..windupAimY = r.f32()
+      ..veilArmorTimer = r.f32()
+      ..stepMarkTimer = r.f32()
+      ..stepMarkX = r.f32()
+      ..stepMarkY = r.f32()
+      ..healPotionCooldown = r.f32();
     for (var i = 0; i < p.augLevels.length; i++) {
       p.augLevels[i] = r.u8();
     }
@@ -1071,6 +1104,7 @@ class SnapshotCodec {
         ..kind = r.u8()
         ..index = r.u8()
         ..hero = r.u8()
+        ..owner = r.i8()
         ..x = r.f32()
         ..y = r.f32());
     }

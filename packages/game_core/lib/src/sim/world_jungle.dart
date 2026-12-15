@@ -56,13 +56,15 @@ extension _Jungle on World {
   void _spawnEpic(int lair) {
     final l = map.lairs[lair];
     final def = Monsters.epics[l.type % Monsters.epics.length];
+    // Bosses: tuned for squads; solo fights get a lighter one.
+    final teamScale = switch (mode.teamSize) { 1 => 0.62, 2 => 0.78, _ => 1.0 };
     monsters.add(Monster(
         id: nextId(),
         def: def,
         camp: -1 - lair,
         homeX: l.x,
         homeY: l.y,
-        scale: _monsterScale));
+        scale: _monsterScale * teamScale));
     events.add(GameEvent(EventType.epicSpawn, x: l.x, y: l.y, extra: l.type));
   }
 
@@ -91,6 +93,22 @@ extension _Jungle on World {
         dist(t.x, t.y, m.homeX, m.homeY) > leash ||
         (t.stealthed && dist(t.x, t.y, m.x, m.y) > 140);
     if (lost) {
+      // Before giving up, turn on whoever is still hitting it inside the leash.
+      Player? next;
+      var nd = double.infinity;
+      for (final o in players) {
+        if (!o.active || o.id == m.target) continue;
+        if (time - m.lastHitTime > 2 || dist(o.x, o.y, m.homeX, m.homeY) > leash) continue;
+        final od = dist(o.x, o.y, m.x, m.y);
+        if (od < nd && od < 700) {
+          nd = od;
+          next = o;
+        }
+      }
+      if (next != null) {
+        m.target = next.id;
+        return;
+      }
       if (m.target >= 0) _resetMonster(m);
       return;
     }
@@ -213,10 +231,11 @@ extension _Jungle on World {
 
   void _hitMonster(Player src, Monster m, double amount, SpellDef spell, {bool basic = false}) {
     if (m.hp <= 0 || m.returning || !src.alive) return;
-    var amt = amount * GameConfig.damageScale * (1 + src.augValue(Items.augHunter));
+    var amt = amount * GameConfig.damageScale * (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter));
     if (basic && rng.nextDouble() < src.critChance) amt *= 1 + GameConfig.critBonus;
     m.hp -= amt;
     m.lastHitBy = src.id;
+    m.lastHitTime = time;
     m.hitFlash = 1;
     src.combatTimer = GameConfig.outOfCombatDelay;
     src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
@@ -317,20 +336,43 @@ extension _Jungle on World {
         p.orbs += GameConfig.orbsOnLevelUp;
         events.add(GameEvent(EventType.levelUp, a: p.id, x: p.x, y: p.y, value: p.level.toDouble()));
       }
-      if (p.augChoices.isEmpty && p.orbs >= p.orbsNeeded) _offerAugments(p);
+      if (p.augChoices.isEmpty && !p.relicOffered && p.level >= 5 && !p.downed) {
+        _offerRelics(p);
+      } else if (p.augChoices.isEmpty && p.orbs >= p.orbsNeeded) {
+        _offerAugments(p);
+      }
     }
   }
 
   void _offerAugments(Player p) {
-    final pool = [
-      for (var a = 0; a < p.augLevels.length; a++)
-        if (p.augLevels[a] < Items.maxAugLevel) a
-    ];
-    if (pool.isEmpty) return;
+    final pool = <int>[];
+    var signature = -1;
+    for (var a = 0; a < p.augLevels.length; a++) {
+      final def = Items.augments[a];
+      if (def.relic || p.augLevels[a] >= def.maxLevel) continue;
+      if (def.hero >= 0) {
+        if (def.hero == p.hero.index) signature = a;
+        continue;
+      }
+      pool.add(a);
+    }
+    if (pool.isEmpty && signature < 0) return;
     p.orbs -= p.orbsNeeded;
     p.augPicks++;
-    for (var k = 0; k < 3 && pool.isNotEmpty; k++) {
+    // The hero's signature augment is one of the three cards until taken
+    // (from the second offer on, so the first pick stays a stat choice).
+    if (signature >= 0 && p.augPicks >= 2) p.augChoices.add(signature);
+    while (p.augChoices.length < 3 && pool.isNotEmpty) {
       p.augChoices.add(pool.removeAt(rng.nextInt(pool.length)));
+    }
+    events.add(GameEvent(EventType.augOffer, a: p.id, x: p.x, y: p.y));
+  }
+
+  /// Relic choice (1 of 3), once, from level 5.
+  void _offerRelics(Player p) {
+    p.relicOffered = true;
+    for (var a = 0; a < Items.augments.length; a++) {
+      if (Items.augments[a].relic) p.augChoices.add(a);
     }
     events.add(GameEvent(EventType.augOffer, a: p.id, x: p.x, y: p.y));
   }

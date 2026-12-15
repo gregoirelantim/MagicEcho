@@ -59,6 +59,11 @@ class World implements CastSink {
 
   /// Jungle camps and epic monsters (off in the tutorial).
   bool jungleEnabled = true;
+
+  /// Training ground: these players are dummies that never die (they reset),
+  /// and with [trainingNoCooldowns] the others cast without cooldowns or mana.
+  final Set<int> trainingDummies = {};
+  bool trainingNoCooldowns = false;
   final List<Monster> monsters = [];
 
   /// Seconds before each camp (re)spawns (<= 0: alive).
@@ -148,9 +153,23 @@ class World implements CastSink {
   void beginTick() => events.clear();
 
   void applyInput(Player p, PlayerInput input) {
+    if (trainingNoCooldowns && !trainingDummies.contains(p.id)) {
+      for (var i = 0; i < p.cooldowns.length; i++) {
+        p.cooldowns[i] = 0;
+      }
+      p
+        ..mana = p.maxMana
+        ..ult = 100
+        ..probeCooldown = 0;
+    }
     final pick = input.pick >= 0 && input.pick < p.augChoices.length ? p.augChoices[input.pick] : -1;
     PlayerSim.step(p, input, collider, this, started: started && !ended);
     if (input.probe && input.cast < 0 && started && !ended) _launchProbe(p, input.aimX, input.aimY);
+    if (p.pingCooldown > 0) p.pingCooldown -= dt;
+    if (input.ping > 0 && input.ping <= 4 && p.pingCooldown <= 0 && p.alive) {
+      p.pingCooldown = 0.8;
+      events.add(GameEvent(EventType.teamPing, a: p.id, x: input.pingX, y: input.pingY, extra: input.ping, value: p.team.toDouble()));
+    }
     if (pick >= 0 && p.augChoices.isEmpty) {
       events.add(GameEvent(EventType.augPicked,
           a: p.id, x: p.x, y: p.y, extra: pick, value: p.augLevels[pick].toDouble()));
@@ -163,7 +182,7 @@ class World implements CastSink {
     if (!p.canAct || p.probeCooldown > 0) return;
     final l = math.sqrt(ax * ax + ay * ay);
     final dx = l < 1 ? math.cos(p.aim) : ax / l, dy = l < 1 ? math.sin(p.aim) : ay / l;
-    p.probeCooldown = GameConfig.probeCooldown;
+    p.probeCooldown = GameConfig.probeCooldown * (1 - p.augValue(Items.relicWatcher));
     probes.add(ProbeWave(nextId(), p.team, p.id, p.x, p.y, dx, dy));
     events.add(GameEvent(EventType.probeCast, a: p.id, x: p.x, y: p.y, value: math.atan2(dy, dx), extra: p.team));
   }
@@ -175,12 +194,19 @@ class World implements CastSink {
       w
         ..x += w.dirX * step
         ..y += w.dirY * step
-        ..toNextZone -= step;
+        ..toNextZone -= step
+        ..traveled += step;
       if (w.toNextZone <= 0) {
         w.toNextZone = GameConfig.probeZoneSpacing;
         reveals.add(RevealZone(w.team, w.x, w.y, GameConfig.probeZoneRadius, GameConfig.probeRevealTime, kind: 1));
       }
-      if (w.x < -200 || w.y < -200 || w.x > map.width + 200 || w.y > map.height + 200) probes.removeAt(i);
+      if (w.traveled > GameConfig.probeRange ||
+          w.x < -200 ||
+          w.y < -200 ||
+          w.x > map.width + 200 ||
+          w.y > map.height + 200) {
+        probes.removeAt(i);
+      }
     }
   }
 
@@ -430,8 +456,9 @@ class World implements CastSink {
     for (final t in players) {
       if (!_isEnemy(owner, t)) continue;
       if (dist2(d.x, d.y, t.x, t.y) > sqr(spell.radius + t.radius)) continue;
-      _hit(owner, t, spell, spell.damage * owner.damageMul);
-      _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+      final sig = owner.has(Items.sigVesper);
+      _hit(owner, t, spell, spell.damage * owner.damageMul * (sig ? 1.6 : 1));
+      _applyEffect(owner, t, spell.effect, spell.effectPower * (sig ? 1.4 : 1), spell.effectDuration);
     }
   }
 
@@ -568,7 +595,8 @@ class World implements CastSink {
       remaining: range,
       damage: spell.damage * mul * (1 + charge * spell.chargeDamage),
       castSeq: seq,
-      pierce: spell.pierce,
+      pierce: spell.pierce || (spell.chargeable && charge >= 1),
+      maxHits: spell.pierce ? 99 : (spell.chargeable && charge >= 1 ? 2 : 1),
     ));
   }
 
@@ -611,6 +639,16 @@ class World implements CastSink {
             }
           }
           if (dist2(pr.x, pr.y, t.x, t.y) > sqr(t.radius + pr.radius)) continue;
+          if (pr.def.kind == SpellKind.volley) {
+            if (t.volleySeq != pr.castSeq || t.volleyOwner != pr.owner) {
+              t
+                ..volleySeq = pr.castSeq
+                ..volleyOwner = pr.owner
+                ..volleyHits = 0;
+            }
+            if (t.volleyHits >= 3) continue; // point-blank volleys cap at 3 arrows
+            t.volleyHits++;
+          }
           var dmg = pr.damage;
           final passive = owner.hero.passive;
           if (passive.kind == PassiveKind.longshot && pr.traveled >= passive.a) {
@@ -618,13 +656,20 @@ class World implements CastSink {
           }
           final spell = pr.def;
           _hit(owner, t, spell, dmg);
-          _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration);
+          final bonus = spell.effect == StatusEffect.root && owner.has(Items.sigSylve) ? 0.4 : 0.0;
+          _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration + bonus);
+          if (pr.maxHits == 2 && owner.has(Items.sigKael)) _applyEffect(owner, t, StatusEffect.root, 0, 0.6);
           if (identical(spell, Spells.zenithArrow) || spell.id == Spells.zenithArrow.id) {
             t.teamReveal[owner.team] = 4;
           }
+          if (spell.id == Spells.voidKunai.id) {
+            owner
+              ..stepMarkTarget = t.id
+              ..stepMarkTimer = 3;
+          }
           events.add(GameEvent(EventType.hit,
               a: t.id, x: pr.x, y: pr.y, extra: pr.spell));
-          if (pr.pierce) {
+          if (pr.pierce && pr.hits.length + 1 < pr.maxHits) {
             pr.hits.add(t.id);
           } else {
             dead = true;
@@ -632,7 +677,11 @@ class World implements CastSink {
           }
         }
         if (!dead && monsters.isNotEmpty) {
-          for (final m in List.of(monsters)) {
+          // Reverse index loop: a kill removes only the monster just hit, so
+          // no per-sub-step copy of the list is needed.
+          for (var mi = monsters.length - 1; mi >= 0; mi--) {
+            if (mi >= monsters.length) continue;
+            final m = monsters[mi];
             if (pr.hits.contains(m.id)) continue;
             if (dist2(pr.x, pr.y, m.x, m.y) > sqr(m.radius + pr.radius)) continue;
             var dmg = pr.damage;
@@ -786,6 +835,7 @@ class World implements CastSink {
       if (p.stunTimer > 0) p.stunTimer -= dt;
       if (p.silenceTimer > 0) p.silenceTimer -= dt;
       if (p.burnGate > 0) p.burnGate -= dt;
+      if (p.meteorBurnGate > 0) p.meteorBurnGate -= dt;
       if (p.chillGate > 0) p.chillGate -= dt;
       if (p.chillImmune > 0) p.chillImmune -= dt;
       if (p.runeGate > 0) p.runeGate -= dt;
@@ -851,7 +901,21 @@ class World implements CastSink {
 
       if (p.active) {
         if (patch >= 0 && p.hero.passive.kind == PassiveKind.sap) {
-          p.hp = math.min(p.maxHp, p.hp + p.maxHp * p.hero.passive.a * dt);
+          final inCombat = time - p.lastDamageTime < GameConfig.outOfCombatDelay;
+          p.hp = math.min(p.maxHp, p.hp + p.maxHp * p.hero.passive.a * (inCombat ? 0.5 : 1) * dt);
+        }
+        // Umbra's Shadow Step target (behind the kunai'd enemy).
+        if (p.stepMarkTimer > 0) {
+          final t = _byId[p.stepMarkTarget];
+          if (t == null || !t.alive) {
+            p.stepMarkTimer = 0;
+          } else {
+            final back = t.radius + p.radius + 14;
+            final (bx, by) = map.pushOut(t.x - math.cos(t.aim) * back, t.y - math.sin(t.aim) * back, p.radius);
+            p
+              ..stepMarkX = bx
+              ..stepMarkY = by;
+          }
         }
         p.ult = math.min(100, p.ult + p.ultRate * dt);
         final regen = p.augValue(Items.augRegen);
@@ -878,6 +942,7 @@ class World implements CastSink {
           final item = Items.byIndex(idx);
           p.consumables[slot] = -1;
           if (item.effect == ConsumableEffect.heal) {
+            p.healPotionCooldown = GameConfig.healPotionCooldown;
             _heal(p, item.value);
           } else if (item.effect == ConsumableEffect.shield) {
             final cap = math.max(p.maxShield, item.value);
@@ -1015,6 +1080,19 @@ class World implements CastSink {
       return true;
     }
     if (l.kind == LootDrop.echo) {
+      // Team modes: a teammate's echo brings them back (Écho de ralliement).
+      final mate = l.owner >= 0 ? _byId[l.owner] : null;
+      if (mate != null && mate != p && mate.team == p.team && !mate.alive && mate.respawnTimer <= 0 &&
+          mate.placement == 0 && mode.teamSize > 1 && !ended) {
+        _respawn(mate);
+        final (rx, ry) = map.pushOut(l.x, l.y, mate.radius);
+        mate
+          ..x = rx
+          ..y = ry
+          ..hp = mate.maxHp * 0.4;
+        events.add(GameEvent(EventType.revived, a: mate.id, b: p.id, x: rx, y: ry));
+        return true;
+      }
       if (p.echoSpell >= 0) return false;
       p.echoSpell = l.index;
       events.add(GameEvent(EventType.echoPickup,
@@ -1044,7 +1122,10 @@ class World implements CastSink {
         loot.add(LootDrop(nextId(), LootDrop.item, cur, l.x, l.y));
       }
       p.equip[cat] = l.index;
-      if (item.category == ItemCategory.armor) p.shield = item.value;
+      if (item.category == ItemCategory.armor) {
+        final before = cur >= 0 ? Items.byIndex(cur).value : 0.0;
+        p.shield = math.min(item.value, p.shield + math.max(0.0, item.value - before));
+      }
     }
     events.add(GameEvent(EventType.pickup,
         a: p.id, x: l.x, y: l.y, extra: l.index));
@@ -1063,6 +1144,7 @@ class World implements CastSink {
           m != p &&
           m.team == p.team &&
           m.active &&
+          time - m.lastDamageTime > 0.6 && // taking damage interrupts the revive
           dist(m.x, m.y, p.x, p.y) <= GameConfig.reviveRange);
       if (helped) {
         p.reviveProgress += dt;
@@ -1137,7 +1219,7 @@ class World implements CastSink {
       ..alive = true
       ..downed = false
       ..respawnTimer = 0
-      ..hp = p.maxHp
+      ..hp = p.maxHp * GameConfig.respawnHp
       ..mana = p.maxMana
       ..shield = 0
       ..slowTimer = 0
@@ -1147,10 +1229,9 @@ class World implements CastSink {
       ..silenceTimer = 0
       ..stealthTimer = 0
       ..combatTimer = 0
-      ..placement = 0;
-    for (var i = 0; i < p.cooldowns.length; i++) {
-      p.cooldowns[i] = 0;
-    }
+      ..placement = 0
+      ..underdogTimer = GameConfig.underdogTime;
+    // Cooldowns are kept: dying is a real setback.
     events.add(GameEvent(EventType.respawned, a: p.id, x: p.x, y: p.y));
   }
 
@@ -1175,20 +1256,32 @@ class World implements CastSink {
   /// A spell hit: damage plus the caster's passive.
   double _hit(Player src, Player t, SpellDef spell, double amount) {
     final dealt = _damage(src, t, amount, spell.index);
-    if (t.alive) _onSpellHit(src, t);
+    if (t.alive) _onSpellHit(src, t, spell);
     return dealt;
   }
 
-  void _onSpellHit(Player src, Player t) {
+  bool _isBasic(Player src, SpellDef spell) =>
+      spell.index == src.hero.basic.index || (src.hero.formBasic != null && spell.index == src.hero.formBasic!.index);
+
+  void _onSpellHit(Player src, Player t, SpellDef spell) {
     final passive = src.hero.passive;
     switch (passive.kind) {
       case PassiveKind.burn:
+        // Pyra: basics only keep an existing burn alive; spells stack it.
+        if (_isBasic(src, spell)) {
+          if (t.burnStacks > 0 && t.burnOwner == src.id) t.burnTimer = passive.b;
+          return;
+        }
+        if (spell.id == Spells.meteorRain.id) {
+          if (t.meteorBurnGate > 0) return;
+          t.meteorBurnGate = Spells.meteorRain.duration + 0.5;
+        }
         if (t.burnGate > 0) return;
         t.burnGate = GameConfig.stackGate;
         t.burnStacks++;
         t.burnTimer = passive.b;
         t.burnOwner = src.id;
-        if (t.burnStacks >= PassiveDef.maxStacks) {
+        if (t.burnStacks >= PassiveDef.maxStacks - (src.has(Items.sigPyra) ? 1 : 0)) {
           t.burnStacks = 0;
           t.burnTimer = 0;
           events.add(GameEvent(EventType.ignite, a: t.id, x: t.x, y: t.y));
@@ -1203,12 +1296,17 @@ class World implements CastSink {
       case PassiveKind.chill:
         if (t.chillGate > 0 || t.chillImmune > 0) return;
         t.chillGate = GameConfig.stackGate;
+        // Glacius: basics chill up to 2 stacks; the freeze needs a spell.
+        if (_isBasic(src, spell) && t.chillStacks >= PassiveDef.maxStacks - 1) {
+          t.chillTimer = passive.b;
+          return;
+        }
         t.chillStacks++;
         t.chillTimer = passive.b;
         if (t.chillStacks >= PassiveDef.maxStacks) {
           t.chillStacks = 0;
           t.chillImmune = GameConfig.chillImmunity;
-          t.freezeTimer = math.max(t.freezeTimer, passive.c);
+          t.freezeTimer = math.max(t.freezeTimer, passive.c + (src.has(Items.sigGlacius) ? 0.5 : 0));
           t.dashTimer = 0;
           events.add(GameEvent(EventType.freeze, a: t.id, x: t.x, y: t.y));
         }
@@ -1234,14 +1332,17 @@ class World implements CastSink {
         if (t.slowTimer <= 0 || power >= t.slowAmount) t.slowAmount = power;
         t.slowTimer = math.max(t.slowTimer, duration);
       case StatusEffect.root:
-        t.rootTimer = math.max(t.rootTimer, duration);
+        final d = _ccDuration(t, duration);
+        t.rootTimer = math.max(t.rootTimer, d);
         t.dashTimer = 0;
       case StatusEffect.freeze:
-        t.freezeTimer = math.max(t.freezeTimer, duration);
+        final d = _ccDuration(t, duration);
+        t.freezeTimer = math.max(t.freezeTimer, d);
         t.dashTimer = 0;
         if (t.channel != Channel.none) t.channel = Channel.none;
       case StatusEffect.stun:
-        t.stunTimer = math.max(t.stunTimer, duration);
+        final d = _ccDuration(t, duration);
+        t.stunTimer = math.max(t.stunTimer, d);
         t.dashTimer = 0;
         if (t.channel != Channel.none) t.channel = Channel.none;
       case StatusEffect.mark:
@@ -1249,6 +1350,18 @@ class World implements CastSink {
         t.markOwner = src.id;
         t.markStored = 0;
     }
+  }
+
+  /// Diminishing returns: hard CC landing during (or 1.5 s after) another
+  /// one lasts half as long.
+  double _ccDuration(Player t, double duration) {
+    var d = duration;
+    if (t.ccResistTimer > 0) {
+      d *= 0.5;
+      events.add(GameEvent(EventType.ccResisted, a: t.id, x: t.x, y: t.y, value: d));
+    }
+    t.ccResistTimer = math.max(t.ccResistTimer, d + GameConfig.ccResistTime);
+    return d;
   }
 
   void _heal(Player t, double amount) {
@@ -1277,20 +1390,31 @@ class World implements CastSink {
       if (basic) {
         final assassin = sp.kind == PassiveKind.execute;
         final fromStealth = src.strikeWindow > 0;
-        final chance = src.critChance + (assassin && fromStealth ? sp.a : 0);
-        if (rng.nextDouble() < chance) {
-          final bonus = amt * (assassin ? sp.b : GameConfig.critBonus);
-          final raw = assassin && fromStealth;
-          if (raw) {
-            trueBonus = bonus;
+        if (assassin) {
+          // Umbra: no dice. Out of stealth = true-damage strike; from behind
+          // (relative to where the target faces) = backstab +50%.
+          if (fromStealth) {
+            trueBonus = amt * sp.b;
+            events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: trueBonus, extra: 1));
           } else {
-            amt += bonus;
+            final toSrc = math.atan2(src.y - t.y, src.x - t.x);
+            if (wrapAngle(toSrc - t.aim).abs() > 1.9) {
+              final bonus = amt * 0.5;
+              amt += bonus;
+              events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 2));
+            }
           }
-          events.add(GameEvent(EventType.crit,
-              a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: raw ? 1 : 0));
+        } else if (rng.nextDouble() < src.critChance) {
+          final bonus = amt * GameConfig.critBonus;
+          amt += bonus;
+          events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 0));
         }
       }
-      if (src.strikeWindow > 0) {
+      // Glacius: +20% to frozen targets.
+      if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;
+      // 61: Umbra's opener is reserved for the basic attack (a Kunai does not
+      // waste the silence); Vesper's ambush works with any hit.
+      if (src.strikeWindow > 0 && (sp.kind != PassiveKind.execute || basic)) {
         if (sp.kind == PassiveKind.camouflage) {
           // Embuscade: bonus damage and a slow.
           amt *= 1 + sp.b;
@@ -1304,7 +1428,8 @@ class World implements CastSink {
       }
     }
     amt *= 1 - t.hero.damageReduction;
-    if (t.epicBuff[0] > 0) amt *= 0.85;
+    if (t.veilArmorTimer > 0) amt *= 0.65;
+    if (t.epicBuff[0] > 0) amt *= 0.9;
     if (t.transformed) amt *= 1 - Spells.wildForm.amount2;
     if (t.barrierTimer > 0) amt *= 1 - Spells.bulwark.amount2;
     if (t.buffTimer > 0 && t.buffSpell >= 0) {
@@ -1353,6 +1478,19 @@ class World implements CastSink {
         a: t.id, b: src?.id ?? -1, x: t.x, y: t.y, value: amt, extra: spellIdx));
 
     if (t.id == protectedId && t.hp < 1) t.hp = 1;
+    if (t.hp < 1 && trainingDummies.contains(t.id)) {
+      t
+        ..hp = t.maxHp
+        ..shield = 0;
+      events.add(GameEvent(EventType.respawned, a: t.id, x: t.x, y: t.y));
+    }
+    if (t.hp <= 0 && !t.downed && t.has(Items.relicSecondWind) && !t.secondWindUsed) {
+      t
+        ..secondWindUsed = true
+        ..hp = 1
+        ..veilArmorTimer = 1.5;
+      events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y));
+    }
     if (t.hp <= 0) {
       _onZeroHp(t, src);
     } else if (!t.downed && t.hp < t.maxHp * 0.4) {
@@ -1417,7 +1555,10 @@ class World implements CastSink {
     t.markTimer = 0;
     if (killer != null && killer.team != t.team) {
       killer.kills++;
-      this._grantXp(killer, GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level, share: true);
+      // Bounty: killing a hero on a streak pays more (comeback lever).
+      this._grantXp(killer, GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level + GameConfig.killXpBounty * t.kills,
+          share: true);
+      if (!(t.spareLives > 0 && respawnAllowed && !ended)) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.
       for (final o in players) {
         if (o.team != killer.team) killer.teamReveal[o.team] = GameConfig.killRevealTime;
@@ -1464,12 +1605,14 @@ class World implements CastSink {
       t.orbs = 0;
     }
     drops.add((LootDrop.echo, t.hero.ultimate.index, t.hero.index));
+    final echoOwner = t.id;
     final base = rng.angle();
     for (var i = 0; i < drops.length; i++) {
       final a = base + i * tau / drops.length;
       final d = drops[i].$1 == LootDrop.echo ? 0.0 : (i.isEven ? 55.0 : 90.0);
       final (x, y) = map.pushOut(t.x + math.cos(a) * d, t.y + math.sin(a) * d, 14);
-      loot.add(LootDrop(nextId(), drops[i].$1, drops[i].$2, x, y, hero: drops[i].$3));
+      loot.add(LootDrop(nextId(), drops[i].$1, drops[i].$2, x, y,
+          hero: drops[i].$3, owner: drops[i].$1 == LootDrop.echo ? echoOwner : -1));
     }
     for (var i = 0; i < t.equip.length; i++) {
       t.equip[i] = -1;

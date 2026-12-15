@@ -66,7 +66,7 @@ class HelloMsg {
 
 class InputCodec {
   static Uint8List encode(PlayerInput i) {
-    final w = BinWriter(20)
+    final w = BinWriter(26)
       ..u8(Msg.input)
       ..u32(i.seq)
       ..i8((i.moveX * 127).round())
@@ -77,7 +77,10 @@ class InputCodec {
       ..i8(i.use)
       ..u8((i.interact ? 1 : 0) | (i.charging ? 2 : 0) | (i.aiming ? 4 : 0) | (i.probe ? 8 : 0))
       ..i8(i.upgrade)
-      ..i8(i.pick);
+      ..i8(i.pick)
+      ..u8(i.ping)
+      ..i16(i.pingX.round())
+      ..i16(i.pingY.round());
     return w.bytes();
   }
 
@@ -93,6 +96,9 @@ class InputCodec {
     final flags = r.u8();
     final upgrade = r.hasMore ? r.i8() : -1;
     final pick = r.hasMore ? r.i8() : -1;
+    final ping = r.hasMore ? r.u8() : 0;
+    final pingX = r.hasMore ? r.i16().toDouble() : 0.0;
+    final pingY = r.hasMore ? r.i16().toDouble() : 0.0;
     return PlayerInput(
       upgrade: upgrade,
       pick: pick,
@@ -107,6 +113,9 @@ class InputCodec {
       charging: flags & 2 != 0,
       aiming: flags & 4 != 0,
       probe: flags & 8 != 0,
+      ping: ping,
+      pingX: pingX,
+      pingY: pingY,
     );
   }
 }

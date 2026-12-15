@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../data/config.dart';
+import '../data/heroes.dart';
 import '../data/items.dart';
 import '../data/props.dart';
 import '../map/game_map.dart';
@@ -67,11 +68,15 @@ class BotBrain {
     // Visible enemies.
     Player? enemy;
     var ed = double.infinity;
+    var bestScore = double.infinity;
     for (final p in w.players) {
       if (!p.alive || p.team == me.team) continue;
       if (!Vision.teamSees(team, me.team, p)) continue;
       final d = dist(me.x, me.y, p.x, p.y);
-      if (d < ed) {
+      // Focus fire: a low-HP enemy is worth a few more steps (better bots).
+      final score = d + (p.hp / p.maxHp) * 260 * skill;
+      if (score < bestScore) {
+        bestScore = score;
         ed = d;
         enemy = p;
       }
@@ -422,6 +427,26 @@ class BotBrain {
       _strafeDir = rng.chance(0.5) ? 1 : -1;
     }
     final dx = (e.x - me.x) / math.max(d, 1), dy = (e.y - me.y) / math.max(d, 1);
+    // Step out of a pending enemy blast / rain (skilled bots react faster).
+    for (final a in w.areas) {
+      if (a.team == me.team || a.delay <= 0) continue;
+      final ad = dist(me.x, me.y, a.x, a.y);
+      if (ad < a.radius + me.radius + 10 && rng.nextDouble() < 0.35 + skill * 0.6) {
+        final ox = (me.x - a.x) / math.max(ad, 1), oy = (me.y - a.y) / math.max(ad, 1);
+        _moveDir(w, me, inp, ox == 0 && oy == 0 ? 1 : ox, oy);
+        _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
+        return;
+      }
+    }
+    // Assassin: do not walk in visibly; open with Veil or a Kunai.
+    final assassin = hero.passive.kind == PassiveKind.execute;
+    final opener = me.stealthTimer > 0 || me.stepMarkTimer > 0;
+    if (assassin && !opener && d > 220 && d < 560 && hpFrac > 0.4 &&
+        (me.cooldownLeft(2) <= 0 || me.cooldownLeft(5) <= 0)) {
+      _moveDir(w, me, inp, -dy * _strafeDir, dx * _strafeDir);
+      _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
+      return;
+    }
     if (away) {
       _moveDir(w, me, inp, -dx + -dy * 0.4 * _strafeDir, -dy + dx * 0.4 * _strafeDir);
     } else if (d > pref + 70) {
@@ -432,6 +457,10 @@ class BotBrain {
       _moveDir(w, me, inp, -dy * _strafeDir + dx * 0.15, dx * _strafeDir + dy * 0.15);
     }
 
+    _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
+  }
+
+  void _fightCasts(World w, Player me, Player e, double d, PlayerInput inp, double hpFrac, double evx, double evy) {
     if (_reaction > 0) return;
 
     // Aim with lead and error.
@@ -449,10 +478,26 @@ class BotBrain {
       );
     }
 
-    // Kael-like charge: hold the basic a little before releasing.
     final basic = me.spellFor(0);
-    if (basic.chargeable && me.cooldowns[0] <= 0 && d < basic.range * 1.2) {
-      if (_chargeGoal == 0) _chargeGoal = 6 + rng.nextInt(20);
+    // Spells first (ult, echo, spells), then the basic attack.
+    for (final slot in const [4, 3, 5, 2, 1]) {
+      if (me.cooldownLeft(slot) > 0) continue;
+      if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
+      final s = me.spellFor(slot);
+      final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
+      if (aim == null) continue;
+      inp.cast = slot;
+      inp.aimX = aim.$1;
+      inp.aimY = aim.$2;
+      _chargeTicks = 0;
+      _chargeGoal = 0;
+      return;
+    }
+
+    // Kael-like charge: only worth it at long range or right after a dodge.
+    final recentDodge = me.spellFor(2).kind == SpellKind.dash && me.cooldownLeft(2) > me.spellFor(2).cooldown - 1.2;
+    if (basic.chargeable && me.cooldowns[0] <= 0 && d < basic.range * 1.2 && (d > 450 || recentDodge || _chargeTicks > 0)) {
+      if (_chargeGoal == 0) _chargeGoal = 14 + rng.nextInt(12);
       if (_chargeTicks < _chargeGoal && !me.fullCharge) {
         _chargeTicks++;
         inp.charging = true;
@@ -464,8 +509,7 @@ class BotBrain {
       }
     }
 
-    // Spells by priority: ult, spell2, spell1, basic.
-    for (final slot in const [4, 3, 5, 2, 1, 0]) {
+    for (final slot in const [0]) {
       if (me.cooldownLeft(slot) > 0) continue;
       if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
       final s = me.spellFor(slot);
@@ -519,12 +563,17 @@ class BotBrain {
         return null;
       case SpellKind.blink:
         if (me.recastSlot >= 0) return hpFrac < 0.35 ? (1, 0) : null;
+        // Assassin: step behind a kunai'd target, or out when low.
+        if (me.stepMarkTimer > 0) return (dx, dy);
+        if (me.hero.passive.kind == PassiveKind.execute && hpFrac < 0.4) return (-dx, -dy);
         if (d < 130 || d > range + 40) return null;
         return (dx, dy);
       case SpellKind.stealth:
         if (d < 250 || d > 650) return null;
         return (dx, dy);
       case SpellKind.transform:
+        if (d > 450 && hpFrac > 0.5) return null;
+        return (dx, dy);
       case SpellKind.buff:
         if (d > 320) return null;
         return (dx, dy);

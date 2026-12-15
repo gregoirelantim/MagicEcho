@@ -24,6 +24,15 @@ class ItemDef {
   /// Augments: index in [Items.augments] (-1 otherwise).
   final int aug;
 
+  /// Signature augment of one hero (hero index), -1 = any hero.
+  final int hero;
+
+  /// Relic: one pick per match, offered at level 5 (choose 1 of 3).
+  final bool relic;
+
+  /// Levels this augment can reach.
+  final int maxLevel;
+
   const ItemDef({
     required this.id,
     required this.name,
@@ -34,6 +43,9 @@ class ItemDef {
     required this.value,
     this.effect = ConsumableEffect.none,
     this.aug = -1,
+    this.hero = -1,
+    this.relic = false,
+    this.maxLevel = 3,
   });
 
   bool get isConsumable => category == ItemCategory.consumable;
@@ -296,6 +308,40 @@ class Items {
       value: 0.20,
       aug: 11);
 
+  // ---- signature augments (one per hero, build-defining, one level)
+  static const sigPyra = ItemDef(
+      id: 'sig_pyra', name: 'Cœur de braise', description: 'Embrasement se déclenche à 2 brûlures au lieu de 3.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 12, hero: 0, maxLevel: 1);
+  static const sigGlacius = ItemDef(
+      id: 'sig_glacius', name: 'Hiver éternel', description: 'Le gel dure 0,5 s de plus et les cibles gelées subissent +15 % de dégâts.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 13, hero: 1, maxLevel: 1);
+  static const sigSylve = ItemDef(
+      id: 'sig_sylve', name: 'Racines profondes', description: 'Forme sauvage +4 s, et les racines immobilisent 0,4 s de plus.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 14, hero: 2, maxLevel: 1);
+  static const sigUmbra = ItemDef(
+      id: 'sig_umbra', name: 'Ombre affamée', description: 'Pas de l\'ombre recharge instantanément le Kunaï du néant.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 15, hero: 3, maxLevel: 1);
+  static const sigBrann = ItemDef(
+      id: 'sig_brann', name: 'Tambour runique', description: 'Le coup runique se charge en 2 runes au lieu de 3.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 16, hero: 4, maxLevel: 1);
+  static const sigKael = ItemDef(
+      id: 'sig_kael', name: 'Flèche clouante', description: 'Un tir entièrement chargé immobilise 0,6 s.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 17, hero: 5, maxLevel: 1);
+  static const sigVesper = ItemDef(
+      id: 'sig_vesper', name: 'Éclats miroirs', description: 'Le double de Mirage explose 60 % plus fort et ralentit davantage.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 18, hero: 6, maxLevel: 1);
+
+  // ---- relics (choose 1 of 3 at level 5)
+  static const relicHunter = ItemDef(
+      id: 'relic_hunter', name: 'Trophée du chasseur', description: 'Relique : +25 % de dégâts contre les monstres et les boss.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 0.25, aug: 19, relic: true, maxLevel: 1);
+  static const relicWatcher = ItemDef(
+      id: 'relic_watcher', name: 'Œil du guetteur', description: 'Relique : la sonde se recharge 40 % plus vite.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 0.4, aug: 20, relic: true, maxLevel: 1);
+  static const relicSecondWind = ItemDef(
+      id: 'relic_second_wind', name: 'Second souffle', description: 'Relique : une fois par partie, un coup mortel te laisse à 1 PV.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 21, relic: true, maxLevel: 1);
+
   static const List<ItemDef> augments = [
     augVamp,
     augPower,
@@ -309,6 +355,16 @@ class Items {
     augVision,
     augCrit,
     augHunter,
+    sigPyra,
+    sigGlacius,
+    sigSylve,
+    sigUmbra,
+    sigBrann,
+    sigKael,
+    sigVesper,
+    relicHunter,
+    relicWatcher,
+    relicSecondWind,
   ];
   static const int maxAugLevel = 3;
 
@@ -343,6 +399,16 @@ class Items {
     augVision,
     augCrit,
     augHunter,
+    sigPyra,
+    sigGlacius,
+    sigSylve,
+    sigUmbra,
+    sigBrann,
+    sigKael,
+    sigVesper,
+    relicHunter,
+    relicWatcher,
+    relicSecondWind,
   ];
 
   static final Map<String, int> _index = {
@@ -363,6 +429,7 @@ class Items {
     20, 8, // heal, shield potions
     16, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // signature augments and relics
   ];
 
   /// Drop weight inside chests: better odds for rare / epic.
@@ -376,6 +443,7 @@ class Items {
     10, 8, // heal, shield potions
     10, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // signature augments and relics
   ];
 
   /// Item indexes of the augments.

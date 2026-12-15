@@ -167,7 +167,7 @@ class Levels {
 
   /// Total experience required to reach level (index + 1).
   static const List<double> thresholds = [
-    0, 110, 250, 420, 620, 850, 1100, 1380, 1700, 2050, 2450,
+    0, 80, 180, 300, 440, 600, 790, 1010, 1260, 1550, 1900,
   ];
 
   static int levelFor(double xp) {
@@ -186,8 +186,8 @@ class Levels {
   }
 
   /// Max HP and damage gained per level above 1.
-  static const double hpPerLevel = 0.05;
-  static const double damagePerLevel = 0.03;
+  static const double hpPerLevel = 0.04;
+  static const double damagePerLevel = 0.02;
 
   /// Spell ranks and ultimate ranks (0 = not learned yet).
   static const int maxSpellRank = 3;
@@ -197,7 +197,10 @@ class Levels {
   static const int maxStreak = 2;
 
   /// Minimum level to reach [rank] of the ultimate.
-  static int ultRankLevel(int rank) => rank <= 1 ? 5 : 9;
+  static int ultRankLevel(int rank) => rank <= 1 ? 3 : 7;
+
+  /// The three spells start learned (rank 1): free ranks at level 1.
+  static const int startRanks = 3;
 
   /// Per rank above 1.
   static const double spellDamagePerRank = 0.2;

@@ -137,6 +137,13 @@ enum EventType {
 
   /// Echo probe fired (a: owner, extra: team, value: angle).
   probeCast,
+
+  /// Hard CC reduced by diminishing returns (a: target, value: duration).
+  ccResisted,
+
+  /// Team ping (a: player, extra: kind 1..4, x/y: world position); only
+  /// the pinger's team receives it.
+  teamPing,
 }
 
 class GameEvent {

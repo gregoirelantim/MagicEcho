@@ -29,6 +29,24 @@ class Account {
   int rankedGames;
   final int created;
 
+  /// Per-hero stats: hero index -> [games, wins, kills, damage].
+  final Map<int, List<int>> heroStats;
+
+  /// Day (UTC, days since epoch) of the last first-win bonus.
+  int lastFirstWinDay;
+
+  /// Mastery level of [hero] (games + 3 x wins, thresholds 5/15/30/60/100).
+  int mastery(int hero) {
+    final st = heroStats[hero];
+    if (st == null) return 0;
+    final pts = st[0] + 3 * st[1];
+    var lvl = 0;
+    for (final t in const [5, 15, 30, 60, 100]) {
+      if (pts >= t) lvl++;
+    }
+    return lvl;
+  }
+
   Account({
     required this.id,
     required this.email,
@@ -47,7 +65,10 @@ class Account {
     this.kills = 0,
     this.rankedGames = 0,
     int? created,
+    Map<int, List<int>>? heroStats,
+    this.lastFirstWinDay = -1,
   })  : tokens = tokens ?? [],
+        heroStats = heroStats ?? {},
         owned = owned ?? HeroShop.freeHeroes.toSet(),
         created = created ?? DateTime.now().millisecondsSinceEpoch;
 
@@ -74,6 +95,8 @@ class Account {
         'kills': kills,
         'rankedGames': rankedGames,
         'created': created,
+        'heroStats': {for (final e in heroStats.entries) '${e.key}': e.value},
+        'lastFirstWinDay': lastFirstWinDay,
       };
 
   static Account fromJson(Map<String, dynamic> j) => Account(
@@ -94,6 +117,11 @@ class Account {
         kills: j['kills'] as int? ?? 0,
         rankedGames: j['rankedGames'] as int? ?? 0,
         created: j['created'] as int?,
+        heroStats: {
+          for (final e in ((j['heroStats'] as Map?) ?? const {}).entries)
+            int.parse(e.key as String): [for (final v in e.value as List) (v as num).toInt()]
+        },
+        lastFirstWinDay: j['lastFirstWinDay'] as int? ?? -1,
       )
         ..code = j['code'] as String? ?? ''
         ..codeExpires = j['codeExpires'] as int? ?? 0
@@ -113,6 +141,11 @@ class Account {
         'top3': top3,
         'kills': kills,
         'ranked': rankedGames,
+        'heroes': {
+          for (final e in heroStats.entries)
+            '${e.key}': {'games': e.value[0], 'wins': e.value[1], 'kills': e.value[2], 'damage': e.value[3], 'mastery': mastery(e.key)}
+        },
+        'firstWinReady': lastFirstWinDay != DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000,
       };
 }
 

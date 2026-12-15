@@ -42,6 +42,9 @@ class Draft {
   double timer;
   double _broadcast = 0;
   bool done = false;
+
+  /// A new player's first matches: alone with easy bots.
+  bool newcomer = false;
   Draft(this.id, this.mode, this.ranked, this.seats, this.timer);
 
   DraftSeat? seatOf(ClientConn c) {
@@ -63,6 +66,9 @@ class MatchSeat {
 extension _Lobby on GameServer {
   static const double draftTime = 25;
   static const int maxPartySize = 4;
+
+  /// Accounts with fewer games get bot-only starter matches.
+  static const int newcomerGames = 2;
 
   // ------------------------------------------------------------- messages
 
@@ -364,6 +370,22 @@ extension _Lobby on GameServer {
 
   /// Called every second: forms matches, then runs the drafts.
   void _matchmake(double dt) {
+    // Newcomers (fewer than 2 games, alone, unranked) start at once against
+    // easy bots, so the first matches teach rather than punish.
+    for (final list in _tickets.values) {
+      for (final t in List.of(list)) {
+        final a = t.party.leader.account;
+        if (t.ranked || t.party.size != 1 || a == null || a.games >= newcomerGames) continue;
+        list.remove(t);
+        t.party.ticket = null;
+        final d = Draft(_nextDraft++, t.mode, false, [DraftSeat(t.party.leader, a, 0)], draftTime)..newcomer = true;
+        _drafts.add(d);
+        t.party.leader.draft = d;
+        if (a.owns(t.party.leader.hero)) d.seats.first.hero = t.party.leader.hero;
+        log('partie d\'initiation pour ${a.username} (${a.games} partie(s) jouée(s))');
+        _broadcastDraft(d);
+      }
+    }
     for (final list in _tickets.values) {
       if (list.isEmpty) continue;
       for (final t in list) {
@@ -440,6 +462,7 @@ extension _Lobby on GameServer {
         'time': d.timer.ceil(),
         'mode': d.mode.index,
         'ranked': d.ranked,
+        'newcomer': d.newcomer,
         'players': d.mode.maxPlayers,
         'team': [
           for (final o in d.seats)
@@ -479,6 +502,7 @@ extension _Lobby on GameServer {
       s.conn.playerId = id;
       seats.add(MatchSeat(id, s.account));
     }
+    if (d.newcomer) room.botSkill = 0.35;
     room.fillWithBots();
     final mr = MatchRoom(_nextRoom++, room, conns, ranked: d.ranked, seats: seats);
     _rooms.add(mr);
@@ -532,12 +556,22 @@ extension _Lobby on GameServer {
       final won = w.ended && w.winnerTeam == p.team;
       final gold = abandoned ? 0 : Rewards.gold(placement: placement, places: places, kills: p.kills, ranked: r.ranked);
       final before = Ranks.label(a.rankPoints, a.elo);
+      // Daily first win: +100 gold once per (UTC) day.
+      final today = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000;
+      final firstWin = won && !abandoned && a.lastFirstWinDay != today;
+      if (firstWin) a.lastFirstWinDay = today;
+      final bonus = firstWin ? Rewards.firstWinGold : 0;
       a
-        ..gold += gold
+        ..gold += gold + bonus
         ..games += 1
         ..wins += won ? 1 : 0
         ..top3 += placement <= 3 ? 1 : 0
         ..kills += p.kills;
+      final hs = a.heroStats.putIfAbsent(p.hero.index, () => [0, 0, 0, 0]);
+      hs[0] += 1;
+      hs[1] += won ? 1 : 0;
+      hs[2] += p.kills;
+      hs[3] += p.damageDealt.round();
       var lp = 0;
       if (r.ranked) {
         final de = Ranks.eloDelta(placement: placement, places: places, mine: a.elo.toDouble(), lobby: lobby);
@@ -546,6 +580,8 @@ extension _Lobby on GameServer {
           if (a.elo < Ranks.masterFloor) a.rankPoints = Ranks.masterPoints - 50;
         } else {
           lp = Ranks.lpDelta(placement: placement, places: places, kills: p.kills, eloGap: a.elo - lobby);
+          final humans = r.seats.length / math.max(1, w.players.length);
+          if (lp > 0) lp = (lp * (0.4 + 0.6 * humans)).round();
           a.elo += de;
           a.rankPoints = math.max(0, a.rankPoints + lp);
           if (a.rankPoints >= Ranks.masterPoints) {
@@ -562,6 +598,10 @@ extension _Lobby on GameServer {
         'placement': placement,
         'places': places,
         'gold': gold,
+        'firstWin': bonus,
+        'kills': p.kills,
+        'damage': p.damageDealt.round(),
+        'hero': p.hero.index,
         'ranked': r.ranked,
         'lp': lp,
         'before': before,

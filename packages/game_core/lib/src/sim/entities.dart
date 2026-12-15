@@ -163,12 +163,53 @@ class Player {
   int level = 1;
 
   /// Ranks of spell 1, spell 2 and the ultimate (index 0..2).
-  final List<int> ranks = [0, 0, 0, 0];
+  final List<int> ranks = [1, 1, 0, 1];
 
   /// Spare lives (one respawn), seconds before coming back (0 = none),
   /// and the bonus given when the spare life could not be used.
   int spareLives = 1;
   double respawnTimer = 0;
+
+  /// After a respawn: +15% move speed for a while (comeback).
+  double underdogTimer = 0;
+
+  /// Ranged basic attacks slow the attacker briefly (no free kiting).
+  double attackSlowTimer = 0;
+
+  /// Telegraphed spell being prepared (see SpellDef.windup).
+  double windupTimer = 0;
+  int windupSlot = -1;
+  double windupAimX = 0, windupAimY = 0;
+
+  /// Hard CC applied while this runs lasts half as long (no stun-locks).
+  double ccResistTimer = 0;
+
+  /// Umbra: damage reduction after leaving stealth; Void Kunai hit lets the
+  /// next Shadow Step land behind that target (position kept by the world).
+  double veilArmorTimer = 0;
+  double stepMarkTimer = 0;
+  double stepMarkX = 0, stepMarkY = 0;
+  int stepMarkTarget = -1;
+
+  /// One Burn stack per Meteor Rain per target.
+  double meteorBurnGate = 0;
+
+  /// Shared healing-potion cooldown.
+  double healPotionCooldown = 0;
+
+  /// Anti-spam for team pings.
+  double pingCooldown = 0;
+
+  /// Relic choice already offered; Second souffle already spent.
+  bool relicOffered = false;
+  bool secondWindUsed = false;
+
+  bool has(ItemDef aug) => augLevels[aug.aug] > 0;
+
+  /// Volley: arrows of one cast that already hit this player (max 3).
+  int volleySeq = -1;
+  int volleyOwner = -1;
+  int volleyHits = 0;
   bool lastStand = false;
 
   /// Dead but coming back.
@@ -212,7 +253,7 @@ class Player {
       augValue(Items.augVitality);
 
   /// Unspent skill points.
-  int get skillPoints => level - (ranks[0] + ranks[1] + ranks[2] + ranks[3]);
+  int get skillPoints => level - 1 + Levels.startRanks - (ranks[0] + ranks[1] + ranks[2] + ranks[3]);
 
   /// Index in [ranks] of a cast slot (1, 2, 5 spells; 3 ultimate), or -1.
   static int rankIndex(int slot) => switch (slot) { 1 => 0, 2 => 1, 3 => 2, 5 => 3, _ => -1 };
@@ -295,11 +336,14 @@ class Player {
     return blinded ? math.min(v, GameConfig.smokeVision) : v;
   }
   double get rangeMul => 1 + equipValue(ItemCategory.aim);
+  /// Additive so bonuses do not compound into runaway snowballs.
   double get damageMul =>
-      (1 + equipValue(ItemCategory.power) + augValue(Items.augPower)) *
-      (1 + Levels.damagePerLevel * (level - 1)) *
-      (epicBuff[0] > 0 ? 1.2 : 1) *
-      (lastStand ? 1 + GameConfig.spareLifeDamage : 1);
+      1 +
+      equipValue(ItemCategory.power) +
+      augValue(Items.augPower) +
+      Levels.damagePerLevel * (level - 1) +
+      (epicBuff[0] > 0 ? 0.12 : 0) +
+      (lastStand ? GameConfig.spareLifeDamage : 0);
 
   /// Flat cooldown reduction (seconds) on the three spells.
   double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste);
@@ -357,24 +401,38 @@ class Player {
   double moveSpeed() {
     var s = hero.speed * (1 + equipValue(ItemCategory.speed) + augValue(Items.augSwift));
     if (epicBuff[1] > 0) s *= 1.15;
+    if (underdogTimer > 0) s *= 1 + GameConfig.underdogSpeed;
+    if (attackSlowTimer > 0) s *= GameConfig.attackMoveSlow;
     if (slowTimer > 0) s *= 1 - slowAmount;
     if (chillStacks > 0) {
       s *= 1 - chillStacks * Heroes.glacius.passive.a;
     }
     if (transformed) s *= 1 + Spells.wildForm.amount;
     if (buffTimer > 0 && buffSpell >= 0) s *= 1 + Spells.byIndex(buffSpell).amount;
-    if (stealthTimer > 0) s *= 1 + Spells.veil.amount;
+    if (stealthTimer > 0 && hero.passive.kind == PassiveKind.execute) s *= 1 + Spells.veil.amount;
     if (bushPatch >= 0 && hero.passive.kind == PassiveKind.sap) {
       s *= 1 + hero.passive.b;
     }
     if (downed) s *= GameConfig.downedSpeedFactor;
     if (channel == Channel.potion) s *= 0.5;
-    if (chargeTime > 0) s *= 0.7;
+    if (chargeTime > 0) s *= 0.85;
     return s;
   }
 
   /// Copies every field from [o] (used by client prediction).
   void copyFrom(Player o) {
+    underdogTimer = o.underdogTimer;
+    attackSlowTimer = o.attackSlowTimer;
+    windupTimer = o.windupTimer;
+    windupSlot = o.windupSlot;
+    windupAimX = o.windupAimX;
+    windupAimY = o.windupAimY;
+    ccResistTimer = o.ccResistTimer;
+    veilArmorTimer = o.veilArmorTimer;
+    healPotionCooldown = o.healPotionCooldown;
+    stepMarkTimer = o.stepMarkTimer;
+    stepMarkX = o.stepMarkX;
+    stepMarkY = o.stepMarkY;
     x = o.x;
     y = o.y;
     aim = o.aim;
@@ -492,6 +550,7 @@ class Monster {
   double specialX = 0;
   double specialY = 0;
   int lastHitBy = -1;
+  double lastHitTime = -99;
   double hitFlash = 0;
 
   Monster({
@@ -557,6 +616,9 @@ class Projectile {
   final double damage;
   final int castSeq;
   final bool pierce;
+
+  /// Targets a piercing projectile may hit before stopping.
+  final int maxHits;
   final Set<int> hits = {};
 
   Projectile({
@@ -574,6 +636,7 @@ class Projectile {
     required this.damage,
     required this.castSeq,
     required this.pierce,
+    this.maxHits = 1,
   });
 
   SpellDef get def => Spells.byIndex(spell);
@@ -686,10 +749,14 @@ class LootDrop {
 
   /// Hero index for echo orbs (visual).
   final int hero;
+
+  /// Player whose echo this is (-1 for other loot): a teammate picking it up
+  /// brings them back in team modes.
+  final int owner;
   final double x;
   final double y;
 
-  LootDrop(this.id, this.kind, this.index, this.x, this.y, {this.hero = 0});
+  LootDrop(this.id, this.kind, this.index, this.x, this.y, {this.hero = 0, this.owner = -1});
 }
 
 /// Area revealed to a team by a seer bloom.
@@ -713,6 +780,7 @@ class ProbeWave {
   double x, y;
   final double dirX, dirY;
   double toNextZone = 0;
+  double traveled = 0;
   ProbeWave(this.id, this.team, this.owner, this.x, this.y, this.dirX, this.dirY);
 }
 

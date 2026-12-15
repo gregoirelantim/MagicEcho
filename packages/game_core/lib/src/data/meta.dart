@@ -25,6 +25,9 @@ class HeroShop {
 
 /// Match rewards.
 class Rewards {
+  /// Daily first-win bonus (gold).
+  static const int firstWinGold = 100;
+
   /// Placement score 0 (last) .. 1 (first).
   static double score(int placement, int places) =>
       places <= 1 ? 1 : ((places - placement) / (places - 1)).clamp(0.0, 1.0);

@@ -51,9 +51,12 @@ void main() {
       w.beginTick();
       w.update();
     }
-    // Level 1: one point, everything locked.
-    expect(p.skillPoints, 1);
-    expect(p.learned(1), isFalse);
+    // Level 1: the three spells are learned, no point, ultimate locked.
+    expect(p.skillPoints, 0);
+    expect(p.learned(1), isTrue);
+    expect(p.learned(2), isTrue);
+    expect(p.learned(5), isTrue);
+    expect(p.learned(3), isFalse);
     expect(p.canRankUp(3), isFalse);
     void up(int slot) {
       w.beginTick();
@@ -61,27 +64,27 @@ void main() {
       w.update();
     }
 
-    up(1);
-    expect(p.ranks[0], 1);
-    expect(p.learned(1), isTrue);
-    p.level = 4;
+    p.level = 2;
+    expect(p.canRankUp(3), isFalse); // ultimate from level 3
     up(1);
     expect(p.ranks[0], 2);
-    expect(p.canRankUp(1), isFalse); // not 3 times in a row
-    expect(p.canRankUp(3), isFalse); // ultimate from level 5
+    p.level = 6;
     up(1);
-    expect(p.ranks[0], 2);
-    up(2);
-    up(1);
-    expect(p.ranks, [3, 1, 0, 0]);
+    expect(p.ranks[0], 3);
     expect(p.canRankUp(1), isFalse); // max rank 3
-    p.level = 5;
+    up(2);
+    up(5);
+    expect(p.ranks, [3, 2, 0, 2]);
     expect(p.canRankUp(3), isTrue);
     up(3);
-    expect(p.canRankUp(3), isFalse); // rank 2 at level 9
-    p.level = 9;
+    expect(p.ranks[2], 1);
+    expect(p.canRankUp(3), isFalse); // rank 2 at level 7
+    p.level = 7;
     expect(p.canRankUp(3), isTrue);
-    p.augChoices.addAll([Items.augments.indexOf(Items.augVision), 0, 1]);
+    p.relicOffered = true; // the level-5 relic choice is tested elsewhere
+    p.augChoices
+      ..clear()
+      ..addAll([Items.augments.indexOf(Items.augVision), 0, 1]);
     w.beginTick();
     w.applyInput(p, PlayerInput(seq: 2)..pick = 0);
     w.update();

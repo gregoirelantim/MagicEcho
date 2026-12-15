@@ -16,7 +16,7 @@ void main() {
       ..x = ax
       ..y = ay
       ..probeCooldown = 0;
-    final (bx, by) = map.pushOut(map.width * 0.75, map.height * 0.5, b.radius);
+    final (bx, by) = map.pushOut(map.width * 0.2 + 1500, map.height * 0.5, b.radius);
     b
       ..x = bx
       ..y = by;

@@ -36,6 +36,12 @@ class PlayerInput {
   /// Fire the echo probe along the aim (when no spell is cast this tick).
   bool probe;
 
+  /// Team ping: 0 none, 1 danger / retreat, 2 attack here, 3 on my way,
+  /// 4 enemy spotted; at world position (pingX, pingY).
+  int ping;
+  double pingX;
+  double pingY;
+
   PlayerInput({
     this.seq = 0,
     this.moveX = 0,
@@ -50,6 +56,9 @@ class PlayerInput {
     this.upgrade = -1,
     this.pick = -1,
     this.probe = false,
+    this.ping = 0,
+    this.pingX = 0,
+    this.pingY = 0,
   });
 
   /// Rounds values exactly as they are transmitted, so that client

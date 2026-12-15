@@ -73,7 +73,7 @@ class GameConfig {
   // Team play
   static const double downedDuration = 15;
   static const double downedHp = 300;
-  static const double reviveTime = 3;
+  static const double reviveTime = 4;
   static const double reviveRange = 95;
   static const double reviveHpFraction = 0.3;
   static const double downedSpeedFactor = 0.35;
@@ -83,16 +83,19 @@ class GameConfig {
   static const double outOfCombatDelay = 4;
 
   /// Global multiplier on player damage (longer fights, gear matters more).
-  static const double damageScale = 0.8;
+  static const double damageScale = 0.7;
 
   /// Killers are revealed to every other team for this long.
-  static const double killRevealTime = 4;
+  static const double killRevealTime = 2.5;
+
+  /// Share of max HP the killer gets back on a definitive elimination.
+  static const double killHeal = 0.15;
 
   /// Égide réactive internal cooldown.
   static const double wardCooldown = 40;
 
   /// Base ultimate cooldown (s); dealing/taking damage shortens it.
-  static const double ultCooldown = 100;
+  static const double ultCooldown = 80;
   static const double ultPerDamageDealt = 0.05;
   static const double ultPerDamageTaken = 0.025;
 
@@ -112,13 +115,13 @@ class GameConfig {
   static const double zoneInitialFraction = 0.74;
 
   static const List<ZonePhase> zonePhases = [
-    // ~15 min in total (average match ~13-15 min).
-    ZonePhase(180, 70, 0.70, 8),
-    ZonePhase(140, 60, 0.48, 15),
-    ZonePhase(110, 50, 0.30, 25),
-    ZonePhase(90, 40, 0.17, 40),
-    ZonePhase(60, 35, 0.07, 60),
-    ZonePhase(40, 30, 0.0, 90),
+    // ~11 min in total, every phase played; edge camping hurts.
+    ZonePhase(120, 60, 0.70, 15),
+    ZonePhase(100, 50, 0.48, 30),
+    ZonePhase(80, 45, 0.30, 50),
+    ZonePhase(60, 40, 0.17, 80),
+    ZonePhase(45, 30, 0.07, 120),
+    ZonePhase(30, 25, 0.0, 200),
   ];
 
   // Echo stones (runestones): channel to reveal nearby enemies to the team.
@@ -135,12 +138,16 @@ class GameConfig {
   static const double probeZoneSpacing = 240;
   static const double probeZoneRadius = 300;
   static const double probeRevealTime = 2.5;
+  static const double probeRange = 2200;
+
+  /// Shared cooldown after drinking a healing potion (no chain-drinking).
+  static const double healPotionCooldown = 20;
 
   // Passive stacks
   static const double stackGate = 0.35; // min delay between two stacks
   static const double chillImmunity = 2.5;
   static const double runeGainGate = 0.4;
-  static const double igniteRadius = 95;
+  static const double igniteRadius = 80;
 
   /// Seconds a queue waits for humans before filling with bots.
   static const double queueWait = 20;
@@ -151,15 +158,18 @@ class GameConfig {
   static const double monsterScalePerMinute = 0.08;
 
   /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.
-  static const List<double> epicFirstSpawn = [180, 300];
+  static const List<double> epicFirstSpawn = [120, 210];
   static const double epicRespawn = 180;
-  static const double epicBuffDuration = 120;
+  static const double epicBuffDuration = 90;
 
   // Levels
-  static const double passiveXpPerSecond = 0.7;
+  static const double passiveXpPerSecond = 1.0;
 
   // ---- lives: one respawn per player while the zone is still large.
-  static const double respawnDelay = 6;
+  static const double respawnDelay = 10;
+
+  /// HP share on respawn (cooldowns are kept).
+  static const double respawnHp = 0.6;
 
   /// Respawns are allowed during the first zone phases only; after that
   /// the spare life becomes a small permanent bonus.
@@ -168,6 +178,20 @@ class GameConfig {
   static const double spareLifeDamage = 0.06;
   static const double killXpBase = 120;
   static const double killXpPerLevel = 30;
+
+  /// Extra kill XP per kill the victim had (bounty).
+  static const double killXpBounty = 40;
+
+  /// Respawn comeback buff: +15% speed for this long.
+  static const double underdogTime = 20;
+  static const double underdogSpeed = 0.15;
+
+  /// Ranged basic attack: the attacker moves at x0.8 for 0.25 s.
+  static const double attackSlowTime = 0.25;
+  static const double attackMoveSlow = 0.8;
+
+  /// Hard CC diminishing returns window after a CC ends.
+  static const double ccResistTime = 1.5;
   static const double xpShareRange = 900;
 
   // Orbs → augment choices

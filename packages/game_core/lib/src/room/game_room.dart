@@ -46,6 +46,9 @@ class GameRoom {
   late final World world;
   final List<RoomMember> members = [];
   final Rng _rng;
+
+  /// Fixed skill for every bot (newcomer matches use easy bots).
+  double? botSkill;
   double _endTimer = 0;
 
   /// Max inputs applied per player and per tick (catch-up after lag).
@@ -90,7 +93,7 @@ class GameRoom {
     final hero = Heroes.byIndex(heroIndex ?? _rng.nextInt(Heroes.all.length));
     final p = world.addPlayer(name, team, hero, isBot: true);
     members.add(RoomMember(p.id, -1,
-        brain: BotBrain(p.id, seed * 131 + p.id, skill: _rng.range(0.35, 0.8))));
+        brain: BotBrain(p.id, seed * 131 + p.id, skill: botSkill ?? _rng.range(0.35, 0.8))));
     return p.id;
   }
 
@@ -224,6 +227,7 @@ class LocalHost {
     required String name,
     required int hero,
     List<int>? botHeroes,
+    bool training = false,
   }) {
     room = GameRoom(seed: seed, mode: mode);
     humanId = room.addHuman(name, hero);
@@ -234,7 +238,22 @@ class LocalHost {
         room.addBot(heroIndex: h);
       }
     }
+    if (training) {
+      // Training ground: idle, unkillable dummies; no zone; jungle kept.
+      final w = room.world;
+      w
+        ..zoneEnabled = false
+        ..endless = true;
+      for (final m in room.members) {
+        if (m.playerId == humanId) continue;
+        m.idle = true;
+        w.trainingDummies.add(m.playerId);
+      }
+    }
   }
+
+  /// Training toggle (see [World.trainingNoCooldowns]).
+  set noCooldowns(bool v) => room.world.trainingNoCooldowns = v;
 
   Uint8List get matchStart => room.matchStartFor(humanId);
 

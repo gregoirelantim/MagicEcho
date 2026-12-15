@@ -138,6 +138,9 @@ class SpellDef {
   /// Melee lunge distance.
   final double lunge;
 
+  /// Telegraph: the spell fires this long after the button (hard CC).
+  final double windup;
+
   /// Heal: radius and lifetime of the temporary bush it grows.
   final double bushRadius;
   final double bushDuration;
@@ -184,6 +187,7 @@ class SpellDef {
     this.chargeDamage = 0,
     this.chargeRange = 0,
     this.lunge = 0,
+    this.windup = 0,
     this.bushRadius = 0,
     this.bushDuration = 0,
     this.silence = 0,
@@ -211,7 +215,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 0.55,
     range: 620,
-    damage: 80,
+    damage: 75,
     radius: 13,
     speed: 780,
   );
@@ -239,7 +243,7 @@ class Spells {
     mana: 30,
     range: 560,
     radius: 125,
-    delay: 0.6,
+    delay: 0.7,
     damage: 210,
   );
   static const meteorRain = SpellDef(
@@ -253,7 +257,7 @@ class Spells {
     delay: 0.4,
     duration: 3,
     tick: 0.5,
-    damage: 90,
+    damage: 75,
   );
 
   // ------------------------------------------------------------- Glacius
@@ -265,7 +269,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 0.45,
     range: 660,
-    damage: 55,
+    damage: 72,
     radius: 10,
     speed: 1080,
   );
@@ -276,7 +280,7 @@ class Spells {
         'Crée un mur qui bloque tout. Relancer : le mur explose et applique Givre.',
     kind: SpellKind.wall,
     aim: AimShape.wall,
-    cooldown: 12,
+    cooldown: 10,
     mana: 25,
     range: 460,
     length: 300,
@@ -296,7 +300,7 @@ class Spells {
     mana: 28,
     range: 390,
     angle: 70 * math.pi / 180,
-    damage: 110,
+    damage: 145,
     effect: StatusEffect.slow,
     effectPower: 0.5,
     effectDuration: 2,
@@ -310,9 +314,10 @@ class Spells {
     range: 720,
     radius: 18,
     speed: 1150,
-    damage: 160,
+    damage: 200,
     effect: StatusEffect.freeze,
     effectDuration: 1.5,
+    windup: 0.2,
   );
 
   // --------------------------------------------------------------- Sylve
@@ -337,12 +342,13 @@ class Spells {
     cooldown: 9,
     mana: 28,
     range: 560,
-    damage: 70,
+    damage: 90,
     radius: 22,
     speed: 900,
     pierce: true,
     effect: StatusEffect.root,
-    effectDuration: 1.2,
+    effectDuration: 1.4,
+    windup: 0.2,
   );
   static const bloom = SpellDef(
     id: 'bloom',
@@ -367,7 +373,7 @@ class Spells {
         'Devient une bête : griffes qui volent la vie, vitesse et armure pendant 8 s.',
     kind: SpellKind.transform,
     aim: AimShape.self,
-    duration: 8,
+    duration: 10,
     amount: 0.3,
     amount2: 0.3,
   );
@@ -376,17 +382,18 @@ class Spells {
   static const shadowBlade = SpellDef(
     id: 'shadow_blade',
     name: "Lame d'ombre",
-    description: 'Attaque de mêlée rapide qui bondit vers la cible et ralentit (−30 %).',
+    description: 'Attaque de mêlée rapide qui bondit vers la cible, ralentit (−30 %) et vole 12 % des dégâts. Dans le dos : +50 %.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.45,
     range: 100,
     angle: 120 * math.pi / 180,
-    damage: 92,
+    damage: 98,
     lunge: 85,
     effect: StatusEffect.slow,
     effectPower: 0.3,
     effectDuration: 1.0,
+    lifeSteal: 0.12,
   );
   static const shadowStep = SpellDef(
     id: 'shadow_step',
@@ -395,9 +402,9 @@ class Spells {
         'Téléportation courte qui laisse une ombre. Relancer : revenir à l\'ombre.',
     kind: SpellKind.blink,
     aim: AimShape.circle,
-    cooldown: 8,
+    cooldown: 6.5,
     mana: 20,
-    range: 320,
+    range: 360,
     radius: 30,
     recast: 3,
   );
@@ -412,7 +419,7 @@ class Spells {
     cooldown: 14,
     mana: 25,
     duration: 4,
-    amount: 0.25,
+    amount: 0.4,
     amount2: 40,
     silence: 1.2,
   );
@@ -427,8 +434,8 @@ class Spells {
     radius: 16,
     speed: 1000,
     damage: 50,
-    amount: 120,
-    amount2: 0.35,
+    amount: 150,
+    amount2: 0.45,
     effect: StatusEffect.mark,
     effectDuration: 3,
   );
@@ -441,12 +448,12 @@ class Spells {
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.75,
-    range: 118,
+    range: 110,
     angle: 140 * math.pi / 180,
-    damage: 105,
-    lunge: 70,
+    damage: 90,
+    lunge: 55,
     effect: StatusEffect.slow,
-    effectPower: 0.2,
+    effectPower: 0.15,
     effectDuration: 0.8,
   );
   static const runicCharge = SpellDef(
@@ -462,7 +469,8 @@ class Spells {
     radius: 44,
     damage: 90,
     effect: StatusEffect.stun,
-    effectDuration: 0.7,
+    effectDuration: 0.5,
+    windup: 0.2,
   );
   static const bulwark = SpellDef(
     id: 'bulwark',
@@ -486,7 +494,7 @@ class Spells {
     range: 260,
     radius: 210,
     delay: 0.35,
-    damage: 210,
+    damage: 165,
     effect: StatusEffect.stun,
     effectDuration: 1.3,
   );
@@ -504,8 +512,8 @@ class Spells {
     radius: 10,
     speed: 1280,
     chargeable: true,
-    chargeTime: 1.0,
-    chargeDamage: 0.8,
+    chargeTime: 0.8,
+    chargeDamage: 1.5,
     chargeRange: 0.35,
   );
   static const volley = SpellDef(
@@ -518,7 +526,7 @@ class Spells {
     mana: 28,
     range: 560,
     angle: 44 * math.pi / 180,
-    damage: 58,
+    damage: 64,
     radius: 10,
     speed: 1150,
     count: 5,
@@ -529,7 +537,7 @@ class Spells {
     description: 'Esquive rapide. La flèche suivante est chargée à fond.',
     kind: SpellKind.dash,
     aim: AimShape.line,
-    cooldown: 5.5,
+    cooldown: 5,
     mana: 16,
     range: 210,
     duration: 0.18,
@@ -561,7 +569,7 @@ class Spells {
     cooldown: 0.5,
     range: 115,
     angle: 110 * math.pi / 180,
-    damage: 100,
+    damage: 110,
     lunge: 75,
     lifeSteal: 0.3,
   );
@@ -575,7 +583,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 0.5,
     range: 540,
-    damage: 74,
+    damage: 80,
     radius: 11,
     speed: 1250,
   );
@@ -641,8 +649,8 @@ class Spells {
     cooldown: 8,
     mana: 30,
     range: 720,
-    damage: 150,
-    radius: 34,
+    damage: 125,
+    radius: 28,
     speed: 650,
     pierce: true,
   );
@@ -655,11 +663,12 @@ class Spells {
     cooldown: 11,
     mana: 35,
     range: 800,
-    damage: 120,
+    damage: 140,
     radius: 18,
     speed: 1150,
     effect: StatusEffect.stun,
     effectDuration: 0.9,
+    windup: 0.2,
   );
   static const brambles = SpellDef(
     id: 'brambles',
@@ -672,7 +681,7 @@ class Spells {
     range: 600,
     radius: 150,
     delay: 0.5,
-    damage: 110,
+    damage: 130,
     effect: StatusEffect.slow,
     effectPower: 0.45,
     effectDuration: 2,
@@ -722,6 +731,7 @@ class Spells {
     speed: 1300,
     effect: StatusEffect.root,
     effectDuration: 1.1,
+    windup: 0.2,
   );
   static const glassStep = SpellDef(
     id: 'glass_step',

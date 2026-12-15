@@ -222,9 +222,10 @@ class MapGenerator {
 
   // ---------------------------------------------------------------- props
 
-  bool _propFree(double x, double y, double r) {
+  bool _propFree(double x, double y, double r, {bool ignoreLairs = false}) {
     if (_blocked(x, y, r, 18)) return false;
-    if (_nearSpawn(x, y, 300) || _nearLair(x, y, 420) || _nearCamp(x, y, 150)) return false;
+    if (_nearSpawn(x, y, 300) || (!ignoreLairs && _nearLair(x, y, 420)) || _nearCamp(x, y, 150)) return false;
+    if (ignoreLairs && _nearLair(x, y, 250)) return false;
     if (_nearLoot(x, y, 70)) return false;
     for (final p in _props) {
       if (dist(x, y, p.x, p.y) < 240) return false;
@@ -273,6 +274,20 @@ class MapGenerator {
       if (!_propFree(x, y, Props.radius[2])) continue;
       _addProp(PropType.seerBloom, x, y);
       placed++;
+    }
+    // Objectives: two crystals and a blast bulb around each epic lair, so
+    // boss fights have tools to steal, zone or escape.
+    for (final l in _lairs) {
+      var k = 0;
+      for (var t = 0; t < 40 && k < 3; t++) {
+        final a = rng.angle();
+        final d = rng.range(280, 380);
+        final x = l.x + math.cos(a) * d, y = l.y + math.sin(a) * d;
+        final type = k < 2 ? PropType.unstableCrystal : PropType.blastBulb;
+        if (!_propFree(x, y, Props.radius[type.index], ignoreLairs: true)) continue;
+        _addProp(type, x, y);
+        k++;
+      }
     }
     // Unstable crystals in the open, along the paths between areas.
     placed = 0;

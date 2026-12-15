@@ -81,6 +81,24 @@ class PlayerSim {
 
     final canAct = p.canAct;
 
+    // Telegraphed spell: fires when the wind-up ends (cancelled by CC).
+    if (p.windupTimer > 0) {
+      if (!canAct || p.silenceTimer > 0) {
+        p
+          ..windupTimer = 0
+          ..windupSlot = -1;
+      } else {
+        p.windupTimer -= dt;
+        if (p.windupTimer <= 0) {
+          final w = PlayerInput(cast: p.windupSlot, aimX: p.windupAimX, aimY: p.windupAimY);
+          p
+            ..windupTimer = 0
+            ..windupSlot = -1;
+          _tryCast(p, w, col, sink, released: true);
+        }
+      }
+    }
+
     // Charging (hold basic attack).
     final basic = p.spellFor(0);
     if (basic.chargeable && inp.charging && canAct && p.cooldowns[0] <= 0) {
@@ -98,7 +116,8 @@ class PlayerSim {
         inp.use < p.consumables.length &&
         canAct &&
         p.channel == Channel.none &&
-        p.consumables[inp.use] >= 0) {
+        p.consumables[inp.use] >= 0 &&
+        !(p.healPotionCooldown > 0 && Items.byIndex(p.consumables[inp.use]).effect == ConsumableEffect.heal)) {
       p.channel = Channel.potion;
       p.channelTime = 0;
       p.channelTotal = GameConfig.potionTime;
@@ -109,7 +128,7 @@ class PlayerSim {
       sink?.onInteract(p);
     }
 
-    if (inp.cast >= 0 && inp.cast <= 5 && canAct && p.dashTimer <= 0) {
+    if (inp.cast >= 0 && inp.cast <= 5 && canAct && p.dashTimer <= 0 && p.windupTimer <= 0) {
       _tryCast(p, inp, col, sink);
     }
 
@@ -121,12 +140,21 @@ class PlayerSim {
       if (p.cooldowns[i] > 0) p.cooldowns[i] = math.max(0, p.cooldowns[i] - dt);
     }
     if (p.probeCooldown > 0) p.probeCooldown = math.max(0, p.probeCooldown - dt);
+    if (p.underdogTimer > 0) p.underdogTimer = math.max(0, p.underdogTimer - dt);
+    if (p.attackSlowTimer > 0) p.attackSlowTimer = math.max(0, p.attackSlowTimer - dt);
+    if (p.ccResistTimer > 0) p.ccResistTimer = math.max(0, p.ccResistTimer - dt);
+    if (p.healPotionCooldown > 0) p.healPotionCooldown = math.max(0, p.healPotionCooldown - dt);
     p.castAnim += dt;
     if (p.combatTimer > 0) p.combatTimer -= dt;
     if (p.active && p.mana < p.maxMana) {
       p.mana = math.min(p.maxMana, p.mana + p.manaRegen * dt);
     }
-    if (p.stealthTimer > 0) p.stealthTimer -= dt;
+    if (p.stealthTimer > 0) {
+      p.stealthTimer -= dt;
+      if (p.stealthTimer <= 0 && p.hero.passive.kind == PassiveKind.execute) p.veilArmorTimer = 1.5;
+    }
+    if (p.veilArmorTimer > 0) p.veilArmorTimer = math.max(0, p.veilArmorTimer - dt);
+    if (p.stepMarkTimer > 0) p.stepMarkTimer = math.max(0, p.stepMarkTimer - dt);
     if (p.strikeWindow > 0) p.strikeWindow -= dt;
     if (p.hero.passive.kind == PassiveKind.camouflage && p.camo < 30) {
       p.camo += dt;
@@ -144,8 +172,7 @@ class PlayerSim {
     }
   }
 
-  static void _tryCast(
-      Player p, PlayerInput inp, Collider col, CastSink? sink) {
+  static void _tryCast(Player p, PlayerInput inp, Collider col, CastSink? sink, {bool released = false}) {
     final slot = inp.cast;
     if (slot == 4 && p.echoSpell < 0) return;
     if (!p.learned(slot)) return;
@@ -177,6 +204,19 @@ class PlayerSim {
     final manaCost = p.manaCost(slot);
     if (manaCost > p.mana) return;
 
+    if (spell.windup > 0 && !released) {
+      p
+        ..windupTimer = spell.windup
+        ..windupSlot = slot
+        ..windupAimX = inp.aimX
+        ..windupAimY = inp.aimY
+        ..castAnim = 0
+        ..castSlot = slot;
+      final l = math.sqrt(inp.aimX * inp.aimX + inp.aimY * inp.aimY);
+      if (l >= 1) p.aim = math.atan2(inp.aimY, inp.aimX);
+      return;
+    }
+
     // Aim.
     final ax = inp.aimX, ay = inp.aimY;
     final len = math.sqrt(ax * ax + ay * ay);
@@ -194,6 +234,7 @@ class PlayerSim {
         : maxRange;
     final tx = p.x + dirX * dist, ty = p.y + dirY * dist;
     p.aim = math.atan2(dirY, dirX);
+    if (slot == 0 && spell.kind != SpellKind.melee) p.attackSlowTimer = GameConfig.attackSlowTime;
 
     // Costs.
     if (slot == 3) {
@@ -214,6 +255,7 @@ class PlayerSim {
     if (!keepsStealth && p.stealthTimer > 0) {
       p.stealthTimer = 0;
       p.strikeWindow = 1.0;
+      if (p.hero.passive.kind == PassiveKind.execute) p.veilArmorTimer = 1.5;
     }
     // Vesper's glass step keeps the camouflage: reposition, then ambush.
     final keepsCamo = spell.id == Spells.glassStep.id;
@@ -233,7 +275,7 @@ class PlayerSim {
     var empowered = false;
     if (slot == 0 &&
         p.hero.passive.kind == PassiveKind.runes &&
-        p.runes >= PassiveDef.maxStacks) {
+        p.runes >= PassiveDef.maxStacks - (p.has(Items.sigBrann) ? 1 : 0)) {
       empowered = true;
       p.runes = 0;
     }
@@ -251,7 +293,17 @@ class PlayerSim {
           p.fullCharge = true;
         }
       case SpellKind.blink:
+        if (spell.id == Spells.shadowStep.id && p.has(Items.sigUmbra)) p.cooldowns[5] = 0;
         var bx = tx, by = ty;
+        // Umbra: after a Void Kunai hit, Shadow Step lands behind the target.
+        if (spell.id == Spells.shadowStep.id &&
+            p.stepMarkTimer > 0 &&
+            math.sqrt((p.stepMarkX - p.x) * (p.stepMarkX - p.x) + (p.stepMarkY - p.y) * (p.stepMarkY - p.y)) <= 620) {
+          bx = p.stepMarkX;
+          by = p.stepMarkY;
+          p.aim = math.atan2(by - p.y, bx - p.x);
+          p.stepMarkTimer = 0;
+        }
         for (var i = 0; i < 40 && col.blocked(bx, by, p.radius); i++) {
           bx -= dirX * 10;
           by -= dirY * 10;
@@ -273,7 +325,9 @@ class PlayerSim {
         p.buffTimer = spell.duration;
         p.buffSpell = spell.index;
       case SpellKind.transform:
-        p.formTimer = spell.duration;
+        p.formTimer = spell.duration + (p.has(Items.sigSylve) ? 4 : 0);
+        // Sylve's beast form: a burst of sap on the way in.
+        p.hp = math.min(p.maxHp, p.hp + p.maxHp * 0.15);
       case SpellKind.barrier:
         p.barrierTimer = spell.duration;
       case SpellKind.melee:
