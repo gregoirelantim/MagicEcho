@@ -22,12 +22,12 @@ import '../ui/controls.dart' show ControlsLayout;
 
 /// Visible world height in world units (same on every device: fairness).
 /// World units of view height (Wild Rift-like size: heroes read big).
-const double kViewHeight = 630;
+const double kViewHeight = 720;
 
 /// Heroes and monsters are drawn bigger than their colliders (like MOBA
 /// models standing up over their hitbox): readable at a glance on a phone.
-const double kHeroArtScale = 1.5;
-const double kMonsterArtScale = 1.3;
+const double kHeroArtScale = 1.9;
+const double kMonsterArtScale = 1.6;
 
 /// Extra height of the overhead bars / floating texts for the bigger art.
 const double kHeadLift = (kHeroArtScale - 1) * 46;
