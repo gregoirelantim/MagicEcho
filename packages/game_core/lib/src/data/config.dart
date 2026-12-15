@@ -74,6 +74,14 @@ class GameConfig {
   static const double downedDuration = 15;
   static const double downedHp = 300;
   static const double reviveTime = 4;
+
+  /// Écho de ralliement: a teammate stands on the fallen ally's echo this
+  /// long (damage resets it) to bring them back, once per player per match.
+  static const double rallyTime = 2;
+
+  /// An enemy who already holds an echo destroys an ally echo by standing
+  /// on it this long.
+  static const double rallyDenyTime = 1;
   static const double reviveRange = 95;
   static const double reviveHpFraction = 0.3;
   static const double downedSpeedFactor = 0.35;
@@ -119,9 +127,9 @@ class GameConfig {
     ZonePhase(120, 60, 0.70, 15),
     ZonePhase(100, 50, 0.48, 30),
     ZonePhase(80, 45, 0.30, 50),
-    ZonePhase(60, 40, 0.17, 80),
-    ZonePhase(45, 30, 0.07, 120),
-    ZonePhase(30, 25, 0.0, 200),
+    ZonePhase(45, 40, 0.17, 80),
+    ZonePhase(30, 30, 0.07, 120),
+    ZonePhase(20, 25, 0.0, 200),
   ];
 
   // Echo stones (runestones): channel to reveal nearby enemies to the team.
@@ -166,14 +174,14 @@ class GameConfig {
   static const double passiveXpPerSecond = 1.0;
 
   // ---- lives: one respawn per player while the zone is still large.
-  static const double respawnDelay = 10;
+  static const double respawnDelay = 14;
 
   /// HP share on respawn (cooldowns are kept).
   static const double respawnHp = 0.6;
 
   /// Respawns are allowed during the first zone phases only; after that
   /// the spare life becomes a small permanent bonus.
-  static const int respawnPhases = 2;
+  static const int respawnPhases = 1;
   static const double spareLifeHp = 0.08;
   static const double spareLifeDamage = 0.06;
   static const double killXpBase = 120;

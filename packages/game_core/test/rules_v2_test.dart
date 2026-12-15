@@ -62,4 +62,66 @@ void main() {
     }
     expect(seen, isTrue);
   });
+
+  test('écho de ralliement: 2 s channel, once per player, enemies deny it', () {
+    final map = MapGenerator.generate(9, size: GameMode.duos.mapSize, spawns: 16);
+    final w = World(map: map, mode: GameMode.duos, seed: 9)..jungleEnabled = false;
+    final a = w.addPlayer('A', 0, Heroes.glacius);
+    final b = w.addPlayer('B', 0, Heroes.pyra);
+    final c = w.addPlayer('C', 1, Heroes.kael);
+    void step() {
+      w.beginTick();
+      for (final p in w.players) {
+        w.applyInput(p, PlayerInput());
+      }
+      w.update();
+    }
+
+    while (!w.started) {
+      step();
+    }
+    LootDrop echoOf(Player owner, double x, double y) {
+      final l = LootDrop(w.nextId(), LootDrop.echo, owner.hero.ultimate.index, x, y, hero: owner.hero.index, owner: owner.id);
+      w.loot.add(l);
+      return l;
+    }
+
+    b
+      ..alive = false
+      ..respawnTimer = 0;
+    final l = echoOf(b, a.x, a.y);
+    for (var i = 0; i < 30; i++) {
+      step(); // 1 s: not yet
+    }
+    expect(b.alive, isFalse);
+    expect(w.loot.contains(l), isTrue);
+    for (var i = 0; i < 35; i++) {
+      step();
+    }
+    expect(b.alive, isTrue);
+    expect(b.rallyUsed, isTrue);
+    expect(w.loot.contains(l), isFalse);
+
+    // Once per match: a second echo is a plain echo pickup.
+    b
+      ..alive = false
+      ..respawnTimer = 0;
+    echoOf(b, a.x, a.y);
+    step();
+    expect(b.alive, isFalse);
+    expect(a.echoSpell, b.hero.ultimate.index);
+
+    // An enemy already holding an echo destroys an ally echo in 1 s.
+    final d = w.addPlayer('D', 0, Heroes.sylve);
+    d
+      ..alive = false
+      ..respawnTimer = 0;
+    c.echoSpell = Heroes.kael.ultimate.index;
+    final l2 = echoOf(d, c.x, c.y);
+    for (var i = 0; i < 35; i++) {
+      step();
+    }
+    expect(w.loot.contains(l2), isFalse);
+    expect(d.alive, isFalse);
+  });
 }

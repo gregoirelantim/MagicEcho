@@ -235,9 +235,23 @@ class World implements CastSink {
 
   // ================================================================ casts
 
+  /// Spell whose "empowered basic" bonus applies to the hits being resolved
+  /// right now (-1 none): one charge is spent per swing / projectile, then
+  /// every target of that swing gets the bonus.
+  int _empowerNow = -1;
+
+  int _takeEmpower(Player p) {
+    if (p.empowerCharges <= 0 || p.empowerTimer <= 0 || p.empowerSpell < 0) return -1;
+    p.empowerCharges--;
+    final s = p.empowerSpell;
+    if (p.empowerCharges <= 0) p.empowerTimer = 0;
+    return s;
+  }
+
   @override
   void onCast(Player p, CastInfo c) {
     final spell = c.spell;
+    final emp = c.slot == 0 ? _takeEmpower(p) : -1;
     events.add(GameEvent(EventType.cast,
         a: p.id,
         x: c.originX,
@@ -250,6 +264,7 @@ class World implements CastSink {
     switch (spell.kind) {
       case SpellKind.projectile:
         _spawnProjectile(p, spell, c.dirX, c.dirY, mul, c.charge, c.seq);
+        if (emp >= 0) projectiles.last.empower = emp;
       case SpellKind.volley:
         final n = math.max(1, spell.count);
         for (var i = 0; i < n; i++) {
@@ -265,6 +280,7 @@ class World implements CastSink {
           events.add(GameEvent(EventType.runeStrike,
               a: p.id, x: p.x, y: p.y, value: c.angle));
         }
+        _empowerNow = emp;
         for (final t in players) {
           if (!_isEnemy(p, t)) continue;
           if (!inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) {
@@ -281,6 +297,7 @@ class World implements CastSink {
               a: t.id, x: t.x, y: t.y, extra: spell.index));
         }
         this._monstersCone(p, c.angle, spell.angle, range, dmg, spell, basic: c.slot == 0);
+        _empowerNow = -1;
         this._propsCone(p, c.angle, spell.angle, range);
       case SpellKind.cone:
         for (final t in players) {
@@ -655,7 +672,9 @@ class World implements CastSink {
             dmg *= 1 + passive.b;
           }
           final spell = pr.def;
+          _empowerNow = pr.empower;
           _hit(owner, t, spell, dmg);
+          _empowerNow = -1;
           final bonus = spell.effect == StatusEffect.root && owner.has(Items.sigSylve) ? 0.4 : 0.0;
           _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration + bonus);
           if (pr.maxHits == 2 && owner.has(Items.sigKael)) _applyEffect(owner, t, StatusEffect.root, 0, 0.6);
@@ -689,7 +708,9 @@ class World implements CastSink {
             if (passive.kind == PassiveKind.longshot && pr.traveled >= passive.a) {
               dmg *= 1 + passive.b;
             }
+            _empowerNow = pr.empower;
             this._hitMonster(owner, m, dmg, pr.def, basic: pr.def.index == owner.hero.basic.index);
+            _empowerNow = -1;
             events.add(GameEvent(EventType.hit, a: -1, x: pr.x, y: pr.y, extra: pr.spell));
             if (pr.pierce) {
               pr.hits.add(m.id);
@@ -902,7 +923,7 @@ class World implements CastSink {
       if (p.active) {
         if (patch >= 0 && p.hero.passive.kind == PassiveKind.sap) {
           final inCombat = time - p.lastDamageTime < GameConfig.outOfCombatDelay;
-          p.hp = math.min(p.maxHp, p.hp + p.maxHp * p.hero.passive.a * (inCombat ? 0.5 : 1) * dt);
+          if (!inCombat) p.hp = math.min(p.maxHp, p.hp + p.maxHp * p.hero.passive.a * dt);
         }
         // Umbra's Shadow Step target (behind the kunai'd enemy).
         if (p.stepMarkTimer > 0) {
@@ -1056,7 +1077,61 @@ class World implements CastSink {
     }
   }
 
+  /// Is [mate] (the owner of an echo) waiting for an Écho de ralliement?
+  bool _rallyable(Player? mate) =>
+      mate != null &&
+      mode.teamSize > 1 &&
+      !ended &&
+      !mate.alive &&
+      mate.respawnTimer <= 0 &&
+      mate.placement == 0 &&
+      !mate.rallyUsed;
+
+  void _updateRallies() {
+    for (var i = loot.length - 1; i >= 0; i--) {
+      final l = loot[i];
+      if (l.kind != LootDrop.echo || l.owner < 0) continue;
+      final mate = _byId[l.owner];
+      if (!_rallyable(mate)) {
+        l
+          ..rally = 0
+          ..deny = 0;
+        continue;
+      }
+      Player? helper;
+      var denier = false;
+      for (final p in players) {
+        if (!p.active || dist2(p.x, p.y, l.x, l.y) > sqr(GameConfig.pickupRadius)) continue;
+        if (p.team == mate!.team) {
+          // Taking damage interrupts the channel.
+          if (time - p.lastDamageTime > 0.3) helper ??= p;
+        } else if (p.echoSpell >= 0) {
+          denier = true;
+        }
+      }
+      l.deny = denier ? l.deny + dt : 0;
+      if (l.deny >= GameConfig.rallyDenyTime) {
+        loot.removeAt(i);
+        continue;
+      }
+      l.rally = helper != null ? l.rally + dt : 0;
+      if (helper != null && l.rally >= GameConfig.rallyTime) {
+        final m = mate!;
+        _respawn(m);
+        final (rx, ry) = map.pushOut(l.x, l.y, m.radius);
+        m
+          ..x = rx
+          ..y = ry
+          ..hp = m.maxHp * 0.4
+          ..rallyUsed = true;
+        events.add(GameEvent(EventType.revived, a: m.id, b: helper.id, x: rx, y: ry));
+        loot.removeAt(i);
+      }
+    }
+  }
+
   void _updatePickups() {
+    _updateRallies();
     for (final p in players) {
       if (!p.active) continue;
       for (var i = loot.length - 1; i >= 0; i--) {
@@ -1080,19 +1155,10 @@ class World implements CastSink {
       return true;
     }
     if (l.kind == LootDrop.echo) {
-      // Team modes: a teammate's echo brings them back (Écho de ralliement).
+      // Team modes: a fallen teammate's echo is channelled, not picked up
+      // (Écho de ralliement, see _updateRallies).
       final mate = l.owner >= 0 ? _byId[l.owner] : null;
-      if (mate != null && mate != p && mate.team == p.team && !mate.alive && mate.respawnTimer <= 0 &&
-          mate.placement == 0 && mode.teamSize > 1 && !ended) {
-        _respawn(mate);
-        final (rx, ry) = map.pushOut(l.x, l.y, mate.radius);
-        mate
-          ..x = rx
-          ..y = ry
-          ..hp = mate.maxHp * 0.4;
-        events.add(GameEvent(EventType.revived, a: mate.id, b: p.id, x: rx, y: ry));
-        return true;
-      }
+      if (mate != null && mate.team == p.team && _rallyable(mate)) return false;
       if (p.echoSpell >= 0) return false;
       p.echoSpell = l.index;
       events.add(GameEvent(EventType.echoPickup,
@@ -1411,13 +1477,12 @@ class World implements CastSink {
         }
       }
       // Ability-empowered basic attack (Wild Rift style).
-      if (basic && src.empowerCharges > 0 && src.empowerTimer > 0 && src.empowerSpell >= 0) {
-        final e = Spells.byIndex(src.empowerSpell);
-        amt *= 1 + e.empowerBasic;
-        src.empowerCharges--;
-        if (src.empowerCharges <= 0) src.empowerTimer = 0;
+      if (basic && _empowerNow >= 0) {
+        final e = Spells.byIndex(_empowerNow);
+        final bonus = amt * e.empowerBasic;
+        amt += bonus;
         if (e.empowerSlow > 0) _applyEffect(src, t, StatusEffect.slow, e.empowerSlow, e.empowerSlowTime);
-        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: amt, extra: 3));
+        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
       }
       // Glacius: +20% to frozen targets.
       if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;

@@ -71,7 +71,7 @@ class BotBrain {
     var bestScore = double.infinity;
     for (final p in w.players) {
       if (!p.alive || p.team == me.team) continue;
-      if (!Vision.teamSees(team, me.team, p)) continue;
+      if (!Vision.teamSees(team, me.team, p, w.map)) continue;
       final d = dist(me.x, me.y, p.x, p.y);
       // Focus fire: a low-HP enemy is worth a few more steps (better bots).
       final score = d + (p.hp / p.maxHp) * 260 * skill;
@@ -136,6 +136,17 @@ class BotBrain {
     }
     if (engage && enemy != null) {
       _fight(w, me, enemy, ed, inp, hpFrac, dt);
+      // Low in a fight: drink a heal potion (a cast would cancel it).
+      if (hpFrac < 0.35 && me.channel == Channel.none && me.healPotionCooldown <= 0) {
+        final slot = _potionSlot(me, ConsumableEffect.heal);
+        if (slot >= 0 && Items.byIndex(me.consumables[slot]).effect == ConsumableEffect.heal) {
+          inp
+            ..use = slot
+            ..cast = -1;
+        }
+      } else if (me.channel == Channel.potion) {
+        inp.cast = -1;
+      }
       return _finish(me, inp);
     }
     _chargeTicks = 0;
@@ -222,6 +233,21 @@ class BotBrain {
       }
     }
 
+    // Écho de ralliement: go and stand on a fallen teammate's echo.
+    if (w.mode.teamSize > 1) {
+      for (final l in w.loot) {
+        if (l.kind != LootDrop.echo || l.owner < 0) continue;
+        final o = w.byId(l.owner);
+        if (o == null || o.team != me.team || o.alive || o.respawnTimer > 0 || o.placement != 0 || o.rallyUsed) {
+          continue;
+        }
+        if (dist(me.x, me.y, l.x, l.y) > 1600) continue;
+        _setGoal(l.x, l.y, force: dist(_goalX, _goalY, l.x, l.y) > 10);
+        _moveTo(w, me, inp, l.x, l.y, dt);
+        return _finish(me, inp);
+      }
+    }
+
     // Loot / chests in sight.
     final vr = me.visionRadius;
     double bestD = vr;
@@ -299,6 +325,10 @@ class BotBrain {
           bestLvl = l;
           best = i;
         }
+      }
+      // The hero's signature augment always wins.
+      for (var i = 0; i < me.augChoices.length; i++) {
+        if (Items.augments[me.augChoices[i]].hero == me.hero.index) best = i;
       }
       inp.pick = best;
     }
@@ -416,7 +446,7 @@ class BotBrain {
   void _fight(World w, Player me, Player e, double d, PlayerInput inp,
       double hpFrac, double dt) {
     final hero = me.hero;
-    final pref = hero.preferredRange;
+    final pref = me.transformed ? 70.0 : hero.preferredRange;
     final (evx, evy) = _vel[e.id] ?? (0.0, 0.0);
 
     // Movement.
@@ -436,6 +466,23 @@ class BotBrain {
         _moveDir(w, me, inp, ox == 0 && oy == 0 ? 1 : ox, oy);
         _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
         return;
+      }
+    }
+    // Strafe out of the line of a telegraphed spell (wind-up) aimed at us.
+    if (e.windupTimer > 0 && e.windupSlot >= 0) {
+      final al = math.sqrt(e.windupAimX * e.windupAimX + e.windupAimY * e.windupAimY);
+      if (al > 1) {
+        final lx = e.windupAimX / al, ly = e.windupAimY / al;
+        final rx = me.x - e.x, ry = me.y - e.y;
+        final along = rx * lx + ry * ly;
+        final perp = rx * -ly + ry * lx;
+        final reach = e.spellFor(e.windupSlot).range + 60;
+        if (along > 0 && along < reach && perp.abs() < 110 && rng.nextDouble() < 0.3 + skill * 0.6) {
+          final side = perp >= 0 ? 1.0 : -1.0;
+          _moveDir(w, me, inp, -ly * side, lx * side);
+          _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
+          return;
+        }
       }
     }
     // Assassin: do not walk in visibly; open with Veil or a Kunai.

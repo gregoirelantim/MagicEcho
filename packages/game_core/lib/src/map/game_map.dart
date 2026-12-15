@@ -188,6 +188,43 @@ class GameMap {
     return hit;
   }
 
+  /// Does a wall, rock or pillar cut the sight line between two points?
+  /// (Tree trunks and crates do not block vision.)
+  bool sightBlocked(double x1, double y1, double x2, double y2) {
+    var hit = false;
+    forEachNear(math.min(x1, x2), math.min(y1, y2), math.max(x1, x2), math.max(y1, y2), (o) {
+      if (hit) return;
+      switch (o.style) {
+        case ObstacleStyle.wall:
+          if (_segHitsRect(x1, y1, x2, y2, o.x - o.hw, o.y - o.hh, o.x + o.hw, o.y + o.hh)) hit = true;
+        case ObstacleStyle.rock || ObstacleStyle.pillar:
+          if (segPointDist2(x1, y1, x2, y2, o.x, o.y) < o.r * o.r) hit = true;
+        default:
+      }
+    });
+    return hit;
+  }
+
+  static bool _segHitsRect(double x1, double y1, double x2, double y2,
+      double minX, double minY, double maxX, double maxY) {
+    var t0 = 0.0, t1 = 1.0;
+    final dx = x2 - x1, dy = y2 - y1;
+    bool clip(double p, double q) {
+      if (p == 0) return q >= 0;
+      final t = q / p;
+      if (p < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+      return true;
+    }
+
+    return clip(-dx, x1 - minX) && clip(dx, maxX - x1) && clip(-dy, y1 - minY) && clip(dy, maxY - y1) && t0 <= t1;
+  }
+
   static bool circleHitsObstacle(Obstacle o, double x, double y, double r) {
     if (o.isRect) {
       final cx = clampD(x, o.x - o.hw, o.x + o.hw);

@@ -340,7 +340,7 @@ class PlayerSim {
       case SpellKind.transform:
         p.formTimer = spell.duration + (p.has(Items.sigSylve) ? 4 : 0);
         // Sylve's beast form: a burst of sap on the way in.
-        p.hp = math.min(p.maxHp, p.hp + p.maxHp * 0.15);
+        p.hp = math.min(p.maxHp, p.hp + p.maxHp * 0.10);
       case SpellKind.barrier:
         p.barrierTimer = spell.duration;
       case SpellKind.melee:
@@ -436,7 +436,11 @@ class PlayerSim {
         col.resolve(p.x + mx * speed * dt, p.y + my * speed * dt, p.radius);
     p.x = nx;
     p.y = ny;
-    if (!p.aiming && p.castAnim > 0.4 && p.chargeTime <= 0) {
+    // Facing returns to the move direction only some time after a cast:
+    // 0.7 s after a basic (no 180° flip between kited attacks), never while
+    // the attack is held.
+    final hold = p.castSlot == 0 ? 0.7 : 0.4;
+    if (!p.aiming && !inp.charging && p.castAnim > hold && p.chargeTime <= 0) {
       p.aim = math.atan2(my, mx);
     }
     if (ml > 0.2 &&

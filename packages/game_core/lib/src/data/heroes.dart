@@ -215,8 +215,8 @@ class Heroes {
       kind: PassiveKind.sap,
       name: 'Sève',
       description:
-          'Dans un buisson : régénère 2,5 % de ses PV par seconde et se déplace 15 % plus vite.',
-      a: 0.025,
+          'Dans un buisson : régénère 2 % de ses PV par seconde hors combat et se déplace 15 % plus vite.',
+      a: 0.02,
       b: 0.15,
     ),
     basic: Spells.thorn,
@@ -242,18 +242,18 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 1120,
+    maxHp: 1150,
     speed: 270,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.execute,
       name: 'Lames du néant',
       description:
-          '20 % de chances de coup critique. Depuis l\'invisibilité : +60 % de chances '
-          'de critique, et le bonus critique devient des dégâts bruts (ignore boucliers '
+          'Pas de coups critiques : ses attaques dans le dos infligent +50 %. '
+          'Depuis l\'invisibilité, l\'attaque inflige +80 % en dégâts bruts (ignore boucliers '
           'et réductions). Chaque mise à terre réinitialise Pas de l\'ombre et Voile.',
-      a: 0.6, // crit chance from stealth
-      b: 0.8, // crit bonus (true damage from stealth)
+      a: 0.6, // unused (no crits)
+      b: 0.8, // true-damage bonus of the strike from stealth
     ),
     basic: Spells.shadowBlade,
     spell1: Spells.shadowStep,
@@ -321,7 +321,7 @@ class Heroes {
       kind: PassiveKind.longshot,
       name: 'Œil de lynx',
       description:
-          'Les flèches qui touchent après 450 unités de vol infligent 25 % de dégâts en plus.',
+          'Les flèches qui touchent après 450 unités de vol infligent 30 % de dégâts en plus.',
       a: 450,
       b: 0.30,
     ),

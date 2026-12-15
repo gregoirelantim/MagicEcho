@@ -1,6 +1,7 @@
 part of 'world.dart';
 
 /// Ranged monster attack in flight (unavoidable, short travel).
+/// Ranged monster bolt: homing (always hits its target, Wild Rift style).
 class _Bolt {
   final int monster;
   final int target;
@@ -233,6 +234,7 @@ extension _Jungle on World {
     if (m.hp <= 0 || m.returning || !src.alive) return;
     var amt = amount * GameConfig.damageScale * (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter));
     if (basic && rng.nextDouble() < src.critChance) amt *= 1 + GameConfig.critBonus;
+    if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     m.hp -= amt;
     m.lastHitBy = src.id;
     m.lastHitTime = time;
@@ -354,6 +356,8 @@ extension _Jungle on World {
         if (def.hero == p.hero.index) signature = a;
         continue;
       }
+      // Umbra's strikes never roll crits (backstab / stealth instead).
+      if (def.id == Items.augCrit.id && p.hero.passive.kind == PassiveKind.execute) continue;
       pool.add(a);
     }
     if (pool.isEmpty && signature < 0) return;

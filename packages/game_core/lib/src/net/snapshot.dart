@@ -392,7 +392,7 @@ class SnapshotCodec {
     final visible = <Player>[];
     for (final p in w.players) {
       if (!p.alive && p.team != team) continue;
-      if (Vision.teamSees(viewers, team, p)) visible.add(p);
+      if (Vision.teamSees(viewers, team, p, w.map)) visible.add(p);
     }
     out.u8(visible.length);
     for (final p in visible) {

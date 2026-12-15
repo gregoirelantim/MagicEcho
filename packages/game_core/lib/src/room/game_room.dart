@@ -10,6 +10,7 @@ import '../net/protocol.dart';
 import '../net/snapshot.dart';
 import '../sim/entities.dart';
 import '../sim/input.dart';
+import '../data/monsters.dart';
 import '../sim/world.dart';
 import '../util/rng.dart';
 
@@ -249,6 +250,27 @@ class LocalHost {
         if (m.playerId == humanId) continue;
         m.idle = true;
         w.trainingDummies.add(m.playerId);
+      }
+      // The player starts at max level with every rank (ultimate included).
+      final me = w.byId(humanId);
+      if (me != null) {
+        me
+          ..xp = Levels.thresholds.last
+          ..level = Levels.levelFor(Levels.thresholds.last);
+        for (var guard = 0; guard < 40; guard++) {
+          var any = false;
+          for (final slot in const [3, 1, 2, 5]) {
+            if (me.canRankUp(slot)) {
+              me.rankUp(slot);
+              any = true;
+            }
+          }
+          if (!any) break;
+        }
+        me
+          ..hp = me.maxHp
+          ..mana = me.maxMana
+          ..ult = 100;
       }
     }
   }

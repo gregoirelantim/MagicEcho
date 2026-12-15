@@ -1,22 +1,27 @@
 import '../data/config.dart';
 import '../util/geom.dart';
+import '../map/game_map.dart';
 import 'entities.dart';
 
 /// Who sees what. The server only sends what the recipient's team sees.
 class Vision {
   /// Does any member of [viewers] (same team) see [target]?
-  static bool teamSees(List<Player> viewers, int team, Player target) {
+  /// Up close (< this), you always see through/around an obstacle edge.
+  static const double sightNear = 110;
+
+  /// [map] enables line of sight (walls, rocks and pillars block vision).
+  static bool teamSees(List<Player> viewers, int team, Player target, [GameMap? map]) {
     if (target.team == team) return true;
     if (!target.alive) return false;
     if ((target.teamReveal[team] ?? 0) > 0) return true;
     for (final v in viewers) {
       if (!v.alive) continue;
-      if (_sees(v, target)) return true;
+      if (_sees(v, target, map)) return true;
     }
     return false;
   }
 
-  static bool _sees(Player v, Player t) {
+  static bool _sees(Player v, Player t, GameMap? m) {
     final d = dist(v.x, v.y, t.x, t.y);
     if (d > v.visionRadius + t.radius) return false;
     if (t.stealthed) return d < GameConfig.stealthRevealDistance;
@@ -25,8 +30,9 @@ class Vision {
       return d < GameConfig.bushRevealDistance;
     }
     if (t.bushPatch >= 0 && t.revealTimer <= 0) {
-      return v.bushPatch == t.bushPatch || d < GameConfig.bushRevealDistance;
+      if (!(v.bushPatch == t.bushPatch || d < GameConfig.bushRevealDistance)) return false;
     }
+    if (m != null && d > sightNear && m.sightBlocked(v.x, v.y, t.x, t.y)) return false;
     return true;
   }
 

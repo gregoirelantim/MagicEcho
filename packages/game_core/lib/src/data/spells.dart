@@ -248,7 +248,7 @@ class Spells {
   static const nova = SpellDef(
     id: 'nova',
     name: 'Nova',
-    description: 'Explosion en cercle après 0,6 s. Applique Brûlure.',
+    description: 'Explosion en cercle après 0,7 s. Applique Brûlure.',
     kind: SpellKind.blast,
     aim: AimShape.circle,
     cooldown: 7,
@@ -265,7 +265,7 @@ class Spells {
     kind: SpellKind.rain,
     aim: AimShape.circle,
     range: 620,
-    radius: 210,
+    radius: 195,
     delay: 0.4,
     duration: 3,
     tick: 0.5,
@@ -281,7 +281,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 0.45,
     range: 660,
-    damage: 72,
+    damage: 76,
     radius: 10,
     speed: 1080,
   );
@@ -382,32 +382,34 @@ class Spells {
     id: 'wild_form',
     name: 'Forme sauvage',
     description:
-        'Devient une bête : griffes qui volent la vie, vitesse et armure pendant 8 s.',
+        'Devient une bête pendant 8 s : griffes qui volent 20 % des dégâts, +25 % de vitesse, -20 % de dégâts subis, et soigne 10 % des PV.',
     kind: SpellKind.transform,
     aim: AimShape.self,
-    duration: 10,
-    amount: 0.3,
-    amount2: 0.3,
+    duration: 8,
+    amount: 0.25,
+    amount2: 0.2,
   );
 
   // --------------------------------------------------------------- Umbra
   static const shadowBlade = SpellDef(
     id: 'shadow_blade',
     name: "Lame d'ombre",
-    description: 'Attaque de mêlée rapide qui vole 12 % des dégâts. Dans le dos : +50 %.',
+    description: 'Attaque de mêlée rapide qui vole 15 % des dégâts. Dans le dos : +50 %.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.45,
     range: 100,
     angle: 120 * math.pi / 180,
     damage: 98,
-    lifeSteal: 0.12,
+    lifeSteal: 0.15,
   );
   static const shadowStep = SpellDef(
     id: 'shadow_step',
     name: "Pas de l'ombre",
     description:
-        'Téléportation courte qui laisse une ombre. Relancer : revenir à l\'ombre.',
+        'Téléportation courte qui laisse une ombre (après un Kunai : dans le dos de la cible). '
+        'La prochaine attaque de base inflige +60 % et ralentit de 40 % pendant 1,2 s. '
+        'Relancer : revenir à l\'ombre.',
     kind: SpellKind.blink,
     aim: AimShape.circle,
     cooldown: 6.5,
@@ -424,7 +426,7 @@ class Spells {
     name: 'Voile',
     description:
         'Invisible 4 s, +25 % de vitesse. La première attaque depuis l\'invisibilité '
-        'inflige +40 dégâts, rend muet 1,2 s et a +60 % de chances de critique.',
+        'inflige +40 dégâts, rend muet 1,2 s et inflige +80 % en dégâts bruts.',
     kind: SpellKind.stealth,
     aim: AimShape.self,
     cooldown: 14,
@@ -438,7 +440,7 @@ class Spells {
     id: 'mark',
     name: 'Marque fatale',
     description:
-        'Marque une cible. Après 3 s la marque explose : 120 + 35 % des dégâts subis entre-temps.',
+        'Marque une cible. Après 3 s la marque explose : 150 + 45 % des dégâts subis entre-temps.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     range: 650,
@@ -483,7 +485,8 @@ class Spells {
     id: 'bulwark',
     name: 'Rempart',
     description:
-        'Barrière frontale qui détruit les projectiles ennemis et réduit les dégâts de 30 %.',
+        'Barrière frontale qui détruit les projectiles ennemis et réduit les dégâts de 30 %. '
+        'Les 2 prochaines attaques de base infligent +40 % et ralentissent de 25 % pendant 1 s.',
     kind: SpellKind.barrier,
     aim: AimShape.self,
     cooldown: 11,
@@ -514,7 +517,7 @@ class Spells {
   static const astralArrow = SpellDef(
     id: 'astral_arrow',
     name: 'Flèche astrale',
-    description: 'Maintenir pour charger : jusqu\'à +80 % de dégâts et de portée.',
+    description: 'Maintenir pour charger : jusqu\'à +150 % de dégâts et +35 % de portée ; chargée à fond, elle traverse une cible.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.62,
@@ -574,15 +577,15 @@ class Spells {
   static const claw = SpellDef(
     id: 'claw',
     name: 'Griffes',
-    description: 'Bond et coup de griffes qui vole la vie.',
+    description: 'Bond et coup de griffes qui vole 20 % des dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.5,
     range: 115,
     angle: 110 * math.pi / 180,
-    damage: 110,
+    damage: 92,
     lunge: 75,
-    lifeSteal: 0.3,
+    lifeSteal: 0.2,
   );
 
   // -------------------------------------------------------------- Vesper
@@ -594,7 +597,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 0.45,
     range: 540,
-    damage: 80,
+    damage: 76,
     radius: 11,
     speed: 1250,
   );

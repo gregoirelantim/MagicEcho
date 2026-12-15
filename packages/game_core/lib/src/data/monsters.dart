@@ -155,7 +155,7 @@ class Monsters {
   /// Team buff granted by each epic.
   static const List<String> epicBuffNames = ['Force du Colosse', "Œil du Wyrm"];
   static const List<String> epicBuffDescriptions = [
-    '+20 % de dégâts et -15 % de dégâts subis.',
+    '+12 % de dégâts et -10 % de dégâts subis.',
     '+30 % de vision et +15 % de vitesse.',
   ];
 }
@@ -167,7 +167,7 @@ class Levels {
 
   /// Total experience required to reach level (index + 1).
   static const List<double> thresholds = [
-    0, 80, 180, 300, 440, 600, 790, 1010, 1260, 1550, 1900,
+    0, 80, 180, 300, 440, 600, 790, 1010, 1400, 1800, 2300,
   ];
 
   static int levelFor(double xp) {

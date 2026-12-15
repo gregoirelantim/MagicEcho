@@ -212,6 +212,9 @@ class Player {
   bool relicOffered = false;
   bool secondWindUsed = false;
 
+  /// Already brought back once by an Écho de ralliement this match.
+  bool rallyUsed = false;
+
   bool has(ItemDef aug) => augLevels[aug.aug] > 0;
 
   /// Volley: arrows of one cast that already hit this player (max 3).
@@ -633,6 +636,9 @@ class Projectile {
   final int maxHits;
   final Set<int> hits = {};
 
+  /// Ability-empowered basic (spell index whose bonus applies), -1 none.
+  int empower = -1;
+
   Projectile({
     required this.id,
     required this.owner,
@@ -767,6 +773,10 @@ class LootDrop {
   final int owner;
   final double x;
   final double y;
+
+  /// Écho de ralliement channel progress (s) and enemy deny progress (s).
+  double rally = 0;
+  double deny = 0;
 
   LootDrop(this.id, this.kind, this.index, this.x, this.y, {this.hero = 0, this.owner = -1});
 }
