@@ -428,11 +428,11 @@ class Heroes {
     secondaryColor: 0xFF3B2A1A,
     accentColor: 0xFFE8C36A,
     glowColor: 0xFFFFB347,
-    preferredRange: 470,
+    preferredRange: 340,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
-    critChance: 0.08,
+    critChance: 0.1,
   );
 
   static const morga = HeroDef(
@@ -497,7 +497,7 @@ class Heroes {
     secondaryColor: 0xFF26242A,
     accentColor: 0xFF4FE8FF,
     glowColor: 0xFF5CF0FF,
-    preferredRange: 480,
+    preferredRange: 330,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
@@ -566,7 +566,7 @@ class Heroes {
     secondaryColor: 0xFF0E1430,
     accentColor: 0xFFE8C060,
     glowColor: 0xFF8C9CFF,
-    preferredRange: 420,
+    preferredRange: 300,
     difficulty: 3,
     maxMana: 130,
     manaRegen: 5.0,
