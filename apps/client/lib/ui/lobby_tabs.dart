@@ -1909,12 +1909,13 @@ final List<_GuideEntry> _guide = [
     art: paintZoneIcon,
   ),
   _GuideEntry(
-    'Butin & raretés',
-    "Équipement Commun, Rare et Épique : armure (bouclier), vision, visée, puissance, vitesse, délai des sorts. "
-        "Un objet par catégorie, le meilleur remplace l'ancien. 3 emplacements de potions : soin, mana, bouclier. "
-        'Looter est la clé : un joueur bien équipé est bien plus fort.',
+    'Or & boutique',
+    "Tout s'achète avec l'or : créatures de la jungle, éliminations, coffres, tas d'or et un revenu passif. "
+        "Six composants se combinent en objets complets (5 emplacements). L'objet suivant de ton build s'affiche "
+        "à gauche : touche-le pour l'acheter, hors combat. Le sac ouvre la boutique complète (achat, vente). "
+        'Prépare ton build par héros dans l\'onglet BUILD.',
     const Color(0xFFFFD45C),
-    art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.rarity == Rarity.epic)),
+    art: (c, r) => ShopIcons.paint(c, r, 6),
   ),
   _GuideEntry(
     'Les Échos',
@@ -1966,10 +1967,9 @@ final List<_GuideEntry> _guide = [
     art: (c, r) => SpellIcons.paint(c, r, Spells.mirage.index),
   ),
   _GuideEntry(
-    'Augments',
-    'Améliorations permanentes pour la partie, niveaux I à III : vol de vie, dégâts, délai des sorts, PV max, '
-        'vitesse, ultime, régénération, bouclier réactif, mana. Chaque coffre en contient un. '
-        'Élimine un joueur pour récupérer tous les siens : le ◆ au-dessus d\'un ennemi indique combien il en porte.',
+    'Augment signature',
+    'Au niveau ${GameConfig.signatureLevel}, ton héros obtient son augment signature : un bonus unique qui '
+        'renforce son style de jeu jusqu\'à la fin de la partie.',
     const Color(0xFFFFC94D),
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.augPower)),
   ),
@@ -1981,8 +1981,9 @@ final List<_GuideEntry> _guide = [
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
   ),
   _GuideEntry(
-    'Combattre ou looter ?',
-    "Foncer au combat dès le début est risqué et rapporte peu : tes adversaires n'ont encore rien. "
+    'Farmer ou combattre ?',
+    "Les trois premières minutes, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
+        "des niveaux. Dès 3:00, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "
         'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort), '
         'mais tu récupères ${(GameConfig.killHeal * 100).round()} % de tes PV.',
     Color(0xFFFF4D5E),

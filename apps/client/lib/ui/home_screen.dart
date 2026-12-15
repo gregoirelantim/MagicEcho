@@ -1460,7 +1460,7 @@ class _NewsBannerState extends State<NewsBanner> with SingleTickerProviderStateM
 
   List<_News> get _items => [
         if (!Settings.tutorialDone)
-          _News('NOUVEAU JOUEUR', 'Tutoriel interactif', 'Les bases en deux minutes : combat, butin, augments, Échos.',
+          _News('NOUVEAU JOUEUR', 'Tutoriel interactif', 'Les bases en quelques minutes : combat, farm, or et boutique, Échos.',
               const Color(0xFFE2B866), widget.onTutorial,
               art: (c, r) => SpellIcons.paint(c, r, Spells.zenithArrow.index)),
         _News('MÉCANIQUE', 'Les Échos', "Ramasse l'écho d'un ennemi éliminé et lance son ultime.",

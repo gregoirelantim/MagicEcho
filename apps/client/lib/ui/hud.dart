@@ -153,14 +153,14 @@ class _HudPainter extends CustomPainter {
     final sub = r0 != null && (r0.killer >= 0 || r0.sources.isNotEmpty)
         ? 'Par ${r0.killer >= 0 ? r0.killerName : r0.sources.first.name} · ${r0.total.round()} dégâts subis en '
             '${MatchController.recapWindow.round()} s'
-        : 'Tu gardes ton niveau et tes augments, ton équipement est perdu.';
+        : 'Tu gardes ton niveau, tes objets et ton or.';
     final sp = _t.get(sub, 9.5 * u, const Color(0xFFFFC7D0), weight: FontWeight.w700);
     sp.paint(canvas, center + Offset(-sp.width / 2, 10 * u));
     if (r0 != null && r0.killerHero >= 0) {
       PortraitCache.medallion(canvas, center + Offset(-150 * u + 22 * u, -24 * u), 13 * u, r0.killerHero,
           TeamColors.enemy, ringWidth: 1.8 * u);
     }
-    const keep = 'Tu gardes ton niveau et tes augments, ton équipement est perdu.';
+    const keep = 'Tu gardes ton niveau, tes objets et ton or.';
     if (r0 != null) {
       final kp = _t.get(keep, 8.5 * u, const Color(0xFFBFB4CF), weight: FontWeight.w600);
       kp.paint(canvas, center + Offset(-kp.width / 2, 27 * u));

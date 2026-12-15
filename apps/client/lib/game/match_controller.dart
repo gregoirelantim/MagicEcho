@@ -345,6 +345,7 @@ class MatchController extends ChangeNotifier {
       }
     }
     _updateRally(dt);
+    _updatePhaseNews();
     _updateBanner(dt);
     _updateAnnounce(dt);
     _trimFeed();
@@ -899,9 +900,11 @@ class MatchController extends ChangeNotifier {
     streaks[e.b] = ks;
     final killer = nameOf(e.b), victim = nameOf(e.a);
     final kh = session.entry(e.b)?.hero ?? -1, vh = session.entry(e.a)?.hero ?? e.extra;
-    final bounty = victimStreak >= 2
-        ? 'Prime : +${(GameConfig.streakBountyXp * victimStreak).round()} XP, '
-            '+${math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax)} orbe${victimStreak > 2 ? 's' : ''}'
+    final kp = session.zone.phase.clamp(0, 2);
+    final bs = math.min(victimStreak, 5);
+    final bounty = victimStreak >= 2 && kp > 0
+        ? 'Prime : +${(GameConfig.streakXpByPhase[kp] * bs).round()} XP, '
+            '+${(GameConfig.streakGoldByPhase[kp] * bs).round()} or'
         : null;
     if (e.b == myId) {
       final now = time;
@@ -911,7 +914,7 @@ class MatchController extends ChangeNotifier {
       final t = firstBlood && _multi == 1 ? 'PREMIER SANG !' : names[math.min(_multi, 5) - 1];
       final parts = <String>[
         'Tu as éliminé $victim',
-        if (firstBlood) '+${GameConfig.firstBloodXp.round()} XP, +${GameConfig.firstBloodOrbs} orbes',
+        if (firstBlood) '+${GameConfig.firstBloodXp.round()} XP, +${GameConfig.firstBloodGold.round()} or',
         if (bounty != null) 'Fin de série · $bounty',
         if (ks == 3) 'Tu es en série !',
         if (ks == 5) 'Tu es INARRÊTABLE !',
@@ -1174,6 +1177,37 @@ class MatchController extends ChangeNotifier {
     if (_announceTimer <= 0) return;
     _announceTimer -= dt;
     if (_announceTimer <= 0) announce.value = null;
+  }
+
+  int _seenPhase = 0;
+  List<double> _epicSeen = const [];
+
+  /// Game tempo news: kills pay more from zone phase 1 (3:00) and 2
+  /// (5:30); epics are announced 30 s ahead.
+  void _updatePhaseNews() {
+    if (training || tutorial != null) return;
+    final ph = session.zone.phase;
+    if (ph > _seenPhase) {
+      if (_seenPhase == 0 && ph >= 1) {
+        _showBanner('Les éliminations rapportent bien plus !', 3.5);
+        _push('Milieu de partie : or et XP des éliminations augmentés', 0xFFFFD45C);
+      } else if (ph == 2) {
+        _showBanner('Fin de partie : les éliminations valent de l\'or !', 3.5);
+      }
+      _seenPhase = ph;
+    }
+    final snap = session.latest;
+    if (snap == null) return;
+    final ts = snap.epicTimers;
+    final map = session.start.map;
+    for (var i = 0; i < ts.length && i < _epicSeen.length && i < map.lairs.length; i++) {
+      if (_epicSeen[i] > 30 && ts[i] <= 30 && ts[i] > 0) {
+        final m = Monsters.epics[map.lairs[i].type % Monsters.epics.length];
+        _showBanner('${m.name} apparaît dans 30 s', 3);
+        _push('${m.name} dans 30 s : ${Monsters.epicBuffNames[map.lairs[i].type % 2]} à prendre', 0xFFFF9F43);
+      }
+    }
+    _epicSeen = List.of(ts);
   }
 
   void _showBanner(String text, double seconds) {
