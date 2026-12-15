@@ -80,7 +80,8 @@ enum EventType {
   /// Shadow trap triggered (a = victim, b = owner).
   trapTrigger,
 
-  /// Critical strike (a = victim, b = attacker, value = bonus, extra 1 = true damage).
+  /// Critical strike (a = victim, b = attacker, value = bonus, extra 1 = true
+  /// damage, 2 = backstab, 3 = empowered basic, 4 = crit on a monster).
   crit,
 
   /// Jungle: damage to a monster (a = monster id, b = attacker, value = amount).
