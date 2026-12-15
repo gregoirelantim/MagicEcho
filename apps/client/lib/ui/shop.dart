@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:game_core/game_core.dart';
@@ -169,6 +170,8 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     c.frame.addListener(_tick);
+    // Captures: ?shop=1 opens the full shop.
+    if (kIsWeb && Uri.base.queryParameters.containsKey('shop')) _open = true;
   }
 
   @override
@@ -420,7 +423,7 @@ class _ShopPanelState extends State<ShopPanel> {
                   flex: 3,
                   child: SingleChildScrollView(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      section('BUILD CONSEILLÉ (modifiable avant la partie, fiche du héros)', [for (final i in build) tile(i)]),
+                      section('BUILD CONSEILLÉ (modifiable avant la partie, onglet BUILD)', [for (final i in build) tile(i)]),
                       section('OBJETS', [for (final d in ShopItems.completed) tile(d.index)]),
                       section('COMPOSANTS ET POTIONS', [
                         for (final d in ShopItems.all)
