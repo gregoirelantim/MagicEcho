@@ -107,7 +107,7 @@ class Settings {
 
   /// View height multiplier of [cameraZoom]: 560 / 630 / 760 world units
   /// of view height (kViewHeight = 630 is the default).
-  static double get zoomFactor => const [560 / 630, 1.0, 760 / 630][cameraZoom.clamp(0, 2)];
+  static double get zoomFactor => const [640 / 720, 1.0, 840 / 720][cameraZoom.clamp(0, 2)];
 
   // Local career stats (shown in the profile).
   static int games = 0;
