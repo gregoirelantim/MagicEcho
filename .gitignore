@@ -12,3 +12,6 @@ apps/server/server
 
 # accounts (emails, password hashes)
 apps/server/data/
+
+# current tunnel address (tools/start_online.sh)
+.server-url
