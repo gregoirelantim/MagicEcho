@@ -16,6 +16,7 @@ import 'match_stats.dart' show portraitIcon;
 import 'home_screen.dart' show SpellIcon;
 import 'play_pages.dart' show HeroCardArt, PageHeader;
 import 'splash.dart';
+import 'shop.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -462,6 +463,8 @@ class _HeroDetailViewState extends State<HeroDetailView> {
                 for (final s in _slots) ...[SizedBox(width: 6 * u), _tabButton(s, h, u)],
                 SizedBox(width: 6 * u),
                 _tipsButton(h, u),
+                SizedBox(width: 6 * u),
+                _buildButton(u),
               ]),
               SizedBox(height: 8 * u),
               Expanded(
@@ -501,6 +504,30 @@ class _HeroDetailViewState extends State<HeroDetailView> {
               child: Center(child: GlyphIcon(Glyph.sparkle, size: size * 0.5, color: Color(h.accentColor))),
             )
           : SpellIcon(spell: h.spells[slot].index, size: size, ultimate: slot == 3, selected: on),
+    );
+  }
+
+  /// Item build tab (edited here, used by quick buy in matches).
+  Widget _buildButton(double u) {
+    final on = _tab == -3;
+    final size = 34 * u;
+    return Pressable(
+      onTap: () => setState(() => _tab = -3),
+      scale: 0.92,
+      sound: Sfx.uiSelect,
+      child: Container(
+        height: size,
+        padding: EdgeInsets.symmetric(horizontal: 9 * u),
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: on ? const Color(0x33D7B26A) : const Color(0xFF070A12),
+          shape: BeveledRectangleBorder(
+            borderRadius: BorderRadius.circular(size * 0.2),
+            side: BorderSide(color: on ? MagicColors.goldLight : const Color(0x66C9B98E), width: on ? 1.6 : 1),
+          ),
+        ),
+        child: Text('BUILD', style: capsStyle(8.5 * u, color: on ? MagicColors.goldLight : MagicColors.text)),
+      ),
     );
   }
 
@@ -625,6 +652,7 @@ class _HeroDetailViewState extends State<HeroDetailView> {
 
   Widget _ability(HeroDef h, double u) {
     if (_tab == -2) return _tips(h, u);
+    if (_tab == -3) return SingleChildScrollView(child: BuildEditor(hero: h.index, u: u));
     final String name, kicker, text;
     if (_tab < 0) {
       name = h.passive.name;

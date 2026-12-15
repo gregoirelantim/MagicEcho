@@ -505,6 +505,8 @@ class WorldRenderer implements EventListener, CastSink {
         _echoMarker(canvas, l);
       } else if (l.kind == LootDrop.orb) {
         _drawAugOrb(canvas, l.x, l.y, l.index, l.id);
+      } else if (l.kind == LootDrop.gold) {
+        _drawGoldPile(canvas, l.x, l.y, l.index, l.id);
       } else {
         env.drawLoot(canvas, l.x, l.y, l.index, time);
       }
@@ -1009,6 +1011,9 @@ class WorldRenderer implements EventListener, CastSink {
       case LootDrop.orb:
         col = 0xFFB46CFF;
         tall = 0.9;
+      case LootDrop.gold:
+        col = 0xFFFFC94D;
+        tall = 0.6;
       case LootDrop.echo:
         col = 0xFF7FE3FF;
         tall = 1.3;
@@ -1036,6 +1041,35 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   /// Augment orb pile on the ground (violet, floating).
+  /// Gold pile: a few stacked coins with a glint.
+  void _drawGoldPile(Canvas canvas, double x, double y, int amount, int seed) {
+    final n = (amount / 12).clamp(2, 6).round();
+    _paint
+      ..color = const Color(0x55000000)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+    canvas.drawOval(Rect.fromCenter(center: Offset(x, y + 6), width: 30, height: 10), _paint);
+    _paint.maskFilter = null;
+    for (var k = 0; k < n; k++) {
+      final a = seed * 2.3 + k * 2.1;
+      final ox = math.cos(a) * (k == 0 ? 0 : 7 + (k % 2) * 3);
+      final oy = math.sin(a) * (k == 0 ? 0 : 4) - k * 1.6;
+      final c0 = Offset(x + ox, y + oy);
+      final r = Rect.fromCenter(center: c0, width: 15, height: 9);
+      _paint.color = const Color(0xFF7A4E0E);
+      canvas.drawOval(r.shift(const Offset(0, 2)), _paint);
+      _paint.shader = ui.Gradient.linear(r.topLeft, r.bottomRight,
+          const [Color(0xFFFFF1B8), Color(0xFFF2B53A), Color(0xFFB07818)], [0, 0.5, 1]);
+      canvas.drawOval(r, _paint);
+      _paint.shader = null;
+    }
+    final glint = 0.5 + 0.5 * math.sin(time * 4 + seed);
+    _paint
+      ..color = Color.fromRGBO(255, 250, 220, 0.5 + 0.5 * glint)
+      ..blendMode = BlendMode.plus;
+    canvas.drawCircle(Offset(x + 3, y - n * 1.6 - 2), 1.6 + glint * 1.4, _paint);
+    _paint.blendMode = BlendMode.srcOver;
+  }
+
   void _drawAugOrb(Canvas canvas, double x, double y, int amount, int seed) {
     final n = amount.clamp(1, 3);
     for (var k = 0; k < n; k++) {
@@ -2313,12 +2347,33 @@ class WorldRenderer implements EventListener, CastSink {
           _float('NIVEAU ${e.value.round()}', e.x, e.y - 50, const Color(0xFFB98CFF), size: 20, life: 1.5);
         }
       case EventType.orbPickup:
-        vfx.onPickup(e.x, e.y, 2);
-        if (e.a == my) _float('+${e.value.round()} ORBE${e.value >= 2 ? 'S' : ''}', e.x, e.y - 30, const Color(0xFFD9A8FF), size: 14);
+        vfx.onPickup(e.x, e.y, e.extra == 1 ? 1 : 2);
+        if (e.a == my) {
+          e.extra == 1
+              ? _float('+${e.value.round()} or', e.x, e.y - 30, const Color(0xFFFFD45C), size: 14)
+              : _float('+${e.value.round()} ORBE${e.value >= 2 ? 'S' : ''}', e.x, e.y - 30, const Color(0xFFD9A8FF), size: 14);
+        }
+      case EventType.goldGain:
+        if (e.a == my && e.value >= 1) {
+          _float('+${e.value.round()} or', e.x, e.y - 52, const Color(0xFFFFD45C), size: e.extra == 0 ? 14 : 18, life: 1.3);
+        }
+      case EventType.itemBought:
+        if (e.a == my) {
+          vfx.onPickup(e.x, e.y, 2);
+          final name = e.extra == ShopItems.buyHeal
+              ? Items.healPotion.name
+              : e.extra == ShopItems.buyShield
+                  ? Items.shieldPotion.name
+                  : ShopItems.byIndex(e.extra - 1).name;
+          _float(name, e.x, e.y - 60, const Color(0xFFF3DFA6), size: 14, life: 1.4);
+        }
       case EventType.augOffer:
         break;
       case EventType.augPicked:
         vfx.onPickup(e.x, e.y, 2);
+        if (e.a == my && e.extra >= 0 && e.extra < Items.augments.length && Items.augments[e.extra].hero >= 0) {
+          _float('SIGNATURE : ${Items.augments[e.extra].name}', e.x, e.y - 70, const Color(0xFFFFD45C), size: 15, life: 2.2);
+        }
       case EventType.respawned:
         _spawnAt[e.a] = time;
         vfx.onRevive(e.x, e.y);

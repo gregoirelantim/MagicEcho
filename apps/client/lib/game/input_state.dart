@@ -81,6 +81,12 @@ class InputState {
   /// Augment card picked (0..2), -1 none.
   int pick = -1;
 
+  /// Shop request (see PlayerInput.buy), 0 none.
+  int buy = 0;
+
+  /// Item active (Éclat de translocation) pressed.
+  bool itemActive = false;
+
   /// Free camera (Wild Rift-like): screen drag offset in logical pixels,
   /// or a world point looked at through the minimap. Both reset on release.
   double panX = 0;

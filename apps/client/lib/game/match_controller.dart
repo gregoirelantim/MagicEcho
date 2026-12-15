@@ -531,6 +531,21 @@ class MatchController extends ChangeNotifier {
       raw.pick = i.pick;
       i.pick = -1;
     }
+    if (i.buy != 0) {
+      raw.buy = i.buy;
+      i.buy = 0;
+    }
+    if (i.itemActive) {
+      // Blink toward the joystick, else where the hero faces.
+      i.itemActive = false;
+      final ml = math.sqrt(i.moveX * i.moveX + i.moveY * i.moveY);
+      final dx = ml > 0.2 ? i.moveX / ml : math.cos(me.aim);
+      final dy = ml > 0.2 ? i.moveY / ml : math.sin(me.aim);
+      raw
+        ..use = PlayerInput.itemActive
+        ..aimX = (dx * ShopItems.blinkRange).roundToDouble()
+        ..aimY = (dy * ShopItems.blinkRange).roundToDouble();
+    }
     if (i.ping > 0) {
       if (time - _pingSent >= 0.8) {
         raw
@@ -565,7 +580,7 @@ class MatchController extends ChangeNotifier {
   /// Was this lastStand event the Second souffle relic (left at 1 HP)
   /// rather than the spare life conversion?
   static bool secondWind(Player me) =>
-      me.augLevels[Items.relicSecondWind.aug] > 0 && me.hp < me.maxHp * 0.15;
+      (me.augLevels[Items.relicSecondWind.aug] > 0 || me.items.secondWind) && me.hp < me.maxHp * 0.15;
 
   /// Skill point spending order of "Améliorer automatiquement": the
   /// ultimate first, then spell 1, spell 2, spell 3 (-1: nothing to buy).

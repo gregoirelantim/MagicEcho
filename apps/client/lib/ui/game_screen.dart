@@ -5,10 +5,10 @@ import '../app/settings.dart';
 import '../game/game_view.dart';
 import '../game/match_controller.dart';
 import '../game/portrait_cache.dart';
-import 'augment_picker.dart';
 import 'controls.dart';
 import 'hud.dart';
 import 'match_stats.dart';
+import 'shop.dart';
 import 'tutorial_overlay.dart';
 import 'theme.dart';
 import 'training.dart';
@@ -83,7 +83,6 @@ class _GameScreenState extends State<GameScreen> {
           GameView(controller: c),
           HudOverlay(controller: c),
           ControlsOverlay(controller: c),
-          AugmentPicker(controller: c),
           // kill feed: the 2 latest lines, at 60 % (the fight stays readable)
           Positioned(
             left: 14,
@@ -182,6 +181,8 @@ class _GameScreenState extends State<GameScreen> {
               top: 50 * (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5) + 4,
               child: TrainingPanel(controller: c),
             ),
+          // shop: quick buy, gold, full shop
+          ShopHud(controller: c),
           // end of match
           ValueListenableBuilder<MatchEndMsg?>(
             valueListenable: c.end,

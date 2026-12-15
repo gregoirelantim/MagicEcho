@@ -7,7 +7,7 @@ import '../net/connection.dart';
 import 'match_controller.dart';
 
 /// Control to highlight on screen for a tutorial step.
-enum TutHighlight { none, joystick, attack, spell1, spell2, echo, potions, interact, upgrade, probe }
+enum TutHighlight { none, joystick, attack, spell1, spell2, echo, potions, interact, upgrade, probe, shop }
 
 class TutStep {
   final String title;
@@ -26,8 +26,11 @@ class TutorialDirector {
   late final GameRoom room;
   late final World w;
   late final Player me;
-  late final Player dummyA; // first target, carries augments
+  late final Player dummyA; // first target
   late final Player dummyB; // final fight
+
+  /// The shop HUD shows from the shop step on.
+  bool shopUnlocked = false;
 
   /// Current step index (steps.length = finished).
   final ValueNotifier<int> step = ValueNotifier(-1);
@@ -36,8 +39,8 @@ class TutorialDirector {
   bool _armed = false;
   int _chest = -1;
   int _stone = -1;
-  int _augAtStart = 0;
-  int _orbsAtStart = 0;
+  int _goldLoot = -1;
+  double _hpStart = 0;
   bool _hadEcho = false;
   double _bushTime = 0;
 
@@ -49,47 +52,61 @@ class TutorialDirector {
 
   static final steps = [
     TutStep('Bienvenue dans Magic Echo',
-        'Ce tutoriel t\'apprend les bases en deux minutes : se déplacer, combattre, looter et survivre.',
+        'Ce tutoriel t\'apprend les bases en quelques minutes : se déplacer, combattre, farmer la jungle, '
+        'acheter tes objets et survivre.',
         manual: true),
     TutStep('Se déplacer',
         'Pose le pouce sur la moitié gauche de l\'écran et glisse pour te déplacer. Rejoins le cercle lumineux.',
         highlight: TutHighlight.joystick),
     TutStep('Attaquer',
-        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls un ennemi à portée '
-        '(le moins de PV d\'abord, réglable). Fais-le glisser pour viser toi-même.',
+        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls l\'ennemi le plus proche '
+        '(réglable). Fais-le glisser pour viser toi-même.',
         highlight: TutHighlight.attack),
     TutStep('Lancer un sort',
-        'Fais glisser le bouton du sort pour viser, relâche pour lancer. Tes trois sorts coûtent du mana (barre bleue) et ont un délai en secondes.',
+        'Fais glisser le bouton du sort pour viser, relâche pour lancer. Tes trois sorts coûtent du mana (barre bleue) et ont un délai en secondes. '
+        'Maintiens un sort sans bouger pour lire sa description.',
         highlight: TutHighlight.spell1),
     TutStep('Achever',
-        'Élimine le mannequin. Un joueur éliminé lâche TOUT ce qu\'il porte.',
+        'Élimine le mannequin. Éliminer un héros rapporte de l\'or et de l\'XP, et beaucoup plus dès 3:00, '
+        'quand la zone commence à se refermer.',
         highlight: TutHighlight.attack),
-    TutStep('Les augments',
-        'Ramasse les orbes violets qu\'il a lâchés. Dès 3 orbes, choisis un augment parmi 3 cartes : il te renforce jusqu\'à la fin de la partie (niveaux I à III).'),
     TutStep('L\'Écho',
         'Cette flamme spectrale est l\'Écho du vaincu. Ramasse-la pour lui voler son ultime.'),
     TutStep('Lancer l\'Écho',
         'Tu as volé son ultime ! Lance-le avec le bouton violet. Il ne sert qu\'une fois.',
         highlight: TutHighlight.echo),
+    TutStep('La jungle : la base du jeu',
+        'Les camps de créatures rapportent beaucoup d\'or et d\'XP. En début de partie, farmer rapporte plus '
+        'que se battre : un héros en retard de deux niveaux perd presque toujours. Vide le camp signalé.',
+        highlight: TutHighlight.attack),
+    TutStep('L\'or et la boutique',
+        'Ton or s\'affiche sous l\'objet proposé, à gauche. Ton build recommandé te propose le prochain objet : '
+        'touche-le pour l\'acheter (hors combat uniquement). Le sac ouvre la boutique complète, et tu peux '
+        'modifier ton build dans le menu BUILD avant la partie.',
+        highlight: TutHighlight.shop),
     TutStep('Potions',
         'Tu es blessé. Ramasse la potion rouge puis touche-la en bas de l\'écran pour la boire. La bleue rend du mana.',
         highlight: TutHighlight.potions),
     TutStep('Les coffres',
-        'Approche-toi du coffre et touche OUVRIR. Un coffre contient toujours des orbes et de l\'équipement : looter est le meilleur moyen de devenir fort.',
+        'Approche-toi du coffre et touche OUVRIR. Un coffre contient de l\'or et une potion.',
         highlight: TutHighlight.interact),
-    TutStep('Le butin du coffre', 'Ramasse les orbes du coffre : ils rapprochent ton prochain augment.'),
+    TutStep('L\'or au sol',
+        'Ramasse l\'or tombé du coffre. Des petits tas d\'or traînent aussi sur la carte : ils aident, '
+        'mais la jungle rapporte bien plus.'),
     TutStep('Les buissons',
         'Cache-toi dans ce buisson : les ennemis ne te voient plus, sauf de très près.'),
     TutStep('Pierre d\'écho',
         'Approche-toi de la pierre d\'écho et active-la (bouton ÉCHO, 1,5 s). Elle révèle les ennemis proches à ton équipe.',
         highlight: TutHighlight.interact),
     TutStep('Combat',
-        'Un ennemi est révélé ! Élimine-le. Attention : après une élimination, tu es visible par tous pendant '
+        'Un ennemi est révélé ! La pastille près de sa barre de vie montre son niveau : rouge s\'il est plus fort '
+        'que toi, verte s\'il est plus faible. Élimine-le. Après une élimination, tu es visible par tous pendant '
         '${_secs(GameConfig.killRevealTime)}.',
         highlight: TutHighlight.attack),
     TutStep('Prêt pour l\'arène',
-        'En vraie partie, la zone se referme : reste dans le cercle. Loote d\'abord, choisis tes combats ensuite. '
-        'Le chapitre 2 (Tutoriel avancé, dans le Grimoire) t\'attend. Bonne chance !',
+        'En vraie partie : farme d\'abord la jungle pour l\'or et les niveaux, achète ton build, puis choisis tes '
+        'combats. Reste dans le cercle, la zone se referme. Le chapitre 2 (Tutoriel avancé, dans le Grimoire) '
+        't\'attend. Bonne chance !',
         manual: true),
   ];
 
@@ -99,7 +116,7 @@ class TutorialDirector {
   /// Chapter 2: levels, jungle, map props, probe, target lock, lives.
   static final advancedSteps = [
     TutStep('Chapitre 2 : avancé',
-        'Niveaux et améliorations, jungle, objets de la carte, sonde d\'écho, verrouillage de cible, esquive, '
+        'Niveaux et améliorations, camps et épiques, objets de la carte, sonde d\'écho, verrouillage de cible, esquive, '
         'ralliement et vies. Environ trois minutes.',
         manual: true),
     TutStep('Niveaux et points',
@@ -107,12 +124,13 @@ class TutorialDirector {
         'd\'un sort pour le monter (rangs 2 et 3). L\'ultime se débloque au niveau ${Levels.ultRankLevel(1)}. '
         'Dépense un point. En partie, « Améliorer automatiquement » peut s\'en charger.',
         highlight: TutHighlight.upgrade),
-    TutStep('La jungle',
-        'Les camps de créatures donnent beaucoup d\'XP et des orbes. Rejoins le camp signalé et élimine une créature.',
+    TutStep('Les camps',
+        'Plus un camp est proche du centre, plus ses créatures sont coriaces et plus il rapporte d\'or et d\'XP. '
+        'Un camp vidé revient après une minute environ. Rejoins le camp signalé et élimine une créature.',
         highlight: TutHighlight.attack),
     TutStep('Les épiques',
-        'Le Colosse et le Wyrm apparaissent en cours de partie (annoncés à l\'écran et sur la mini-carte). '
-        'Les vaincre donne un bonus puissant à toute ton équipe : tout le monde les convoite.',
+        'Le Colosse apparaît à 3:00 et le Wyrm à 5:30 (annoncés à l\'écran et sur la mini-carte). '
+        'Les vaincre donne beaucoup d\'or et un bonus puissant à toute ton équipe : tout le monde les convoite.',
         manual: true),
     TutStep('Objets de la carte',
         'Frappe ce bulbe explosif (attaque ou sort) : il projette tout ce qui l\'entoure, même par-dessus les murs. '
@@ -136,8 +154,8 @@ class TutorialDirector {
         manual: true),
     TutStep('Deux vies',
         'Pendant la première phase de zone, tomber n\'est pas la fin : tu réapparais après '
-        '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau et augments '
-        'conservés, équipement perdu). Ensuite, ta vie restante devient Dernier souffle, un petit bonus permanent.',
+        '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau, objets et or '
+        'conservés). Ensuite, ta vie restante devient Dernier souffle, un petit bonus permanent.',
         manual: true),
     TutStep('Attaques chargées',
         'Certaines attaques de base se chargent : Kael maintient le bouton d\'attaque pour un tir plus long et plus '
@@ -159,6 +177,7 @@ class TutorialDirector {
       ..protectedId = me.id;
     // Basics: every ability is already learned (chapter 2 teaches ranks).
     if (chapter == 1) me.ranks.fillRange(0, 4, 1);
+    shopUnlocked = chapter == 2;
     for (final m in room.members) {
       if (m.isBot) m.idle = true;
     }
@@ -239,7 +258,20 @@ class TutorialDirector {
       _armed = true;
       _enter(i);
     }
+    // Past the camp lesson, creatures leave the player alone.
+    if (i > (chapter == 2 ? 2 : 7)) _calmMonsters();
     if (_check(i)) _go(i + 1);
+  }
+
+  void _calmMonsters() {
+    for (final m in w.monsters) {
+      if (m.target != me.id) continue;
+      m
+        ..target = -1
+        ..windup = 0
+        ..specialWindup = 0
+        ..returning = true;
+    }
   }
 
   void _enter(int i) {
@@ -247,6 +279,7 @@ class TutorialDirector {
       _enter2(i);
       return;
     }
+    if (i >= 8) shopUnlocked = true;
     switch (i) {
       case 1:
         final a = math.atan2(w.map.centerY - me.y, w.map.centerX - me.x);
@@ -255,27 +288,33 @@ class TutorialDirector {
         targetY = y;
       case 2:
         _placeNear(dummyA, 300);
-        dummyA
-          ..hp = 600
-          ..equip[ItemCategory.armor.index] = Items.indexOf(Items.robe)
-          ..augLevels[Items.augVamp.aug] = 1
-          ..augLevels[Items.augHaste.aug] = 1;
-        // Early kills drop few orbs now: the kill completes the first choice.
-        me.orbs = math.max(me.orbs, me.orbsNeeded - 1);
+        dummyA.hp = 600;
+      case 7:
+        _startJungle();
+        _camp = _nearestCamp(homeOnly: true);
+        _campMax = 0;
+        if (_camp >= 0) {
+          targetX = w.map.camps[_camp].x;
+          targetY = w.map.camps[_camp].y;
+        }
       case 8:
-        me.hp = me.maxHp * 0.45;
+        // Enough for the first component of the build.
+        me.gold = math.max(me.gold, 180);
+      case 9:
+        // Low enough that one potion (300 HP) visibly heals.
+        me.hp = math.max(me.maxHp * 0.3, me.maxHp * 0.7 - 280);
+        _hpStart = me.hp;
         _drop(Items.healPotion, math.cos(me.aim) * 90, math.sin(me.aim) * 90);
         _drop(Items.manaPotion, math.cos(me.aim + 0.6) * 110, math.sin(me.aim + 0.6) * 110);
-      case 9:
+      case 10:
         _chest = _nearestChest();
         if (_chest >= 0) {
           targetX = w.map.chests[_chest].x;
           targetY = w.map.chests[_chest].y;
         }
-      case 10:
-        _augAtStart = me.augmentCount;
-        _orbsAtStart = me.orbs;
       case 11:
+        _goldLoot = -1;
+      case 12:
         Bush? best;
         var bd = double.infinity;
         for (final b in w.map.bushes) {
@@ -290,7 +329,7 @@ class TutorialDirector {
           targetY = best.y;
         }
         _bushTime = 0;
-      case 12:
+      case 13:
         _stone = _nearestStone();
         if (_stone >= 0) {
           final o = w.map.obstacle(_stone);
@@ -305,9 +344,45 @@ class TutorialDirector {
             ..y = y
             ..hp = 650;
         }
-      case 13:
+      case 14:
         break;
     }
+  }
+
+  /// Camps (no epics) from now on.
+  void _startJungle() {
+    if (w.jungleEnabled) return;
+    w.jungleEnabled = true;
+    for (var k = 0; k < w.epicTimers.length; k++) {
+      w.epicTimers[k] = 99999;
+    }
+  }
+
+  /// Nearest camp, a home camp (two wolves) first when [homeOnly].
+  int _nearestCamp({bool homeOnly = false}) {
+    var best = -1;
+    var bd = double.infinity;
+    for (var pass = homeOnly ? 0 : 1; pass < 2 && best < 0; pass++) {
+      for (var k = 0; k < w.map.camps.length; k++) {
+        final cp = w.map.camps[k];
+        if (pass == 0 && !cp.home) continue;
+        final d = dist2(me.x, me.y, cp.x, cp.y);
+        if (d < bd) {
+          bd = d;
+          best = k;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// Monsters left in camp [k].
+  int _campCount(int k) {
+    var n = 0;
+    for (final m in w.monsters) {
+      if (m.camp == k) n++;
+    }
+    return n;
   }
 
   bool _check(int i) {
@@ -324,34 +399,49 @@ class TutorialDirector {
       case 4:
         return !dummyA.alive;
       case 5:
-        _targetLoot((l) => l.kind == LootDrop.orb || (l.kind == LootDrop.item && Items.byIndex(l.index).isAugment));
-        return me.augmentCount >= 1;
-      case 6:
         _targetLoot((l) => l.kind == LootDrop.echo);
         if (me.echoSpell >= 0) _hadEcho = true;
         return me.echoSpell >= 0 || (_stepTime > 2 && targetX == null);
-      case 7:
+      case 6:
         return (_hadEcho && me.echoSpell < 0) || !_hadEcho;
+      case 7:
+        if (_camp < 0) return true;
+        final n = _campCount(_camp);
+        if (n > _campMax) _campMax = n;
+        return _campMax > 0 && n == 0;
       case 8:
+        return me.itemCount >= 1;
+      case 9:
         if (me.consumables.contains(Items.indexOf(Items.healPotion))) {
           targetX = targetY = null;
         } else {
           _targetLoot((l) => l.kind == LootDrop.item && l.index == Items.indexOf(Items.healPotion));
         }
-        return me.hp > me.maxHp * 0.7;
-      case 9:
-        return _chest < 0 || w.chestOpened[_chest];
+        return me.hp > me.maxHp * 0.7 || me.hp > _hpStart + 200;
       case 10:
-        _targetLoot((l) =>
-            dist2(l.x, l.y, me.x, me.y) < 600 * 600 &&
-            (l.kind == LootDrop.orb || (l.kind == LootDrop.item && Items.byIndex(l.index).isAugment)));
-        return me.orbs > _orbsAtStart || me.augmentCount > _augAtStart || _stepTime > 15;
+        return _chest < 0 || w.chestOpened[_chest];
       case 11:
+        if (_goldLoot < 0) {
+          _targetLoot((l) => l.kind == LootDrop.gold && dist2(l.x, l.y, me.x, me.y) < 700 * 700);
+          if (targetX == null) return _stepTime > 2;
+          for (final l in w.loot) {
+            if (l.x == targetX && l.y == targetY) _goldLoot = l.id;
+          }
+        }
+        LootDrop? pile;
+        for (final l in w.loot) {
+          if (l.id == _goldLoot) pile = l;
+        }
+        if (pile == null) return true;
+        targetX = pile.x;
+        targetY = pile.y;
+        return _stepTime > 25;
+      case 12:
         if (me.bushPatch >= 0) _bushTime += GameConfig.dt;
         return _bushTime > 0.8;
-      case 12:
-        return _stone < 0 || (w.runestoneCooldown[_stone] ?? 0) > 0;
       case 13:
+        return _stone < 0 || (w.runestoneCooldown[_stone] ?? 0) > 0;
+      case 14:
         targetX = dummyB.x;
         targetY = dummyB.y;
         // The dummy wakes up once attacked.
@@ -391,20 +481,8 @@ class TutorialDirector {
         me.xp = math.max(me.xp, Levels.thresholds[Levels.ultRankLevel(1) - 1] + 1);
         _points = null;
       case 2:
-        w.jungleEnabled = true;
-        for (var k = 0; k < w.epicTimers.length; k++) {
-          w.epicTimers[k] = 99999;
-        }
-        _camp = -1;
-        var bd = double.infinity;
-        for (var k = 0; k < w.map.camps.length; k++) {
-          final cp = w.map.camps[k];
-          final d = dist2(me.x, me.y, cp.x, cp.y);
-          if (d < bd) {
-            bd = d;
-            _camp = k;
-          }
-        }
+        _startJungle();
+        _camp = _nearestCamp();
         _campMax = 0;
         if (_camp >= 0) {
           targetX = w.map.camps[_camp].x;
@@ -495,10 +573,7 @@ class TutorialDirector {
         return me.skillPoints < p;
       case 2:
         if (_camp < 0) return true;
-        var n = 0;
-        for (final m in w.monsters) {
-          if (m.camp == _camp) n++;
-        }
+        final n = _campCount(_camp);
         if (n > _campMax) _campMax = n;
         return _campMax > 0 && n < _campMax;
       case 4:

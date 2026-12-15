@@ -11,6 +11,7 @@ import '../game/match_controller.dart';
 import '../game/palette.dart';
 import '../game/pings.dart';
 import '../game/portrait_cache.dart';
+import 'shop.dart';
 import 'text_cache.dart';
 
 /// In-game HUD painted every frame: counters, zone timer, minimap, health,
@@ -394,6 +395,8 @@ class _HudPainter extends CustomPainter {
         switch (l.kind) {
           case LootDrop.orb:
             col = const Color(0xFFC88CFF);
+          case LootDrop.gold:
+            col = const Color(0xFFFFD45C);
           case LootDrop.echo:
             col = const Color(0xFF7FE3FF);
           case LootDrop.item:
@@ -698,18 +701,25 @@ class _HudPainter extends CustomPainter {
         '${me.mana.floor()} / ${me.maxMana.round()}', u,
         fontSize: 9);
 
-    // equipment row
+    // inventory row (shop items)
     var x = bx;
     final y = base.dy - 66 * u;
-    for (var i = 0; i < me.equip.length; i++) {
-      final item = me.equip[i];
+    for (var i = 0; i < me.inv.length; i++) {
+      final item = me.inv[i];
       final r = Rect.fromLTWH(x, y, 18 * u, 18 * u);
+      final completed = item >= 0 && !ShopItems.byIndex(item).component;
       canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * u)),
           _fill(const Color(0xB30B1118)));
-      if (item >= 0) ItemIcons.paint(canvas, r.deflate(1.5 * u), item);
+      if (item >= 0) {
+        ShopIcons.paint(canvas, r.deflate(1.5 * u), item);
+        if (completed) {
+          canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * u)),
+              _line(const Color(0xCCD7B26A), 1 * u));
+        }
+      }
       x += 21 * u;
     }
-    // augments row (above the equipment)
+    // signature augment (level 6)
     var ax = bx;
     final ay = y - 22 * u;
     for (var a = 0; a < me.augLevels.length; a++) {
@@ -719,50 +729,12 @@ class _HudPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * u)),
           _fill(const Color(0xCC1A0F24)));
       ItemIcons.paint(canvas, r.deflate(1.5 * u), Items.indexOf(Items.augments[a]));
-      final tp = _t.get(const ['', 'I', 'II', 'III'][lvl.clamp(0, 3)], 7.5 * u, const Color(0xFFFFD45C),
-          weight: FontWeight.w900);
-      tp.paint(canvas, Offset(r.right - tp.width, r.bottom - tp.height + 1 * u));
       ax += 21 * u;
     }
-    // Orb gauge (under the minimap): a segmented bar toward the next augment
-    // choice, always within the minimap width whatever the number of orbs.
-    if (c.tutorial == null) {
-      final need = math.max(1, me.orbsNeeded);
-      final ready = me.augChoices.isNotEmpty;
-      final right = size.width - 12 * u;
-      final left = right - 128 * u;
-      final oy = 10 * u + 128 * u + 12 * u;
-      final ot = _t.get(ready ? 'AUGMENT PRÊT !' : 'ORBES ${me.orbs}/$need', 8.5 * u,
-          ready ? const Color(0xFFFFD45C) : const Color(0xFFD9C8FF),
-          weight: FontWeight.w800);
-      ot.paint(canvas, Offset(right - ot.width, oy - ot.height / 2));
-      final bar = Rect.fromLTRB(left, oy - 3.5 * u, right - ot.width - 8 * u, oy + 3.5 * u);
-      final rr = RRect.fromRectAndRadius(bar, Radius.circular(3.5 * u));
-      canvas.drawRRect(rr, _fill(const Color(0xAA1A1026)));
-      final frac = ready ? 1.0 : (me.orbs / need).clamp(0.0, 1.0);
-      if (frac > 0) {
-        canvas.save();
-        canvas.clipRRect(rr);
-        canvas.drawRect(
-            Rect.fromLTWH(bar.left, bar.top, bar.width * frac, bar.height),
-            Paint()
-              ..shader = ui.Gradient.linear(bar.topLeft, bar.topRight,
-                  ready ? const [Color(0xFFFFB020), Color(0xFFFFE08A)] : const [Color(0xFF6A34B8), Color(0xFFE0B0FF)]));
-        canvas.restore();
-      }
-      // one notch per orb (when it stays readable)
-      if (need <= 16) {
-        final notch = Paint()
-          ..color = const Color(0xCC0B0713)
-          ..strokeWidth = 1.2 * u;
-        for (var k = 1; k < need; k++) {
-          final x = bar.left + bar.width * k / need;
-          canvas.drawLine(Offset(x, bar.top), Offset(x, bar.bottom), notch);
-        }
-      }
-      canvas.drawRRect(
-          rr,
-          _line(ready ? const Color(0xFFFFD45C) : const Color(0x99B98CFF), 1 * u));
+    // Item active (blink) cooldown, next to the inventory.
+    if (me.items.blink && me.blinkCooldown > 0) {
+      _t.get('ÉCLAT ${me.blinkCooldown.ceil()}s', 8.5 * u, const Color(0xFFB8F1FF), weight: FontWeight.w800)
+          .paint(canvas, Offset(x + 4 * u, y + 4 * u));
     }
     // statuses text
     final tags = <String>[];
