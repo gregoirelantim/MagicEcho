@@ -135,7 +135,7 @@ class HeroDef {
     required this.preferredRange,
     this.difficulty = 1,
     this.maxMana = 100,
-    this.manaRegen = 3,
+    this.manaRegen = 3.9,
     this.damageReduction = 0,
     this.critChance = 0,
   });
@@ -181,8 +181,8 @@ class Heroes {
     glowColor: 0xFFFF7A1A,
     preferredRange: 420,
     difficulty: 1,
-    maxMana: 120,
-    manaRegen: 3.4,
+    maxMana: 130,
+    manaRegen: 5.1,
   );
 
   static const glacius = HeroDef(
@@ -216,8 +216,8 @@ class Heroes {
     glowColor: 0xFF7FE3FF,
     preferredRange: 380,
     difficulty: 2,
-    maxMana: 120,
-    manaRegen: 3.2,
+    maxMana: 130,
+    manaRegen: 4.8,
   );
 
   static const sylve = HeroDef(
@@ -251,7 +251,7 @@ class Heroes {
     preferredRange: 400,
     difficulty: 2,
     maxMana: 110,
-    manaRegen: 3.2,
+    manaRegen: 4.0,
   );
 
   static const umbra = HeroDef(
@@ -286,7 +286,7 @@ class Heroes {
     preferredRange: 70,
     difficulty: 3,
     maxMana: 90,
-    manaRegen: 3.0,
+    manaRegen: 3.9,
   );
 
   static const brann = HeroDef(
@@ -322,7 +322,7 @@ class Heroes {
     preferredRange: 90,
     difficulty: 1,
     maxMana: 80,
-    manaRegen: 2.6,
+    manaRegen: 3.4,
     damageReduction: 0.10,
   );
 
@@ -356,7 +356,7 @@ class Heroes {
     preferredRange: 520,
     difficulty: 2,
     maxMana: 95,
-    manaRegen: 3.0,
+    manaRegen: 4.2,
     critChance: 0.12,
   );
 
@@ -393,7 +393,7 @@ class Heroes {
     preferredRange: 340,
     difficulty: 3,
     maxMana: 100,
-    manaRegen: 3.2,
+    manaRegen: 4.2,
   );
 
 

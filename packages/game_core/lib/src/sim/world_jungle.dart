@@ -250,7 +250,10 @@ extension _Jungle on World {
         levelFix *
         GameConfig.damageScale *
         (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter) + src.items.monsterDamage);
-    if (basic && rng.nextDouble() < src.critChance) amt *= 1 + GameConfig.critBonus;
+    if (basic && rng.nextDouble() < src.critChance) {
+      amt *= 1 + GameConfig.critBonus;
+      events.add(GameEvent(EventType.crit, a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: 4));
+    }
     if (basic) amt += src.maxHp * src.items.hpOnHit * GameConfig.damageScale;
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     m.hp -= amt;

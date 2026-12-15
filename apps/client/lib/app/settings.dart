@@ -105,9 +105,9 @@ class Settings {
   /// Average matchmaking wait (s), 0 = no data yet.
   static double queueAvg = 0;
 
-  /// View height multiplier of [cameraZoom]: 720 / 820 / 920 world units
-  /// of view height (kViewHeight = 820 is the default).
-  static double get zoomFactor => const [720 / 820, 1.0, 920 / 820][cameraZoom.clamp(0, 2)];
+  /// View height multiplier of [cameraZoom]: 560 / 630 / 760 world units
+  /// of view height (kViewHeight = 630 is the default).
+  static double get zoomFactor => const [560 / 630, 1.0, 760 / 630][cameraZoom.clamp(0, 2)];
 
   // Local career stats (shown in the profile).
   static int games = 0;

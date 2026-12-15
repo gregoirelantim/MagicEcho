@@ -22,7 +22,16 @@ import 'portrait_cache.dart';
 import '../ui/controls.dart' show ControlsLayout;
 
 /// Visible world height in world units (same on every device: fairness).
-const double kViewHeight = 820;
+/// World units of view height (Wild Rift-like size: heroes read big).
+const double kViewHeight = 630;
+
+/// Heroes and monsters are drawn bigger than their colliders (like MOBA
+/// models standing up over their hitbox): readable at a glance on a phone.
+const double kHeroArtScale = 1.5;
+const double kMonsterArtScale = 1.3;
+
+/// Extra height of the overhead bars / floating texts for the bigger art.
+const double kHeadLift = (kHeroArtScale - 1) * 46;
 
 /// Floating combat text. The fade is baked into the colour (a few alpha
 /// steps laid out lazily), so no layer is needed to draw it.
@@ -35,7 +44,17 @@ class _FloatText {
   double y;
   double life;
   final double maxLife;
-  _FloatText(this.text, this.color, this.size, this.x, this.y, this.life) : maxLife = life;
+
+  /// Critical strike: italic, outlined, pops in.
+  final bool crit;
+  _FloatText(this.text, this.color, this.size, this.x, this.y, this.life, {this.crit = false}) : maxLife = life;
+
+  /// Pop-in scale (crits burst then settle).
+  double get scale {
+    if (!crit) return 1;
+    final age = maxLife - life;
+    return age >= 0.16 ? 1 : 1.8 - 0.8 * (age / 0.16);
+  }
 
   static const List<double> _alphaSteps = [1, 0.8, 0.62, 0.46, 0.32, 0.18];
 
@@ -53,8 +72,16 @@ class _FloatText {
           style: TextStyle(
             fontSize: size,
             fontWeight: FontWeight.w900,
+            fontStyle: crit ? FontStyle.italic : FontStyle.normal,
+            letterSpacing: crit ? -0.5 : 0,
             color: color.withOpacity(color.opacity * a),
-            shadows: [Shadow(color: Color.fromRGBO(0, 0, 0, 0.9 * a), blurRadius: 4, offset: const Offset(0, 1.5))],
+            shadows: crit
+                ? [
+                    for (final o in const [Offset(1.6, 0), Offset(-1.6, 0), Offset(0, 1.6), Offset(0, -1.6)])
+                      Shadow(color: Color.fromRGBO(70, 8, 0, a), offset: o),
+                    Shadow(color: Color.fromRGBO(255, 210, 60, 0.75 * a), blurRadius: 10),
+                  ]
+                : [Shadow(color: Color.fromRGBO(0, 0, 0, 0.9 * a), blurRadius: 4, offset: const Offset(0, 1.5))],
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -557,12 +584,16 @@ class WorldRenderer implements EventListener, CastSink {
       if (!cull.inflate(m.def.radius * 2).contains(Offset(m.x, m.y))) continue;
       final tr = _monTracks[m.id];
       final atk = m.attacking ? clampD(1 - m.windup / 0.5, 0, 1) : (m.charging ? 0.8 : 0.0);
-      MonsterArt.paint(canvas, m.type, m.x, m.y, m.aim, time,
+      canvas.save();
+      canvas.translate(m.x, m.y);
+      canvas.scale(kMonsterArtScale);
+      MonsterArt.paint(canvas, m.type, 0, 0, m.aim, time,
           walk: tr?.walk ?? 0,
           move: tr?.move ?? 0,
           attack: atk,
           hit: math.max(m.hitFlash, tr?.flash ?? 0),
           seed: m.id);
+      canvas.restore();
     }
 
     // Heroes (and Vesper's doubles), then the ones dissolving.
@@ -572,7 +603,7 @@ class WorldRenderer implements EventListener, CastSink {
     }
     for (final cp in _corpses) {
       if (!cull.contains(Offset(cp.x, cp.y))) continue;
-      HeroArt.paint(
+      _heroArt(
           canvas,
           cp.x,
           cp.y,
@@ -683,7 +714,7 @@ class WorldRenderer implements EventListener, CastSink {
       if (e == null) continue;
       if (e.team == c.myTeam) {
         final tp = _label('MIRAGE', 11, const Color(0xFFF08CC0));
-        tp.paint(canvas, Offset(d.x - tp.width / 2, d.y - 58 - tp.height));
+        tp.paint(canvas, Offset(d.x - tp.width / 2, d.y - 58 - kHeadLift - tp.height));
       } else {
         _drawBars(canvas, _decoyView(d));
       }
@@ -692,7 +723,16 @@ class WorldRenderer implements EventListener, CastSink {
     // Floating texts (alpha baked in the colour: no layer per text).
     for (final t in _texts) {
       final tp = t.painter(clampD(t.life / t.maxLife * 1.6, 0, 1));
-      tp.paint(canvas, Offset(t.x - tp.width / 2, t.y - tp.height / 2));
+      final k = t.scale;
+      if (k == 1) {
+        tp.paint(canvas, Offset(t.x - tp.width / 2, t.y - tp.height / 2));
+      } else {
+        canvas.save();
+        canvas.translate(t.x, t.y);
+        canvas.scale(k);
+        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        canvas.restore();
+      }
     }
 
     _drawZone(canvas, view);
@@ -780,12 +820,20 @@ class WorldRenderer implements EventListener, CastSink {
       canvas.drawOval(Rect.fromCenter(center: Offset(v.x, v.y + 6), width: 44, height: 20), _paint);
       canvas.save();
       canvas.translate(v.x, v.y - 26);
-      canvas.scale(1.18);
+      canvas.scale(1.18 * kHeroArtScale);
       HeroArt.paint(canvas, 0, 0, hv);
       canvas.restore();
       return;
     }
-    HeroArt.paint(canvas, v.x, v.y, hv);
+    _heroArt(canvas, v.x, v.y, hv);
+  }
+
+  static void _heroArt(Canvas canvas, double x, double y, HeroVisual hv) {
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(kHeroArtScale);
+    HeroArt.paint(canvas, 0, 0, hv);
+    canvas.restore();
   }
 
   /// Enemy preparing a telegraphed spell: its line on the ground.
@@ -918,7 +966,7 @@ class WorldRenderer implements EventListener, CastSink {
       ..undying = false
       ..charge = 0
       ..revealed = false;
-    HeroArt.paint(canvas, d.x, d.y, hv);
+    _heroArt(canvas, d.x, d.y, hv);
   }
 
   static final _smokePaint = Paint();
@@ -1173,7 +1221,7 @@ class WorldRenderer implements EventListener, CastSink {
     final w = epic ? 130.0 : (def.radius > 30 ? 60.0 : 46.0);
     final h = epic ? 9.0 : 5.5;
     final x = m.x - w / 2;
-    final y = epic ? m.y - def.radius - 40 : m.y + def.radius * 0.6 + 10;
+    final y = epic ? m.y - def.radius * kMonsterArtScale - 40 : m.y + def.radius * 0.6 * kMonsterArtScale + 10;
     _paint.color = const Color(0xCC0B0F14);
     canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), const Radius.circular(4)), _paint);
@@ -1310,8 +1358,8 @@ class WorldRenderer implements EventListener, CastSink {
     if (e == null) return;
     final isMe = v.id == c.myId;
     final ally = e.team == c.myTeam;
-    const w = 64.0, h = 8.0;
-    final x = v.x - w / 2, y = v.y - 58;
+    const w = 76.0, h = 9.0;
+    final x = v.x - w / 2, y = v.y - 58 - kHeadLift;
     final maxHp = v.has(PF.downed) ? GameConfig.downedHp : v.maxHp;
     final total = maxHp + math.max(v.maxShield, v.shield);
     final team = isMe ? TeamColors.self : (ally ? TeamColors.ally : TeamColors.enemy);
@@ -1422,7 +1470,7 @@ class WorldRenderer implements EventListener, CastSink {
     _statusBadge(canvas, v, isMe, Offset(v.x, top - 16));
     if (v.has(PF.downed)) {
       final tp = _label('À TERRE ${v.downedTimer.ceil()}s', 11, const Color(0xFFFFB27A));
-      tp.paint(canvas, Offset(v.x - tp.width / 2, v.y + 34));
+      tp.paint(canvas, Offset(v.x - tp.width / 2, v.y + 34 + kHeadLift * 0.6));
     }
   }
 
@@ -2222,9 +2270,28 @@ class WorldRenderer implements EventListener, CastSink {
 
   // ================================================================ events
 
-  void _float(String text, double x, double y, Color color, {double size = 18, double life = 0.9}) {
-    _texts.add(_FloatText(text, color, size, x + (_rng.nextDouble() - 0.5) * 24, y - 40, life));
+  void _float(String text, double x, double y, Color color, {double size = 18, double life = 0.9, bool crit = false}) {
+    _texts.add(_FloatText(text, color, size, x + (_rng.nextDouble() - 0.5) * 24, y - 40 - kHeadLift, life, crit: crit));
     if (_texts.length > 40) _texts.removeAt(0);
+  }
+
+  // Crit event announced just before its damage event (same tick).
+  int _critA = -1, _critB = -1;
+  bool _critMon = false;
+
+  bool _takeCrit(int a, int b, bool mon) {
+    final hit = _critA == a && _critB == b && _critMon == mon;
+    _critA = -1;
+    return hit;
+  }
+
+  /// Damage number: white (or gold when big), crits big orange italic.
+  void _dmgNumber(double v, double x, double y, Color col, double size, bool crit, {double life = 0.9}) {
+    if (crit) {
+      _float('${v.round()}', x, y, const Color(0xFFFF7A1A), size: size * 1.5 + 2, life: life + 0.25, crit: true);
+    } else {
+      _float('${v.round()}', x, y, col, size: size, life: life);
+    }
   }
 
   @override
@@ -2238,7 +2305,9 @@ class WorldRenderer implements EventListener, CastSink {
         if (e.a == my) {
           _hurt = math.min(1, _hurt + e.value / 250);
           vfx.shake = math.max(vfx.shake, 3);
-          _float('-${e.value.round()}', e.x, e.y, const Color(0xFFFF6B6B), size: 16);
+          final crit = _takeCrit(e.a, e.b, false);
+          _float('-${e.value.round()}', e.x, e.y, crit ? const Color(0xFFFF4A2A) : const Color(0xFFFF6B6B),
+              size: crit ? 24 : 16, life: crit ? 1.1 : 0.9, crit: crit);
           if (e.value >= 8) {
             _haptic(false);
             _hitFrom(e);
@@ -2252,9 +2321,9 @@ class WorldRenderer implements EventListener, CastSink {
             }
           }
           final big = e.value >= 150;
-          _float('${e.value.round()}', e.x, e.y,
+          _dmgNumber(e.value, e.x, e.y,
               e.extra == -2 ? const Color(0xFFFF9F43) : (big ? const Color(0xFFFFD45C) : const Color(0xFFFFFFFF)),
-              size: big ? 22 : 17);
+              big ? 22 : 17, _takeCrit(e.a, e.b, false));
         }
       case EventType.heal:
         if (e.value < 1 && (e.a == my || s.entry(e.a)?.team == c.myTeam)) {
@@ -2335,7 +2404,12 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onExplosion(Spells.shadowTrap.index, e.x, e.y, e.value * 1.4);
         _float('PIÉGÉ', e.x, e.y - 30, const Color(0xFFF08CC0), size: 16, life: 1.2);
       case EventType.crit:
-        if (e.b == my || e.a == my) {
+        if (e.extra == 0 || e.extra == 4) {
+          // Shown on the damage number itself.
+          _critA = e.a;
+          _critB = e.b;
+          _critMon = e.extra == 4;
+        } else if (e.b == my || e.a == my) {
           final (label, col) = switch (e.extra) {
             1 => ('BRUT !', const Color(0xFFFFFFFF)),
             2 => ('DANS LE DOS !', const Color(0xFFE08CFF)),
@@ -2349,8 +2423,9 @@ class WorldRenderer implements EventListener, CastSink {
           if ((m.id & 0x7FFF) == e.a) _monTracks[m.id]?.flash = 1;
         }
         vfx.onHit(e.extra, e.x, e.y);
+        final crit = _takeCrit(e.a, e.b, true);
         if (e.b == my || s.entry(e.b)?.team == c.myTeam) {
-          _float('${e.value.round()}', e.x, e.y, const Color(0xFFFFE6B0), size: 14, life: 0.7);
+          _dmgNumber(e.value, e.x, e.y, const Color(0xFFFFE6B0), 15, crit, life: 0.7);
         }
       case EventType.monsterAttack:
         vfx.onHit(Spells.shadowBlade.index, e.x, e.y);
