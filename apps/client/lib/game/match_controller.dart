@@ -724,9 +724,11 @@ class MatchController extends ChangeNotifier {
     for (final t in _enemies(heroesOnly: heroesOnly)) {
       final d = dist(mx, my, t.x, t.y);
       if (d > reach) continue;
-      // Heroes first, then downed heroes, then monsters.
+      // Heroes first, then downed heroes, then monsters; within a tier,
+      // one in clear line of fire before one behind a wall.
       final tier = t.monster ? 2e6 : (t.downed ? 1e6 : 0.0);
       final score = tier +
+          (_lineBlocked(mx, my, t.x, t.y, t.radius) ? 600 : 0) +
           switch (Settings.targetPriority) {
             1 => t.hp / math.max(1, t.maxHp) * 1000,
             2 => d,
@@ -741,6 +743,19 @@ class MatchController extends ChangeNotifier {
       }
     }
     return best;
+  }
+
+  /// Obstacle between the player and a target (stops at its edge).
+  bool _lineBlocked(double x1, double y1, double x2, double y2, double r) {
+    final d = dist(x1, y1, x2, y2) - r - 20;
+    if (d <= 0) return false;
+    final n = (d / 24).ceil();
+    final ux = (x2 - x1) / (d + r + 20), uy = (y2 - y1) / (d + r + 20);
+    for (var i = 1; i <= n; i++) {
+      final k = d * i / n;
+      if (session.collider.blocked(x1 + ux * k, y1 + uy * k, 4)) return true;
+    }
+    return false;
   }
 
   // Enemy list, rebuilt once per sampled frame (views change on sample).
