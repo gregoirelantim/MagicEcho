@@ -332,7 +332,9 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       final h = _held(e.pointer);
       if (h == null) return;
       final d = t.pos - t.origin;
-      final dragged = d.distance > 16 * l.unit;
+      // A thumb tap slides a little: only a real drag aims manually
+      // (otherwise the tap auto-targets, Wild Rift style).
+      final dragged = d.distance > 30 * l.unit;
       var dx = d.dx / l.maxDrag, dy = d.dy / l.maxDrag;
       final m = math.sqrt(dx * dx + dy * dy);
       if (m > 1) {
@@ -450,7 +452,9 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         ..lockCandidate = h.pickHover == InputState.pickUnlock ? -1 : h.pickHover;
       _haptic(true);
     }
-    if (!cancelled && !h.cancelHover) {
+    // Long press without aiming: the ability card was shown, no cast.
+    final info = slot != 0 && !h.dragging && _now - t.t0 >= InputState.infoHold;
+    if (!cancelled && !h.cancelHover && !info) {
       final basic = c.me.spellFor(0);
       final quickTap = _now - t.t0 < 0.12;
       if (slot != 0 || basic.chargeable || quickTap) {
@@ -700,6 +704,75 @@ class _ControlsPainter extends CustomPainter {
       canvas.drawLine(l.cancel + Offset(-d, -d), l.cancel + Offset(d, d), stroke);
       canvas.drawLine(l.cancel + Offset(d, -d), l.cancel + Offset(-d, d), stroke);
     }
+
+    // Long press without aiming: the ability card (Wild Rift).
+    for (final h in c.input.held) {
+      if (h.slot == 0 || h.dragging || c.time - h.t0 < InputState.infoHold) continue;
+      _infoCard(canvas, me, h.slot);
+      break;
+    }
+  }
+
+  static const _kickers = ['ATTAQUE', 'SORT 1', 'SORT 2', 'ULTIME', 'ÉCHO', 'SORT 3'];
+  static final Map<String, TextPainter> _wrapCache = {};
+
+  static String _n(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1).replaceAll('.', ',');
+
+  void _infoCard(Canvas canvas, Player me, int slot) {
+    final u = l.unit;
+    final s = me.spellFor(slot);
+    final w = 290 * u;
+    final pad = 12 * u;
+    final mul = me.rankMul(slot);
+    final stats = <String>[
+      if (Player.rankIndex(slot) >= 0) 'Rang ${me.rankOf(slot)}/${slot == 3 ? Levels.maxUltRank : Levels.maxSpellRank}',
+      if (s.damage > 0) 'Dégâts ${(s.damage * mul).round()}${s.count > 1 ? ' ×${s.count}' : ''}',
+      if (s.range > 0) 'Portée ${s.range.round()}',
+      if (slot == 3) 'Ultime ${me.ult.clamp(0, 100).round()} %' else if (slot != 4) 'Délai ${_n(s.cooldown)} s',
+      if (me.manaCost(slot) > 0) 'Mana ${s.mana.round()}',
+    ].join('  ·  ');
+    TextPainter wrap(String text, double size, Color color, FontWeight weight) {
+      final key = '$text|$size|${color.value}|$w';
+      return _wrapCache.putIfAbsent(key, () {
+        if (_wrapCache.length > 60) _wrapCache.clear();
+        return TextPainter(
+          text: TextSpan(
+              text: text,
+              style: TextStyle(fontFamily: 'Barlow', fontSize: size, color: color, fontWeight: weight, height: 1.25)),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: w - pad * 2);
+      });
+    }
+
+    final title = _text.get(s.name, 15 * u, const Color(0xFFFFFFFF), weight: FontWeight.w900);
+    final kick = _text.get(_kickers[slot], 9 * u, slot == 3 ? const Color(0xFFFFD45C) : const Color(0xFF9FB3C8),
+        weight: FontWeight.w900);
+    final st = wrap(stats, 10.5 * u, const Color(0xFFFFE9A8), FontWeight.w700);
+    final desc = wrap(s.description, 11.5 * u, const Color(0xFFDDE6F0), FontWeight.w500);
+    final h = pad + title.height + 4 * u + st.height + 6 * u + desc.height + pad;
+    // Left of the ability arc (right of it when left-handed), above the
+    // buttons' baseline.
+    final echo = l.spells[3];
+    final bottom = l.attack.dy + l.attackR * 0.4;
+    final left = l.mirror ? echo.dx + 46 * l.bu : echo.dx - 46 * l.bu - w;
+    final rect = Rect.fromLTWH(left, bottom - h, w, h);
+    final rr = RRect.fromRectAndRadius(rect, Radius.circular(10 * u));
+    _fill
+      ..shader = null
+      ..color = const Color(0xF0101622);
+    canvas.drawRRect(rr, _fill);
+    _stroke
+      ..strokeWidth = 1.5 * u
+      ..color = slot == 3 ? const Color(0xCCFFD45C) : const Color(0x887FB2E5);
+    canvas.drawRRect(rr, _stroke);
+    var y = rect.top + pad;
+    title.paint(canvas, Offset(rect.left + pad, y));
+    kick.paint(canvas, Offset(rect.left + pad + title.width + 8 * u, y + title.height - kick.height - 1 * u));
+    y += title.height + 4 * u;
+    st.paint(canvas, Offset(rect.left + pad, y));
+    y += st.height + 6 * u;
+    desc.paint(canvas, Offset(rect.left + pad, y));
   }
 
   /// Team ping button; held, the wheel of the four pings (tap the minimap

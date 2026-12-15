@@ -663,14 +663,16 @@ class _HudPainter extends CustomPainter {
           ..strokeWidth = 3 * u
           ..strokeCap = StrokeCap.round
           ..color = const Color(0xFFB98CFF));
-    final lb = pc + Offset(pr * 0.78, pr * 0.72);
-    canvas.drawCircle(lb, 11 * u, _fill(const Color(0xFF1A1226)));
+    final lb = pc + Offset(pr * 0.82, pr * 0.74);
+    canvas.drawCircle(lb, 15 * u, _fill(const Color(0xFF1A1226)));
     canvas.drawCircle(
         lb,
-        11 * u,
-        _line(const Color(0xFFFFD45C), 1.8 * u));
-    final lt = _t.get('${me.level}', 11 * u, const Color(0xFFFFE9A8), weight: FontWeight.w900);
-    lt.paint(canvas, lb - Offset(lt.width / 2, lt.height / 2));
+        15 * u,
+        _line(const Color(0xFFFFD45C), 2.4 * u));
+    final lt = _t.get('${me.level}', 16 * u, const Color(0xFFFFF2C8), weight: FontWeight.w900);
+    lt.paint(canvas, lb - Offset(lt.width / 2, lt.height / 2 - 2.5 * u));
+    final ln = _t.get('NIV', 6.5 * u, const Color(0xFFFFD45C), weight: FontWeight.w900);
+    ln.paint(canvas, lb - Offset(ln.width / 2, 12.5 * u));
     if (me.skillPoints > 0) {
       final sp = pc + Offset(-pr * 0.8, -pr * 0.8);
       canvas.drawCircle(sp, 8 * u, _fill(const Color(0xFFFFD45C)));

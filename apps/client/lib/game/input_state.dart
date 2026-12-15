@@ -39,6 +39,10 @@ class InputState {
   /// Cross of the target picker (clears the lock).
   static const int pickUnlock = -2;
 
+  /// An ability held this long without aiming shows its card (Wild Rift);
+  /// releasing then does not cast.
+  static const double infoHold = 0.7;
+
   /// Joystick, magnitude <= 1.
   double moveX = 0;
   double moveY = 0;

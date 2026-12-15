@@ -645,7 +645,7 @@ class MatchController extends ChangeNotifier {
       final d = spellRange(s);
       return (dx * d, dy * d);
     }
-    final t = _target(_reachFor(slot) + 30);
+    final t = _target(_aimReach(slot));
     if (t != null) return _aimAt(slot, t);
     final d = s.targetsPoint ? spellRange(s) : 200.0;
     return (math.cos(me.aim) * d, math.sin(me.aim) * d);
@@ -659,6 +659,10 @@ class MatchController extends ChangeNotifier {
     if (t == null) return true;
     return dist(session.selfX, session.selfY, t.x, t.y) <= spellRange(basic) + t.radius + 10;
   }
+
+  /// Tap-cast auto-target reach: abilities also turn toward an enemy a bit
+  /// beyond their range (Wild Rift quick cast); the basic keeps its reach.
+  double _aimReach(int slot) => slot == 0 ? _reachFor(0) + 30 : _reachFor(slot) * 1.2 + 60;
 
   /// How far auto-aim looks for [slot].
   double _reachFor(int slot) {
@@ -791,7 +795,7 @@ class MatchController extends ChangeNotifier {
     if (top == null || top.dragging) return null;
     final s = spellFor(top.slot);
     if (s.kind == SpellKind.heal || s.kind == SpellKind.dash || s.aim == AimShape.self) return null;
-    final t = top.slot == 0 && selectingId >= 0 ? _byId(selectingId) : _target(_reachFor(top.slot) + 30);
+    final t = top.slot == 0 && selectingId >= 0 ? _byId(selectingId) : _target(_aimReach(top.slot));
     if (t == null) return null;
     final (ax, ay) = _aimAt(top.slot, t);
     return (t.x, t.y, session.selfX + ax, session.selfY + ay);

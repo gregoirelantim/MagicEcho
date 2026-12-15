@@ -1277,15 +1277,26 @@ class WorldRenderer implements EventListener, CastSink {
       ..strokeWidth = 2
       ..color = v.flags2 & 3 != 0 ? const Color(0xFFFF9F43) : team;
     canvas.drawCircle(lc, pr + 0.5, _stroke);
-    // level chip
-    final lv = lc + const Offset(-pr * 0.72, pr * 0.72);
-    _paint.color = const Color(0xF0120C1A);
-    canvas.drawCircle(lv, 7, _paint);
+    // level chip: big and colour-coded against my level (enemies).
+    final myLv = s.predicted.level;
+    final diff = v.level - myLv;
+    final ring = isMe || ally
+        ? const Color(0xFFFFD45C)
+        : diff >= 2
+            ? const Color(0xFFFF4D4D)
+            : diff == 1
+                ? const Color(0xFFFF9F43)
+                : diff <= -2
+                    ? const Color(0xFF7CE08A)
+                    : const Color(0xFFFFD45C);
+    final lv = lc + const Offset(-pr * 0.85, pr * 0.6);
+    _paint.color = const Color(0xF5120C1A);
+    canvas.drawCircle(lv, 10.5, _paint);
     _stroke
-      ..strokeWidth = 1.2
-      ..color = const Color(0xFFC9A24A);
-    canvas.drawCircle(lv, 7, _stroke);
-    final lt = _label('${v.level}', 9, const Color(0xFFFFE9A8));
+      ..strokeWidth = 2
+      ..color = ring;
+    canvas.drawCircle(lv, 10.5, _stroke);
+    final lt = _label('${v.level}', 13, diff >= 2 && !ally && !isMe ? const Color(0xFFFFB3B3) : const Color(0xFFFFF2C8));
     lt.paint(canvas, lv - Offset(lt.width / 2, lt.height / 2));
     // ticks every 250 hp
     _paint.color = const Color(0x66000000);
