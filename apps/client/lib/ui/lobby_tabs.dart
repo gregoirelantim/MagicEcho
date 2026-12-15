@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:game_core/data.dart';
 
+import '../app/display.dart';
 import '../app/settings.dart';
 import '../audio/sound.dart';
 import '../game/art/icons.dart';
@@ -1137,6 +1138,10 @@ class SettingsTab extends StatelessWidget {
                   ]),
                 ),
                 SizedBox(height: 14 * u),
+                SectionTitle('AFFICHAGE', size: 10 * u),
+                SizedBox(height: 8 * u),
+                FpsSelector(u: u),
+                SizedBox(height: 14 * u),
                 SectionTitle('AIDE', size: 10 * u),
                 SizedBox(height: 8 * u),
                 Row(children: [
@@ -1155,6 +1160,70 @@ class SettingsTab extends StatelessWidget {
         ),
       ]),
     );
+  }
+}
+
+/// Frame-rate cap for the whole game: 30 (battery), 60, 120 (fast phones).
+class FpsSelector extends StatefulWidget {
+  final double u;
+  const FpsSelector({super.key, required this.u});
+
+  @override
+  State<FpsSelector> createState() => _FpsSelectorState();
+}
+
+class _FpsSelectorState extends State<FpsSelector> {
+  static const _options = [(30, 'ÉCONOMIE'), (60, 'STANDARD'), (120, 'ULTRA')];
+
+  void _pick(int fps) {
+    if (fps == Settings.fps) return;
+    setState(() => Settings.fps = fps);
+    Settings.save();
+    applyDisplayMode();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        for (final (fps, label) in _options) ...[
+          if (fps != 30) SizedBox(width: 8 * u),
+          Expanded(
+            child: Pressable(
+              onTap: () => _pick(fps),
+              sound: Sfx.uiSelect,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: 40 * u,
+                decoration: BoxDecoration(
+                  color: fps == Settings.fps ? const Color(0x33D7B26A) : const Color(0x66090D17),
+                  borderRadius: BorderRadius.circular(6 * u),
+                  border: Border.all(
+                      color: fps == Settings.fps ? MagicColors.gold : MagicColors.line, width: fps == Settings.fps ? 1.4 : 1),
+                ),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text('$fps FPS',
+                      style: uiStyle(14 * u,
+                          weight: FontWeight.w700,
+                          color: fps == Settings.fps ? MagicColors.goldLight : MagicColors.text)),
+                  Text(label, style: capsStyle(7.5 * u, spacing: 1.2)),
+                ]),
+              ),
+            ),
+          ),
+        ],
+      ]),
+      SizedBox(height: 5 * u),
+      Text(
+        Settings.fps >= 120
+            ? '120 FPS : pour les téléphones puissants à écran 120 Hz (consomme plus de batterie).'
+            : Settings.fps <= 30
+                ? '30 FPS : économise la batterie et chauffe moins.'
+                : '60 FPS : le bon équilibre fluidité / batterie.',
+        style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500),
+      ),
+    ]);
   }
 }
 

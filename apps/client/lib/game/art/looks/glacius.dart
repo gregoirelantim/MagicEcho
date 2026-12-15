@@ -16,6 +16,7 @@ const double _pi = math.pi;
 
 const HeroLook glaciusLook = HeroLook(
   id: 'glacius',
+  poses: [Pose.basic, Pose.slam, Pose.push, Pose.raise, Pose.push, Pose.throwFlick],
   headgearSlot: 'visored great helm + ice crest',
   heldSlot: 'ice orb + gauntlet',
   backSlot: 'ice-crystal spikes',

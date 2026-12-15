@@ -42,7 +42,7 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((d) => _time.value = d.inMicroseconds / 1e6)..start();
+    _ticker = createTicker((d) => ambientTick(_time, d))..start();
     _svc.profile.addListener(_onProfile);
     _svc.lastError.addListener(_onError);
     _svc.verifyEmail.addListener(_onVerify);

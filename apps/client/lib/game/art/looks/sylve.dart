@@ -18,6 +18,7 @@ const double _pi = math.pi;
 
 const HeroLook sylveLook = HeroLook(
   id: 'sylve',
+  poses: [Pose.basic, Pose.slam, Pose.push, Pose.raise, Pose.push, Pose.sweep],
   headgearSlot: 'antler crown',
   heldSlot: 'sap staff',
   backSlot: 'leaf cloak',

@@ -24,7 +24,7 @@ class ResultView extends StatefulWidget {
 class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
   late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 3200))
     ..forward();
-  late final Ticker _ticker = createTicker((d) => _t.value = d.inMicroseconds / 1e6);
+  late final Ticker _ticker = createTicker((d) => ambientTick(_t, d));
   final ValueNotifier<double> _t = ValueNotifier(0);
 
   late final RankLabel _before = RankLabel.parse(widget.result.before);

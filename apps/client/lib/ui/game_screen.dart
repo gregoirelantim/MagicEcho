@@ -1,9 +1,8 @@
-import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
-import '../game/magic_game.dart';
+import '../game/game_view.dart';
 import '../game/match_controller.dart';
 import 'augment_picker.dart';
 import 'controls.dart';
@@ -11,7 +10,7 @@ import 'hud.dart';
 import 'tutorial_overlay.dart';
 import 'theme.dart';
 
-/// In-game screen: Flame game + HUD + controls + overlays.
+/// In-game screen: game view + HUD + controls + overlays.
 class GameScreen extends StatefulWidget {
   final MatchController controller;
 
@@ -25,7 +24,6 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
-  late final MagicGame game = MagicGame(widget.controller);
   bool _hideEnd = false;
 
   MatchController get c => widget.controller;
@@ -61,7 +59,7 @@ class _GameScreenState extends State<GameScreen> {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          GameWidget(game: game),
+          GameView(controller: c),
           HudOverlay(controller: c),
           ControlsOverlay(controller: c),
           AugmentPicker(controller: c),

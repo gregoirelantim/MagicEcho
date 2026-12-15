@@ -50,6 +50,10 @@ class HeroVisual {
   int runes = 0; // Brann resource 0..3 (orbiting glyphs, empowered hammer at 3)
   double charge = 0; // 0..1 Kael charged shot
   bool revealed = false; // "spotted" eye ping above the head
+
+  // Optional life-cycle animation (v3 rig), driven by the caller:
+  double dying = 0; // 0 alive .. 1 fully dissolved (keep drawing the corpse ~0.9 s)
+  double spawn = 1; // 0 .. 1 respawn materialise (1 = fully present)
 }
 
 class _HS {
@@ -126,9 +130,11 @@ class HeroArt {
     // ---------------- ground layer
     if (v.downed) _downedCircle(c, x, y, t);
     if (v.buffed) _buffAura(c, x, y, ai, h, t, beast);
-    if (v.ring != 0) _ring(c, x, y, v.ring, v.aim, t, sc);
+    // life-cycle fade of the ground marks (death dissolve / respawn)
+    final life = v.dying > 0 ? 1 - v.dying.clamp(0.0, 1.0) : v.spawn.clamp(0.0, 1.0);
+    if (v.ring != 0 && life > 0.5) _ring(c, x, y, v.ring, v.aim, t, sc);
     final shR = (beast ? 33.0 : 26.0) * sc;
-    Fx.shadow(c, x + 4.5, y + 6, shR * 1.08, shR * 0.92, v.downed ? 0.6 : 0.95);
+    Fx.shadow(c, x + 4.5, y + 6, shR * 1.08, shR * 0.92, (v.downed ? 0.6 : 0.95) * life);
     if (v.dashing) _dashGhosts(c, x, y, v, h);
 
     // ---------------- tone

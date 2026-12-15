@@ -17,6 +17,7 @@ const double _pi = math.pi;
 
 const HeroLook kaelLook = HeroLook(
   id: 'kael',
+  poses: [Pose.basic, Pose.volley, Pose.crouch, Pose.raise, Pose.throwFlick, Pose.throwFlick],
   headgearSlot: 'feathered cowl',
   heldSlot: 'longbow',
   backSlot: 'quiver + feathers',

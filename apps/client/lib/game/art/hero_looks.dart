@@ -26,6 +26,7 @@ class HeroLooks {
   // ================================================================= Pyra
   static const HeroLook pyra = HeroLook(
     id: 'pyra',
+    poses: [Pose.basic, Pose.sweep, Pose.slam, Pose.raise, Pose.push, Pose.push],
     headgearSlot: 'pointed witch hat',
     heldSlot: 'staff + lantern',
     backSlot: 'swallow-tail robe',
@@ -321,6 +322,7 @@ class HeroLooks {
   // ================================================================= Brann
   static const HeroLook brann = HeroLook(
     id: 'brann',
+    poses: [Pose.basic, Pose.charge, Pose.brace, Pose.raise, Pose.sweep, Pose.slam],
     headgearSlot: 'horned helm',
     heldSlot: 'two-handed hammer',
     backSlot: 'fur cape',

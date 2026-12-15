@@ -36,7 +36,13 @@ class HeroSplash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(fit: StackFit.expand, children: [
-      RepaintBoundary(child: CustomPaint(painter: _SplashBack(time, hero, center, radius, ring))),
+      // Static layers are painted once (raster-cached); only the moving
+      // parts repaint with [time].
+      RepaintBoundary(child: CustomPaint(painter: _SplashBack(null, hero, center, radius, ring, _Part.bloom))),
+      RepaintBoundary(child: CustomPaint(painter: _SplashBack(time, hero, center, radius, ring, _Part.rays))),
+      RepaintBoundary(child: CustomPaint(painter: _SplashBack(null, hero, center, radius, ring, _Part.well))),
+      if (ring)
+        RepaintBoundary(child: CustomPaint(painter: _SplashBack(time, hero, center, radius, ring, _Part.runes))),
       RepaintBoundary(child: CustomPaint(painter: _SplashBust(hero, center, radius, locked))),
       RepaintBoundary(
           child: CustomPaint(painter: _Embers(time, Color(Heroes.byIndex(hero).glowColor), center, radius))),
@@ -47,31 +53,51 @@ class HeroSplash extends StatelessWidget {
 (Offset, double) _geom(Size size, Offset center, double radius) =>
     (Offset(size.width * center.dx, size.height * center.dy), math.min(size.width, size.height) * radius);
 
+enum _Part { bloom, rays, well, runes }
+
 class _SplashBack extends CustomPainter {
-  final ValueNotifier<double> time;
+  final ValueNotifier<double>? time;
   final int hero;
   final Offset center;
   final double radius;
   final bool ring;
-  _SplashBack(this.time, this.hero, this.center, this.radius, this.ring) : super(repaint: time);
+  final _Part part;
+  _SplashBack(this.time, this.hero, this.center, this.radius, this.ring, this.part) : super(repaint: time);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = time.value;
+    final t = time?.value ?? 0;
     final h = Heroes.byIndex(hero);
     final glow = Color(h.glowColor);
     final (c, r) = _geom(size, center, radius);
+    switch (part) {
+      case _Part.bloom:
+        _bloom(canvas, c, r, glow);
+      case _Part.rays:
+        _rays(canvas, c, r, glow, t);
+      case _Part.well:
+        _well(canvas, c, r);
+      case _Part.runes:
+        _runes(canvas, c, r, glow, t);
+    }
+  }
 
-    // bloom
+  void _bloom(Canvas canvas, Offset c, double r, Color glow) {
     canvas.drawCircle(
         c,
         r * 2.1,
         Paint()
           ..shader = ui.Gradient.radial(
               c, r * 2.1, [glow.withOpacity(0.26), glow.withOpacity(0.08), glow.withOpacity(0)], const [0, 0.45, 1]));
+  }
 
-    // rays
-    final rays = Paint();
+  void _rays(Canvas canvas, Offset c, double r, Color glow, double t) {
+    // two shaders (long / short rays) shared by the 16 rays
+    final mid = Color.lerp(glow, MagicColors.goldLight, 0.4)!.withOpacity(0.10);
+    Shader shader(double len) => ui.Gradient.radial(
+        c, len, [Colors.white.withOpacity(0), mid, glow.withOpacity(0)], const [0.3, 0.45, 1]);
+    final long = Paint()..shader = shader(r * 2.4);
+    final short = Paint()..shader = shader(r * 1.9);
     for (var i = 0; i < 16; i++) {
       final a = i * math.pi / 8 + t * 0.03 + math.sin(t * 0.4 + i) * 0.03;
       final w = (i.isEven ? 0.07 : 0.035) * (0.8 + 0.4 * math.sin(t * 0.7 + i * 1.7));
@@ -81,30 +107,24 @@ class _SplashBack extends CustomPainter {
         ..lineTo(c.dx + math.cos(a - w) * len, c.dy + math.sin(a - w) * len)
         ..lineTo(c.dx + math.cos(a + w) * len, c.dy + math.sin(a + w) * len)
         ..close();
-      rays.shader = ui.Gradient.radial(c, len, [
-        Colors.white.withOpacity(0),
-        Color.lerp(glow, MagicColors.goldLight, 0.4)!.withOpacity(0.10),
-        glow.withOpacity(0),
-      ], const [
-        0.3,
-        0.45,
-        1
-      ]);
-      canvas.drawPath(p, rays);
+      canvas.drawPath(p, i.isEven ? long : short);
     }
+  }
 
+  void _well(Canvas canvas, Offset c, double r) {
     // dark well behind the bust
     canvas.drawCircle(c, r * 1.02,
         Paint()..shader = ui.Gradient.radial(c, r * 1.02, [const Color(0xCC05070C), const Color(0x0005070C)]));
-
     if (!ring) return;
-    // rune ring
     final gold = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = math.max(1, r * 0.006)
       ..color = MagicColors.gold.withOpacity(0.55);
     canvas.drawCircle(c, r * 1.04, gold);
     canvas.drawCircle(c, r * 1.13, gold..color = MagicColors.gold.withOpacity(0.22));
+  }
+
+  void _runes(Canvas canvas, Offset c, double r, Color glow, double t) {
     canvas.save();
     canvas.translate(c.dx, c.dy);
     canvas.rotate(t * 0.04);
@@ -146,6 +166,7 @@ class _SplashBack extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SplashBack oldDelegate) =>
+      oldDelegate.part != part ||
       oldDelegate.hero != hero ||
       oldDelegate.center != center ||
       oldDelegate.radius != radius ||

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../app/settings.dart';
 import '../audio/sound.dart';
 import 'glyphs.dart';
 
@@ -765,4 +766,13 @@ class MagicDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Drives ambient menu animations at the player's frame-rate setting
+/// (30 / 60 / 120 fps): fewer repaints on battery mode.
+void ambientTick(ValueNotifier<double> time, Duration elapsed) {
+  final t = elapsed.inMicroseconds / 1e6;
+  final step = Settings.fps >= 120 ? 0.0 : 1 / Settings.fps - 0.003;
+  if (t - time.value >= step || t < time.value) time.value = t;
 }

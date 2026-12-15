@@ -16,6 +16,7 @@ const double _pi = math.pi;
 
 const HeroLook vesperLook = HeroLook(
   id: 'vesper',
+  poses: [Pose.throwFlick, Pose.push, Pose.crouch, Pose.spin, Pose.basic, Pose.basic],
   headgearSlot: 'porcelain mask + ponytail',
   heldSlot: 'twin glass daggers',
   backSlot: 'dissolving smoke coat',

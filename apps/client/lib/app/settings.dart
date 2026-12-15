@@ -20,6 +20,9 @@ class Settings {
   static double musicVolume = 0.6;
   static double sfxVolume = 0.9;
 
+  /// Frame-rate cap: 30 (battery), 60 or 120 (fast phones, 120 Hz screens).
+  static int fps = 60;
+
   // Local career stats (shown in the profile).
   static int games = 0;
   static int wins = 0;
@@ -46,6 +49,7 @@ class Settings {
     masterVolume = p?.getDouble('volMaster') ?? 0.9;
     musicVolume = p?.getDouble('volMusic') ?? 0.6;
     sfxVolume = p?.getDouble('volSfx') ?? 0.9;
+    fps = const [30, 60, 120].contains(p?.getInt('fps')) ? p!.getInt('fps')! : 60;
     games = p?.getInt('games') ?? 0;
     wins = p?.getInt('wins') ?? 0;
     top3 = p?.getInt('top3') ?? 0;
@@ -65,6 +69,7 @@ class Settings {
     await p.setDouble('volMaster', masterVolume);
     await p.setDouble('volMusic', musicVolume);
     await p.setDouble('volSfx', sfxVolume);
+    await p.setInt('fps', fps);
     await p.setInt('games', games);
     await p.setInt('wins', wins);
     await p.setInt('top3', top3);

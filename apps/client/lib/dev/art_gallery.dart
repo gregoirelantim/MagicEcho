@@ -17,7 +17,7 @@ import '../game/art/monster_art.dart';
 import '../game/art/prop_art.dart';
 import '../game/art/vfx.dart';
 
-const _pages = ['scene', 'roster', 'zoom3', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
+const _pages = ['scene', 'roster', 'zoom3', 'anim0', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
 
 class ArtGalleryApp extends StatelessWidget {
   const ArtGalleryApp({super.key});
@@ -29,7 +29,7 @@ class ArtGalleryApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Magic Echo – art gallery',
       theme: ThemeData.dark(),
-      home: ArtGalleryPage(initialPage: _pages.contains(q) ? q : 'scene'),
+      home: ArtGalleryPage(initialPage: _pages.contains(q) || q.startsWith('anim') ? q : 'scene'),
     );
   }
 }
@@ -265,6 +265,11 @@ class _GalleryPainter extends CustomPainter {
     canvas.translate((size.width - 1600 * s) / 2, (size.height - 900 * s) / 2);
     canvas.scale(s);
     canvas.clipRect(const Rect.fromLTWH(0, 0, 1600, 900));
+    if (page.startsWith('anim')) {
+      _anim(canvas, env, t, int.tryParse(page.substring(4)) ?? 0);
+      canvas.restore();
+      return;
+    }
     switch (page) {
       case 'roster':
         _roster(canvas, env, t);
@@ -547,6 +552,75 @@ class _GalleryPainter extends CustomPainter {
       HeroRig.paint(c, x, y, v, l);
     } else {
       HeroArt.paint(c, x, y, v);
+    }
+  }
+
+  /// Animation contact sheet: 8 frames per action for one hero.
+  void _anim(Canvas c, EnvArt env, double t, int hero) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    c.drawRect(const Rect.fromLTWH(0, 0, 1600, 900), Paint()..color = const Color(0x55000000));
+    final h = Heroes.all[hero.clamp(0, 6)];
+    label(c, '${h.name} — planche d\'animation (8 images par action)', 800, 2, size: 15);
+    const rows = [
+      'repos',
+      'course',
+      'attaque',
+      '${'sort'} 1',
+      'sort 2',
+      'sort 3',
+      'ultime',
+      'touché',
+      'ruée',
+      'mort',
+      'retour',
+    ];
+    for (var r = 0; r < rows.length; r++) {
+      final y = 62 + r * 76.0;
+      label(c, rows[r], 70, y - 8, size: 13);
+      for (var f = 0; f < 8; f++) {
+        final x = 230 + f * 175.0;
+        final u = f / 7;
+        final v = HeroVisual()
+          ..heroIndex = hero
+          ..time = 3 + f * 0.33
+          ..ring = 1
+          ..aim = 0;
+        switch (r) {
+          case 1:
+            v
+              ..moveAmount = 1
+              ..walkPhase = f * math.pi / 4
+              ..time = 3 + f * 0.05;
+          case 2:
+          case 3:
+          case 4:
+          case 5:
+          case 6:
+            v
+              ..castSlot = const [0, 1, 2, 5, 3][r - 2]
+              ..castTime = f * (r == 6 ? 0.1 : (r == 2 ? 0.055 : 0.072))
+              ..time = 3 + f * 0.06
+              ..charge = hero == 5 && r == 2 ? 1 - u : 0;
+          case 7:
+            v
+              ..hitFlash = f == 0 ? 0 : 1 - (f - 1) / 6
+              ..time = 3 + f * 0.05;
+          case 8:
+            v
+              ..dashing = f > 0 && f < 7
+              ..moveAmount = 1
+              ..walkPhase = f * 0.9;
+          case 9:
+            v.dying = u * 0.98;
+          case 10:
+            v.spawn = u;
+        }
+        c.save();
+        c.translate(x, y);
+        c.scale(0.95);
+        HeroArt.paint(c, 0, 0, v);
+        c.restore();
+      }
     }
   }
 

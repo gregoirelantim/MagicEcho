@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app/display.dart';
 import 'app/settings.dart';
 import 'audio/sound.dart';
 import 'net/online.dart';
@@ -15,6 +18,7 @@ Future<void> main() async {
       [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   await Settings.load();
+  unawaited(applyDisplayMode());
   installOnlineFlow();
   OnlineService.I.init();
   await Sound.I.init();

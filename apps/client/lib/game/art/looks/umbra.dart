@@ -16,6 +16,7 @@ const double _pi = math.pi;
 
 const HeroLook umbraLook = HeroLook(
   id: 'umbra',
+  poses: [Pose.basic, Pose.crouch, Pose.crouch, Pose.cross, Pose.throwFlick, Pose.throwFlick],
   headgearSlot: 'deep hood + scarf mask',
   heldSlot: 'twin reverse daggers',
   backSlot: 'long scarf streamers',

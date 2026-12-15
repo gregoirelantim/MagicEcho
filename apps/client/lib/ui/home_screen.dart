@@ -58,7 +58,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
-    _ticker = createTicker((d) => _time.value = d.inMicroseconds / 1e6)..start();
+    _ticker = createTicker((d) => ambientTick(_time, d))..start();
     _net.addListener(_onNet);
     if (kIsWeb) _captureParams();
   }
