@@ -242,7 +242,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 1060,
+    maxHp: 1120,
     speed: 270,
     vision: 410,
     passive: PassiveDef(
@@ -348,7 +348,7 @@ class Heroes {
     role: 'Infiltratrice',
     description:
         'Disparaît hors combat, piège les passages et frappe depuis l\'invisible.',
-    maxHp: 820,
+    maxHp: 900,
     speed: 262,
     vision: 430,
     passive: PassiveDef(

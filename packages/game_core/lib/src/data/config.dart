@@ -186,9 +186,11 @@ class GameConfig {
   static const double underdogTime = 20;
   static const double underdogSpeed = 0.15;
 
-  /// Ranged basic attack: the attacker moves at x0.8 for 0.25 s.
-  static const double attackSlowTime = 0.25;
-  static const double attackMoveSlow = 0.8;
+  /// Basic attacks plant the attacker for a short "attack pause" (Wild Rift
+  /// style): moving between shots is a skill, not a free kite.
+  static const double attackSlowTime = 0.18;
+  static const double meleeAttackPause = 0.1;
+  static const double attackMoveSlow = 0.0;
 
   /// Hard CC diminishing returns window after a CC ends.
   static const double ccResistTime = 1.5;

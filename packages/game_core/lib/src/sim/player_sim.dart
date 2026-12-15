@@ -234,7 +234,9 @@ class PlayerSim {
         : maxRange;
     final tx = p.x + dirX * dist, ty = p.y + dirY * dist;
     p.aim = math.atan2(dirY, dirX);
-    if (slot == 0 && spell.kind != SpellKind.melee) p.attackSlowTimer = GameConfig.attackSlowTime;
+    if (slot == 0) {
+      p.attackSlowTimer = spell.kind == SpellKind.melee ? GameConfig.meleeAttackPause : GameConfig.attackSlowTime;
+    }
 
     // Costs.
     if (slot == 3) {
