@@ -42,7 +42,12 @@ class OAuthVerifier {
         .toList();
     return OAuthVerifier(
       appleAudiences: list('MAGICECHO_APPLE_AUDIENCES', 'com.magicecho.magicEcho'),
-      googleAudiences: list('MAGICECHO_GOOGLE_CLIENT_IDS', ''),
+      // Public client ids of the magicecho Google project (web, iOS, Android).
+      googleAudiences: list(
+          'MAGICECHO_GOOGLE_CLIENT_IDS',
+          '1025632531611-cdl7e547ctq9296fhaiffb426s2u1hu4.apps.googleusercontent.com,'
+              '1025632531611-hp9e9o1clea43sl62l54ohiuhhr6774a.apps.googleusercontent.com,'
+              '1025632531611-crh943l8l0nd6hvo1h2hga313g3qd33a.apps.googleusercontent.com'),
     );
   }
 

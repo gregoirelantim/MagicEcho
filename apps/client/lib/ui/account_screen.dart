@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+
+import '../app/oauth_config.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
@@ -109,9 +112,62 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   }
 
   static bool get _appleAvailable => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get _googleAvailable =>
+      !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.android);
+
+  static final GoogleSignIn _google = GoogleSignIn(
+    scopes: const ['email', 'profile'],
+    clientId: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS ? OAuthConfig.googleIosClientId : null,
+    serverClientId: OAuthConfig.googleServerClientId,
+  );
+
+  /// Google Sign-In (Android / iPhone): the ID token goes to the server.
+  Future<void> _googleSignIn() async {
+    setState(() {
+      _busy = true;
+      _localError = null;
+    });
+    try {
+      await _google.signOut(); // always let the player pick the account
+      final account = await _google.signIn();
+      if (account == null) {
+        if (mounted) setState(() => _busy = false); // cancelled
+        return;
+      }
+      final token = (await account.authentication).idToken;
+      if (token == null) throw Exception('no id token');
+      await _svc.oauth('google', token, name: account.displayName ?? '');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _localError = 'Connexion Google impossible, réessaie.';
+      });
+    }
+  }
+
+  Widget _googleButton(double u) => SizedBox(
+        height: 42 * u,
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8 * u),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8 * u),
+            onTap: _busy ? null : _googleSignIn,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('G',
+                  style: TextStyle(
+                      fontSize: 19 * u, fontWeight: FontWeight.w800, color: const Color(0xFF4285F4), height: 1)),
+              SizedBox(width: 10 * u),
+              Text('Continuer avec Google',
+                  style: TextStyle(fontSize: 15 * u, fontWeight: FontWeight.w600, color: const Color(0xFF1F1F1F))),
+            ]),
+          ),
+        ),
+      );
 
   Widget _oauthButtons(double u) {
-    if (!_appleAvailable) return const SizedBox.shrink();
+    if (!_appleAvailable && !_googleAvailable) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       SizedBox(height: 12 * u),
       Row(children: [
@@ -122,15 +178,19 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
         const Expanded(child: Divider(color: MagicColors.line)),
       ]),
       SizedBox(height: 10 * u),
-      SizedBox(
-        height: 42 * u,
-        child: SignInWithAppleButton(
-          text: 'Continuer avec Apple',
-          style: SignInWithAppleButtonStyle.white,
-          borderRadius: BorderRadius.circular(8 * u),
-          onPressed: _busy ? () {} : _apple,
+      if (_appleAvailable) ...[
+        SizedBox(
+          height: 42 * u,
+          child: SignInWithAppleButton(
+            text: 'Continuer avec Apple',
+            style: SignInWithAppleButtonStyle.white,
+            borderRadius: BorderRadius.circular(8 * u),
+            onPressed: _busy ? () {} : _apple,
+          ),
         ),
-      ),
+        SizedBox(height: 8 * u),
+      ],
+      if (_googleAvailable) _googleButton(u),
       _errorLine(u, 'oauth'),
     ]);
   }
