@@ -406,7 +406,7 @@ class Heroes {
     description:
         'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
     maxHp: 980,
-    speed: 196,
+    speed: 198,
     vision: 460,
     passive: PassiveDef(
       kind: PassiveKind.trophies,
@@ -441,16 +441,16 @@ class Heroes {
     role: 'Combattante',
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
-    maxHp: 1600,
-    speed: 192,
+    maxHp: 1400,
+    speed: 186,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.jailer,
       name: 'Geôle',
       description:
-          'Ses attaques de base infligent +25 % de dégâts aux cibles ralenties, immobilisées, '
+          'Ses attaques de base infligent +30 % de dégâts aux cibles ralenties, immobilisées, '
           'étourdies, gelées ou en train d\'être déplacées.',
-      a: 0.4,
+      a: 0.3,
     ),
     basic: Spells.flail,
     spell1: Spells.grapple,
@@ -474,8 +474,8 @@ class Heroes {
     role: 'Tireur',
     description:
         'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
-    maxHp: 1160,
-    speed: 198,
+    maxHp: 1250,
+    speed: 202,
     vision: 440,
     passive: PassiveDef(
       kind: PassiveKind.ricochet,
@@ -508,18 +508,18 @@ class Heroes {
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
-    maxHp: 1300,
-    speed: 198,
+    maxHp: 1100,
+    speed: 200,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.bloodrage,
       name: 'Rage sanguine',
       description:
-          'Gagne +0,6 % de dégâts par 1 % de PV manquants (+36 % au plus). Vole 10 % des dégâts '
-          'infligés, jusqu\'à 25 % sous 40 % de PV. Pas de mana : ses sorts coûtent des PV.',
-      a: 0.6, // damage per missing HP fraction
+          'Gagne +0,45 % de dégâts par 1 % de PV manquants (+36 % au plus). Vole 10 % des dégâts '
+          'infligés, jusqu\'à 20 % sous 40 % de PV. Pas de mana : ses sorts coûtent des PV.',
+      a: 0.45, // damage per missing HP fraction
       b: 0.10, // life steal at full HP
-      c: 0.25, // life steal at 40 % HP and below
+      c: 0.2, // life steal at 40 % HP and below
     ),
     basic: Spells.bloodAxes,
     spell1: Spells.bloodLeap,
@@ -543,8 +543,8 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
-    maxHp: 980,
-    speed: 193,
+    maxHp: 1100,
+    speed: 192,
     vision: 450,
     passive: PassiveDef(
       kind: PassiveKind.voidEcho,

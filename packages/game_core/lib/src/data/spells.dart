@@ -843,7 +843,7 @@ class Spells {
   static const crossbow = SpellDef(
     id: 'crossbow',
     name: 'Carreau',
-    description: "Carreau d'arbalète rapide : 66 dégâts.",
+    description: "Carreau d'arbalète rapide : 63 dégâts.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.6,
@@ -930,13 +930,13 @@ class Spells {
   static const flail = SpellDef(
     id: 'flail',
     name: 'Fléau',
-    description: 'Large coup de fléau devant elle : 92 dégâts.',
+    description: 'Large coup de fléau devant elle : 100 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.65,
+    cooldown: 0.75,
     range: 125,
     angle: 100 * math.pi / 180,
-    damage: 122,
+    damage: 100,
   );
   static const grapple = SpellDef(
     id: 'grapple',
@@ -973,7 +973,7 @@ class Spells {
   static const chainGuard = SpellDef(
     id: 'chain_guard',
     name: 'Garde enchaînée',
-    description: 'Pendant 2,5 s : -35 % de dégâts subis et insensible aux déplacements forcés.',
+    description: 'Pendant 3 s : -40 % de dégâts subis et insensible aux déplacements forcés.',
     kind: SpellKind.buff,
     aim: AimShape.self,
     cooldown: 12,
@@ -1000,12 +1000,12 @@ class Spells {
   static const ricochetBolt = SpellDef(
     id: 'ricochet_bolt',
     name: 'Carreau ricochet',
-    description: "Carreau de 68 dégâts sur 560 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
+    description: "Carreau de 95 dégâts sur 640 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.5,
     range: 640,
-    damage: 80,
+    damage: 95,
     radius: 10,
     speed: 1150,
     bounces: 1,
@@ -1015,7 +1015,7 @@ class Spells {
     name: 'Grenade rebondissante',
     description:
         "Grenade qui rebondit sur les murs et s'arrête au bout de 520 unités ou sur un ennemi. "
-        "Elle explose 1 s après le lancer : 190 dégâts dans un rayon de 130.",
+        "Elle explose 1 s après le lancer : 220 dégâts dans un rayon de 130.",
     kind: SpellKind.projectile,
     aim: AimShape.circle,
     cooldown: 6,
@@ -1050,7 +1050,7 @@ class Spells {
     id: 'saw_disc',
     name: 'Disque scie',
     description:
-        "Disque perçant sur 900 unités qui rebondit jusqu'à 3 fois : 110 dégâts, "
+        "Disque perçant sur 900 unités qui rebondit jusqu'à 3 fois : 125 dégâts, "
         "-25 % à chaque cible suivante.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
@@ -1069,7 +1069,7 @@ class Spells {
     name: "Chambre d'échos",
     description:
         "Tire 12 carreaux tout autour de lui (portée 700), qui rebondissent 2 fois : "
-        "70 dégâts chacun, 4 au plus par cible.",
+        "110 dégâts chacun, 4 au plus par cible.",
     kind: SpellKind.volley,
     aim: AimShape.self,
     range: 700,
@@ -1086,13 +1086,13 @@ class Spells {
   static const bloodAxes = SpellDef(
     id: 'blood_axes',
     name: 'Haches jumelles',
-    description: 'Coup de haches en arc large : 96 dégâts.',
+    description: 'Coup de haches en arc large : 80 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.6,
     range: 110,
     angle: 130 * math.pi / 180,
-    damage: 93,
+    damage: 80,
   );
   static const bloodLeap = SpellDef(
     id: 'blood_leap',
@@ -1113,14 +1113,14 @@ class Spells {
   static const whirlwind = SpellDef(
     id: 'whirlwind',
     name: 'Tourbillon',
-    description: 'Coûte 8 % des PV actuels. Tournoie (rayon 150) : 130 dégâts, et soigne 40 PV par héros touché.',
+    description: 'Coûte 8 % des PV actuels. Tournoie (rayon 150) : 130 dégâts, et soigne 30 PV par héros touché.',
     kind: SpellKind.cone,
     aim: AimShape.self,
     cooldown: 6,
     range: 150,
     angle: 2 * math.pi,
     damage: 130,
-    healPerHit: 40,
+    healPerHit: 30,
     hpCost: 0.08,
   );
   static const bloodPact = SpellDef(
@@ -1152,12 +1152,12 @@ class Spells {
   static const voidOrb = SpellDef(
     id: 'void_orb',
     name: 'Orbe du vide',
-    description: 'Orbe de vide : 70 dégâts.',
+    description: 'Orbe de vide : 88 dégâts.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.55,
     range: 600,
-    damage: 74,
+    damage: 88,
     radius: 13,
     speed: 950,
   );
@@ -1185,7 +1185,7 @@ class Spells {
     name: 'Puits de gravité',
     description:
         'Après 0,6 s, un puits (rayon 170) attire les ennemis de 150 unités vers son centre : '
-        '110 dégâts et ralentit de 35 % pendant 1,5 s.',
+        '130 dégâts et ralentit de 35 % pendant 1,5 s.',
     kind: SpellKind.blast,
     aim: AimShape.circle,
     cooldown: 10,
@@ -1193,7 +1193,7 @@ class Spells {
     range: 520,
     radius: 170,
     delay: 0.6,
-    damage: 110,
+    damage: 130,
     effect: StatusEffect.slow,
     effectPower: 0.35,
     effectDuration: 1.5,

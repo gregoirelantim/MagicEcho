@@ -268,7 +268,10 @@ void chapterTwo() {
               ..y = m.homeY;
             near(m.x, m.y, reach);
             me.hp = me.maxHp;
-            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, true, (m.x - me.x) / me.hero.basic.range, (m.y - me.y) / me.hero.basic.range));
+            // Re-aimed every tick: the scripted position moves around the creature.
+            c.input.casts
+              ..clear()
+              ..add(QueuedCast(0, true, (m.x - me.x) / me.hero.basic.range, (m.y - me.y) / me.hero.basic.range));
           }),
           isTrue,
           reason: 'jungle');
