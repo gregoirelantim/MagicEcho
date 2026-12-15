@@ -243,7 +243,13 @@ extension _Jungle on World {
 
   void _hitMonster(Player src, Monster m, double amount, SpellDef spell, {bool basic = false}) {
     if (m.hp <= 0 || m.returning || !src.alive) return;
-    var amt = amount * GameConfig.damageScale * (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter));
+    // Monsters keep the gentler level curve (jungle pacing is tuned on it).
+    final dm = src.damageMul;
+    final levelFix = (dm - (Levels.damagePerLevel - Levels.monsterDamagePerLevel) * (src.level - 1)) / dm;
+    var amt = amount *
+        levelFix *
+        GameConfig.damageScale *
+        (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter) + src.items.monsterDamage);
     if (basic && rng.nextDouble() < src.critChance) amt *= 1 + GameConfig.critBonus;
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     m.hp -= amt;
@@ -252,7 +258,7 @@ extension _Jungle on World {
     m.hitFlash = 1;
     src.combatTimer = GameConfig.outOfCombatDelay;
     src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
-    final steal = src.augValue(Items.augVamp);
+    final steal = src.lifesteal;
     if (steal > 0 && src.active) src.hp = math.min(src.maxHp, src.hp + amt * steal);
     events.add(GameEvent(EventType.monsterHit,
         a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: spell.index));
@@ -270,19 +276,24 @@ extension _Jungle on World {
     final def = m.def;
     events.add(GameEvent(EventType.monsterKilled,
         a: m.id & 0x7FFF, b: killer.id, x: m.x, y: m.y, extra: def.index));
-    _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * (def.epic ? 1 : campTier(m.camp).$2), share: true);
-    _dropOrbs(m.x, m.y, def.orbs, 35);
+    final tier = def.epic ? 1.0 : campTier(m.camp).$2;
+    final reward = 1 + killer.items.monsterReward;
+    _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * tier * reward, share: true);
+    // Gold: the killer; an epic also pays the nearby team.
+    final gold = (def.gold * tier * reward).roundToDouble();
+    _grantGold(killer, gold, share: def.epic ? GameConfig.assistGoldShare : 0);
+    events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: gold, extra: def.epic ? 2 : 0));
 
+    // Potions only (power comes from the shop).
     final drops = <int>[];
     if (def.lootTier == 0) {
-      if (rng.chance(0.35)) drops.add(rng.weighted(Items.groundWeights));
+      if (rng.chance(0.15)) drops.add(rng.weighted(Items.groundWeights));
     } else if (def.lootTier == 1) {
-      drops.add(rng.weighted(Items.chestWeights));
+      if (rng.chance(0.5)) drops.add(rng.weighted(Items.chestWeights));
     } else {
       drops
         ..add(rng.weighted(Items.chestWeights))
-        ..add(rng.weighted(Items.chestWeights))
-        ..add(Items.indexOf(rng.chance(0.5) ? Items.aegis : Items.grimoire3));
+        ..add(rng.weighted(Items.chestWeights));
     }
     final base = rng.angle();
     for (var k = 0; k < drops.length; k++) {
@@ -302,20 +313,6 @@ extension _Jungle on World {
           b: killer.id, x: m.x, y: m.y, extra: type, value: killer.team.toDouble()));
     } else if (!monsters.any((o) => o.camp == m.camp)) {
       campTimers[m.camp] = campTier(m.camp).$3;
-    }
-  }
-
-  void _dropOrbs(double x, double y, int count, double spread) {
-    var left = count;
-    var k = 0;
-    while (left > 0) {
-      final n = math.min(3, left);
-      left -= n;
-      final a = rng.angle();
-      final d = k == 0 ? 0.0 : spread + rng.range(0, spread);
-      final (px, py) = map.pushOut(x + math.cos(a) * d, y + math.sin(a) * d, 12);
-      loot.add(LootDrop(nextId(), LootDrop.orb, n, px, py));
-      k++;
     }
   }
 
@@ -341,54 +338,25 @@ extension _Jungle on World {
       }
       if (!p.active) continue;
       p.xp += GameConfig.passiveXpPerSecond * World.dt;
+      if (started) p.gold += GameConfig.passiveGoldPerSecond * World.dt;
       final lvl = Levels.levelFor(p.xp);
       while (p.level < lvl) {
         final before = p.maxHp;
         p.level++;
         p.hp += p.maxHp - before;
-        p.orbs += GameConfig.orbsOnLevelUp;
         events.add(GameEvent(EventType.levelUp, a: p.id, x: p.x, y: p.y, value: p.level.toDouble()));
       }
-      if (p.augChoices.isEmpty && !p.relicOffered && p.level >= 5 && !p.downed) {
-        _offerRelics(p);
-      } else if (p.augChoices.isEmpty && p.orbs >= p.orbsNeeded) {
-        _offerAugments(p);
-      }
+      // Level 6: the hero's signature augment comes for free.
+      if (p.level >= GameConfig.signatureLevel) _grantSignature(p);
     }
   }
 
-  void _offerAugments(Player p) {
-    final pool = <int>[];
-    var signature = -1;
+  void _grantSignature(Player p) {
     for (var a = 0; a < p.augLevels.length; a++) {
       final def = Items.augments[a];
-      if (def.relic || p.augLevels[a] >= def.maxLevel) continue;
-      if (def.hero >= 0) {
-        if (def.hero == p.hero.index) signature = a;
-        continue;
-      }
-      // Umbra's strikes never roll crits (backstab / stealth instead).
-      if (def.id == Items.augCrit.id && p.hero.passive.kind == PassiveKind.execute) continue;
-      pool.add(a);
+      if (def.hero != p.hero.index || p.augLevels[a] > 0) continue;
+      p.augLevels[a] = 1;
+      events.add(GameEvent(EventType.augPicked, a: p.id, x: p.x, y: p.y, extra: a, value: 1));
     }
-    if (pool.isEmpty && signature < 0) return;
-    p.orbs -= p.orbsNeeded;
-    p.augPicks++;
-    // The hero's signature augment is one of the three cards until taken
-    // (from the second offer on, so the first pick stays a stat choice).
-    if (signature >= 0 && p.augPicks >= 2) p.augChoices.add(signature);
-    while (p.augChoices.length < 3 && pool.isNotEmpty) {
-      p.augChoices.add(pool.removeAt(rng.nextInt(pool.length)));
-    }
-    events.add(GameEvent(EventType.augOffer, a: p.id, x: p.x, y: p.y));
-  }
-
-  /// Relic choice (1 of 3), once, from level 5.
-  void _offerRelics(Player p) {
-    p.relicOffered = true;
-    for (var a = 0; a < Items.augments.length; a++) {
-      if (Items.augments[a].relic) p.augChoices.add(a);
-    }
-    events.add(GameEvent(EventType.augOffer, a: p.id, x: p.x, y: p.y));
   }
 }

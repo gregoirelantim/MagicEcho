@@ -267,6 +267,8 @@ class LocalHost {
           }
           if (!any) break;
         }
+        // Gold to try the shop.
+        me.gold = 9000;
         me
           ..hp = me.maxHp
           ..mana = me.maxMana

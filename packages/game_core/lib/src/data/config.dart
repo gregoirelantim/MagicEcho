@@ -90,8 +90,12 @@ class GameConfig {
   /// No damage dealt/taken for this long = out of combat (regeneration).
   static const double outOfCombatDelay = 4;
 
-  /// Global multiplier on player damage (longer fights, gear matters more).
+  /// Global multiplier on player damage to monsters.
   static const double damageScale = 0.7;
+
+  /// Hero-vs-hero damage multiplier: low at level 1 (long, tactical early
+  /// fights); [Levels.damagePerLevel] brings it back up by level 11.
+  static const double heroDamageScale = 0.56;
 
   /// Killers are revealed to every other team for this long.
   static const double killRevealTime = 2.5;
@@ -170,6 +174,35 @@ class GameConfig {
 
   /// A death with no direct killer credits the last enemy hit this recent.
   static const double killCreditTime = 10;
+
+  /// Damage reduction cap (hero + items).
+  static const double maxDamageReduction = 0.35;
+
+  // ---- gold (shop)
+  static const double passiveGoldPerSecond = 0.8;
+
+  /// Kill gold by zone phase (0, 1, 2+): base, per victim level, per victim
+  /// streak kill (streak >= 2, capped at 5).
+  static const List<double> killGoldBaseByPhase = [30, 90, 150];
+  static const List<double> killGoldPerLevelByPhase = [0, 8, 12];
+  static const List<double> streakGoldByPhase = [0, 40, 60];
+  static const double firstBloodGold = 20;
+
+  /// Final death: the killer takes this share of the victim's gold.
+  static const double killGoldSteal = 0.25;
+
+  /// Teammates within [assistRange] get this share of kill and epic gold.
+  static const double assistGoldShare = 0.5;
+  static const double assistRange = 900;
+  static const double chestGold = 30;
+  static const int goldPileMin = 20;
+  static const int goldPileMax = 40;
+
+  /// About this many ground loot spots are used (gold piles, potions).
+  static const int groundLootSpots = 30;
+
+  /// The hero's signature augment is granted at this level.
+  static const int signatureLevel = 6;
   static const double monsterScalePerMinute = 0.08;
 
   /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.

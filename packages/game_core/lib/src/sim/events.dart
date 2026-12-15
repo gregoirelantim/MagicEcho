@@ -144,6 +144,13 @@ enum EventType {
   /// Team ping (a: player, extra: kind 1..4, x/y: world position); only
   /// the pinger's team receives it.
   teamPing,
+
+  /// Shop purchase (a: player, extra: buy code, see ShopItems).
+  itemBought,
+
+  /// Gold earned (a: player, value: amount, extra: 0 monster, 1 kill,
+  /// 2 epic, 3 assist).
+  goldGain,
 }
 
 class GameEvent {

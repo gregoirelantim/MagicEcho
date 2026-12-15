@@ -170,11 +170,11 @@ class Items {
   static const healPotion = ItemDef(
       id: 'heal_potion',
       name: 'Potion de soin',
-      description: 'Rend 400 PV.',
+      description: 'Rend 300 PV.',
       category: ItemCategory.consumable,
       rarity: Rarity.common,
       tier: 1,
-      value: 400,
+      value: 300,
       effect: ConsumableEffect.heal);
   static const shieldPotion = ItemDef(
       id: 'shield_potion',
@@ -419,13 +419,14 @@ class Items {
   static ItemDef byIndex(int i) => all[i];
 
   /// Drop weight of each item on a regular loot spot (same order as [all]).
+  /// Gear no longer drops (the shop replaced it): potions only.
   static const List<int> groundWeights = [
-    14, 6, 2, // armor
-    5, 2, // vision
-    5, 2, // aim
-    10, 5, 2, // power
-    8, 4, // speed
-    5, 2, // cooldown
+    0, 0, 0, // armor
+    0, 0, // vision
+    0, 0, // aim
+    0, 0, 0, // power
+    0, 0, // speed
+    0, 0, // cooldown
     20, 8, // heal, shield potions
     16, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs
@@ -434,12 +435,12 @@ class Items {
 
   /// Drop weight inside chests: better odds for rare / epic.
   static const List<int> chestWeights = [
-    4, 10, 6, // armor
-    6, 4, // vision
-    6, 4, // aim
-    3, 8, 5, // power
-    4, 6, // speed
-    6, 4, // cooldown
+    0, 0, 0, // armor
+    0, 0, // vision
+    0, 0, // aim
+    0, 0, 0, // power
+    0, 0, // speed
+    0, 0, // cooldown
     10, 8, // heal, shield potions
     10, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs

@@ -16,6 +16,9 @@ class MonsterDef {
   /// Experience for the killer (shared with nearby allies).
   final double xp;
 
+  /// Gold to the killer (before the camp tier multiplier).
+  final double gold;
+
   /// Orbs dropped on death.
   final int orbs;
 
@@ -42,6 +45,7 @@ class MonsterDef {
     this.attack = MonsterAttack.melee,
     required this.xp,
     required this.orbs,
+    this.gold = 0,
     this.lootTier = 0,
     this.epic = false,
     this.specialRadius = 0,
@@ -64,6 +68,7 @@ class Monsters {
       speed: 235,
       radius: 36,
       xp: 48,
+      gold: 18,
       orbs: 1);
   static const alpha = MonsterDef(
       id: 'alpha',
@@ -75,6 +80,7 @@ class Monsters {
       speed: 235,
       radius: 46,
       xp: 105,
+      gold: 40,
       orbs: 2,
       lootTier: 1);
   static const golem = MonsterDef(
@@ -87,6 +93,7 @@ class Monsters {
       speed: 160,
       radius: 56,
       xp: 165,
+      gold: 60,
       orbs: 3,
       lootTier: 1);
   static const wisp = MonsterDef(
@@ -100,6 +107,7 @@ class Monsters {
       radius: 32,
       attack: MonsterAttack.ranged,
       xp: 45,
+      gold: 16,
       orbs: 1);
   static const colossus = MonsterDef(
       id: 'colossus',
@@ -111,6 +119,7 @@ class Monsters {
       speed: 150,
       radius: 82,
       xp: 600,
+      gold: 300,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -129,6 +138,7 @@ class Monsters {
       radius: 76,
       attack: MonsterAttack.ranged,
       xp: 600,
+      gold: 300,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -189,8 +199,11 @@ class Levels {
   }
 
   /// Max HP and damage gained per level above 1.
-  static const double hpPerLevel = 0.08;
-  static const double damagePerLevel = 0.05;
+  static const double hpPerLevel = 0.05;
+  static const double damagePerLevel = 0.065;
+
+  /// Against monsters, levels add only this much damage.
+  static const double monsterDamagePerLevel = 0.05;
 
   /// Damage from heroes reduced per level above 1 (armor-like).
   static const double resistPerLevel = 0.01;
