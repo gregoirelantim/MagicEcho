@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   crypto: ^3.0.3
+  pointycastle: ^3.9.1
   game_core:
     path: ../../packages/game_core
 

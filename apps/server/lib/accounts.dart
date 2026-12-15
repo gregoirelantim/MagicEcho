@@ -35,6 +35,9 @@ class Account {
   /// Day (UTC, days since epoch) of the last first-win bonus.
   int lastFirstWinDay;
 
+  /// Linked sign-in providers: 'apple' / 'google' -> subject id.
+  final Map<String, String> oauth;
+
   /// Mastery level of [hero] (games + 3 x wins, thresholds 5/15/30/60/100).
   int mastery(int hero) {
     final st = heroStats[hero];
@@ -67,7 +70,9 @@ class Account {
     int? created,
     Map<int, List<int>>? heroStats,
     this.lastFirstWinDay = -1,
+    Map<String, String>? oauth,
   })  : tokens = tokens ?? [],
+        oauth = oauth ?? {},
         heroStats = heroStats ?? {},
         owned = owned ?? HeroShop.freeHeroes.toSet(),
         created = created ?? DateTime.now().millisecondsSinceEpoch;
@@ -97,6 +102,7 @@ class Account {
         'created': created,
         'heroStats': {for (final e in heroStats.entries) '${e.key}': e.value},
         'lastFirstWinDay': lastFirstWinDay,
+        'oauth': oauth,
       };
 
   static Account fromJson(Map<String, dynamic> j) => Account(
@@ -122,6 +128,7 @@ class Account {
             int.parse(e.key as String): [for (final v in e.value as List) (v as num).toInt()]
         },
         lastFirstWinDay: j['lastFirstWinDay'] as int? ?? -1,
+        oauth: {for (final e in ((j['oauth'] as Map?) ?? const {}).entries) e.key as String: e.value as String},
       )
         ..code = j['code'] as String? ?? ''
         ..codeExpires = j['codeExpires'] as int? ?? 0
@@ -163,6 +170,7 @@ class AccountStore {
   final Map<String, Account> _byEmail = {};
   final Map<String, Account> _byName = {};
   final Map<String, Account> _byToken = {};
+  final Map<String, Account> _byOAuth = {};
   final _rng = math.Random.secure();
   bool _dirty = false;
 
@@ -181,6 +189,9 @@ class AccountStore {
     _byId[a.id] = a;
     _byEmail[a.email.toLowerCase()] = a;
     _byName[a.username.toLowerCase()] = a;
+    for (final e in a.oauth.entries) {
+      _byOAuth['${e.key}:${e.value}'] = a;
+    }
     for (final t in a.tokens) {
       _byToken[t] = a;
     }
@@ -195,7 +206,26 @@ class AccountStore {
     file.parent.createSync(recursive: true);
     final tmp = File('${file.path}.tmp');
     tmp.writeAsStringSync(jsonEncode([for (final a in _byId.values) a.toJson()]));
-    tmp.renameSync(file.path);
+    tmp.renameSync(file.path); // atomic: a crash never leaves a half-written file
+    _backup();
+  }
+
+  DateTime? _lastBackup;
+
+  /// One copy per hour in data/backups, the last 48 kept.
+  void _backup() {
+    final now = DateTime.now();
+    if (_lastBackup != null && now.difference(_lastBackup!).inMinutes < 60) return;
+    _lastBackup = now;
+    try {
+      final dir = Directory('${file.parent.path}/backups')..createSync(recursive: true);
+      final stamp = now.toIso8601String().substring(0, 13).replaceAll(':', '-');
+      file.copySync('${dir.path}/accounts-$stamp.json');
+      final old = dir.listSync().whereType<File>().toList()..sort((a, b) => a.path.compareTo(b.path));
+      for (var i = 0; i < old.length - 48; i++) {
+        old[i].deleteSync();
+      }
+    } catch (_) {}
   }
 
   Account? byToken(String t) => _byToken[t];
@@ -258,6 +288,44 @@ class AccountStore {
     _index(a);
     final code = _newCode(a);
     return (a, code);
+  }
+
+  /// Signs in with a provider identity: the linked account, else the
+  /// account with the same verified email (linked now). Null = new player.
+  (Account, String)? oauthLogin(String provider, String subject, String? email, bool emailVerified) {
+    var a = _byOAuth['$provider:$subject'];
+    if (a == null && email != null && emailVerified) {
+      final byMail = _byEmail[email.trim().toLowerCase()];
+      if (byMail != null && byMail.verified) {
+        a = byMail..oauth[provider] = subject;
+        _byOAuth['$provider:$subject'] = a;
+        markDirty();
+      }
+    }
+    if (a == null) return null;
+    return (a, _session(a));
+  }
+
+  /// Creates a verified account for a new provider identity.
+  (Account, String) oauthRegister(String provider, String subject, String? email, String username) {
+    username = username.trim();
+    if (!_nameRe.hasMatch(username)) {
+      throw AccountError("Nom d'utilisateur : 3 à 16 caractères (lettres, chiffres, _).");
+    }
+    if (_byName.containsKey(username.toLowerCase())) throw AccountError("Ce nom d'utilisateur est déjà pris.");
+    if (_byOAuth.containsKey('$provider:$subject')) throw AccountError('Ce compte existe déjà : reconnecte-toi.');
+    // Apple may hide the email: keep a unique placeholder (never used to log in).
+    var mail = (email ?? '').trim();
+    if (!_emailRe.hasMatch(mail) || _byEmail.containsKey(mail.toLowerCase())) {
+      mail = '$provider-${subject.hashCode.toUnsigned(32)}@oauth.magicecho';
+    }
+    final salt = _hex(16);
+    final a = Account(
+        id: _hex(8), email: mail, username: username, salt: salt, hash: _hash(salt, _hex(24)), verified: true)
+      ..oauth[provider] = subject;
+    _index(a);
+    markDirty();
+    return (a, _session(a));
   }
 
   /// New code for an unverified account (at most one per minute).

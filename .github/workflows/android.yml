@@ -25,7 +25,17 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter test test/tutorial_test.dart
+      - name: Release signing key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > $RUNNER_TEMP/release.jks
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
       - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           flutter build apk --release \
             --build-number=${{ github.run_number }} \

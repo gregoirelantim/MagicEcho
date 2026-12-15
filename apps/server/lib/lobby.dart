@@ -83,7 +83,7 @@ extension _Lobby on GameServer {
     String s(String k) => (m[k] as String? ?? '').trim();
     int i(String k) => (m[k] as num? ?? -1).toInt();
     try {
-      if (const {'register', 'verify', 'login', 'auth'}.contains(t) && m['v'] != protocolVersion) {
+      if (const {'register', 'verify', 'login', 'auth', 'oauth'}.contains(t) && m['v'] != protocolVersion) {
         throw AccountError('Version du jeu dépassée : mets à jour l\'application.');
       }
       switch (t) {
@@ -102,6 +102,20 @@ extension _Lobby on GameServer {
           final (a, code) = accounts.resend(s('email'));
           mailer.sendCode(a.email, a.username, code);
           c.sendJson({'t': 'needVerify', 'email': a.email, 'mail': mailer.configured});
+        case 'oauth':
+          // Sign in with Apple / Google: the ID token is checked against the
+          // provider's keys (async), then the account is found or created.
+          unawaited(_oauthSignIn(c, s('provider'), m['token'] as String? ?? '', s('name')));
+        case 'oauthName':
+          _oauthPending.removeWhere((_, v) => DateTime.now().difference(v.$2).inMinutes > 15);
+          final pending = _oauthPending[s('ticket')];
+          if (pending == null) throw AccountError('Session expirée : reconnecte-toi avec Apple ou Google.');
+          final id = pending.$1;
+          final (a, token) = accounts.oauthRegister(id.provider, id.subject, id.email, s('user'));
+          _oauthPending.remove(s('ticket'));
+          accounts.flush();
+          log('nouveau compte ${a.username} via ${id.provider}');
+          _bind(c, a, token);
         case 'verify':
           final (a, token) = accounts.verify(s('email'), s('code'));
           accounts.flush();
@@ -207,6 +221,39 @@ extension _Lobby on GameServer {
   }
 
   // ------------------------------------------------------------- sessions
+
+  Future<void> _oauthSignIn(ClientConn c, String provider, String idToken, String name) async {
+    try {
+      final id = await oauth.verify(provider, idToken);
+      final found = accounts.oauthLogin(id.provider, id.subject, id.email, id.emailVerified);
+      if (found != null) {
+        accounts.flush();
+        _bind(c, found.$1, found.$2);
+        return;
+      }
+      final sec = math.Random.secure();
+      final ticket = base64Url.encode(List<int>.generate(18, (_) => sec.nextInt(256)));
+      _oauthPending[ticket] = (id, DateTime.now());
+      c.sendJson({'t': 'needUsername', 'ticket': ticket, 'suggest': _suggestName(name.isNotEmpty ? name : (id.name ?? id.email ?? ''))});
+    } on OAuthError catch (e) {
+      c.sendJson({'t': 'err', 'for': 'oauth', 'msg': e.message});
+    } catch (e) {
+      log('oauth $provider : $e');
+      c.sendJson({'t': 'err', 'for': 'oauth', 'msg': 'Connexion impossible pour le moment, réessaie.'});
+    }
+  }
+
+  /// A free username close to the player's name (letters, digits, _).
+  String _suggestName(String raw) {
+    var base = raw.split('@').first.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '');
+    if (base.length < 3) base = 'Mage';
+    if (base.length > 12) base = base.substring(0, 12);
+    var name = base;
+    for (var i = 0; i < 50 && accounts.byName(name) != null; i++) {
+      name = '$base${_rng.nextInt(900) + 100}';
+    }
+    return name;
+  }
 
   void _bind(ClientConn c, Account a, String token) {
     final old = _online[a.id];

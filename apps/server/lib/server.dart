@@ -8,6 +8,7 @@ import 'package:game_core/game_core.dart';
 
 import 'accounts.dart';
 import 'mailer.dart';
+import 'oauth.dart';
 
 part 'lobby.dart';
 
@@ -121,6 +122,10 @@ class GameServer {
   final Map<String, Queue> _queues = {};
   late final AccountStore accounts = AccountStore(config.dataDir);
   late final Mailer mailer = Mailer.fromEnv(log);
+  late final OAuthVerifier oauth = OAuthVerifier.fromEnv();
+
+  /// Provider identities waiting for their player to choose a username.
+  final Map<String, (OAuthIdentity, DateTime)> _oauthPending = {};
   final Map<String, ClientConn> _online = {};
   final Map<int, Party> _parties = {};
   final Map<String, List<Ticket>> _tickets = {};
@@ -148,6 +153,7 @@ class GameServer {
     log('Magic Echo server on http://0.0.0.0:${config.port}  (ws: /ws)'
         '${config.webDir != null ? '  web: ${config.webDir}' : ''}'
         '${config.latencyMs > 0 ? '  latency: ${config.latencyMs} ms' : ''}');
+    log('comptes : ${accounts.file.path}');
     log('${accounts.count} compte(s) · email ${config.skipVerify ? 'vérification désactivée (bêta)' : mailer.configured ? 'SMTP ${mailer.host}' : 'non configuré (codes dans ce journal)'}');
     _clock.start();
     Timer.periodic(const Duration(milliseconds: 4), (_) => _loop());

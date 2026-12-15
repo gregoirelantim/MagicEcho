@@ -148,6 +148,9 @@ class OnlineService {
 
   /// Email waiting for its verification code.
   final ValueNotifier<String?> verifyEmail = ValueNotifier(null);
+
+  /// Apple / Google sign-in of a new player: (ticket, suggested username).
+  final ValueNotifier<(String, String)?> oauthPending = ValueNotifier(null);
   bool mailConfigured = true;
 
   /// Last error per request type (forms show it).
@@ -307,11 +310,15 @@ class OnlineService {
         _prefs?.setString('token', _token);
         profile.value = Profile.fromJson(m['profile'] as Map<String, dynamic>);
         verifyEmail.value = null;
+        oauthPending.value = null;
         lastError.value = null;
         Settings.name = profile.value!.user;
         Settings.save();
       case 'profile':
         profile.value = Profile.fromJson(m['profile'] as Map<String, dynamic>);
+      case 'needUsername':
+        oauthPending.value = (m['ticket'] as String? ?? '', m['suggest'] as String? ?? '');
+        lastError.value = null;
       case 'needVerify':
         mailConfigured = m['mail'] == true;
         verifyEmail.value = m['email'] as String? ?? '';
@@ -388,6 +395,21 @@ class OnlineService {
   void login(String login, String pass) {
     lastError.value = null;
     send({'t': 'login', 'login': login, 'pass': pass, 'v': protocolVersion});
+  }
+
+  /// Signs in with a provider ID token ('apple' or 'google').
+  Future<void> oauth(String provider, String idToken, {String name = ''}) async {
+    lastError.value = null;
+    await connect();
+    send({'t': 'oauth', 'provider': provider, 'token': idToken, 'name': name, 'v': protocolVersion});
+  }
+
+  /// Username chosen by a new Apple / Google player.
+  void oauthName(String user) {
+    final p = oauthPending.value;
+    if (p == null) return;
+    lastError.value = null;
+    send({'t': 'oauthName', 'ticket': p.$1, 'user': user});
   }
 
   void logout() {

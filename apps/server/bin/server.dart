@@ -19,8 +19,12 @@ Future<void> main(List<String> args) async {
     if (guess.existsSync()) web = guess.absolute.path;
   }
   final latency = int.tryParse(arg('latency') ?? '') ?? 0;
-  final data = arg('data') ?? Platform.environment['MAGICECHO_DATA'] ??
-      '${File.fromUri(Platform.script).parent.parent.path}/data';
+  // Accounts live in apps/server/data (git-ignored) unless told otherwise.
+  // (Platform.script points into .dart_tool under `dart run`, so use the
+  // package folder found from the working directory.)
+  final here = Directory.current.path;
+  final pkg = File('$here/pubspec.yaml').existsSync() ? here : '$here/apps/server';
+  final data = arg('data') ?? Platform.environment['MAGICECHO_DATA'] ?? '$pkg/data';
   // MAGICECHO_SKIP_VERIFY=1 (or --skip-verify): no email code at sign-up.
   final skipVerify = args.contains('--skip-verify') || Platform.environment['MAGICECHO_SKIP_VERIFY'] == '1';
   await GameServer(

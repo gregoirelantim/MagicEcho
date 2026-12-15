@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
@@ -46,6 +48,7 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
     _svc.profile.addListener(_onProfile);
     _svc.lastError.addListener(_onError);
     _svc.verifyEmail.addListener(_onVerify);
+    _svc.oauthPending.addListener(_onOAuthPending);
     _svc.connect();
   }
 
@@ -54,6 +57,7 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
     _svc.profile.removeListener(_onProfile);
     _svc.lastError.removeListener(_onError);
     _svc.verifyEmail.removeListener(_onVerify);
+    _svc.oauthPending.removeListener(_onOAuthPending);
     _ticker.dispose();
     _time.dispose();
     for (final c in [_login, _email, _user, _pass, _code]) {
@@ -69,6 +73,106 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   void _onError() {
     if (_svc.lastError.value != null) Sound.I.play(Sfx.uiError);
     setState(() => _busy = false);
+  }
+
+  void _onOAuthPending() => setState(() {
+        _busy = false;
+        final p = _svc.oauthPending.value;
+        if (p != null) _user.text = p.$2;
+      });
+
+  /// Sign in with Apple (iPhone): the identity token goes to the server.
+  Future<void> _apple() async {
+    setState(() {
+      _busy = true;
+      _localError = null;
+    });
+    try {
+      final cred = await SignInWithApple.getAppleIDCredential(
+          scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName]);
+      final token = cred.identityToken;
+      if (token == null) throw Exception('no token');
+      await _svc.oauth('apple', token, name: cred.givenName ?? '');
+    } on SignInWithAppleAuthorizationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        if (e.code != AuthorizationErrorCode.canceled) _localError = 'Connexion Apple impossible, réessaie.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _localError = 'Connexion Apple impossible, réessaie.';
+      });
+    }
+  }
+
+  static bool get _appleAvailable => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  Widget _oauthButtons(double u) {
+    if (!_appleAvailable) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SizedBox(height: 12 * u),
+      Row(children: [
+        const Expanded(child: Divider(color: MagicColors.line)),
+        Padding(
+            padding: EdgeInsets.symmetric(horizontal: 10 * u),
+            child: Text('OU', style: capsStyle(9 * u, spacing: 2))),
+        const Expanded(child: Divider(color: MagicColors.line)),
+      ]),
+      SizedBox(height: 10 * u),
+      SizedBox(
+        height: 42 * u,
+        child: SignInWithAppleButton(
+          text: 'Continuer avec Apple',
+          style: SignInWithAppleButtonStyle.white,
+          borderRadius: BorderRadius.circular(8 * u),
+          onPressed: _busy ? () {} : _apple,
+        ),
+      ),
+      _errorLine(u, 'oauth'),
+    ]);
+  }
+
+  /// First Apple / Google sign-in: choose the unique username.
+  Widget _usernameForm(double u) {
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Center(child: GlyphIcon(Glyph.user, size: 30 * u, color: MagicColors.gold)),
+      SizedBox(height: 6 * u),
+      Center(child: GoldText('CHOISIS TON PSEUDO', style: titleStyle(15 * u, spacing: 3))),
+      SizedBox(height: 10 * u),
+      Text('C\'est le nom que les autres joueurs verront. Il est unique et définitif.',
+          textAlign: TextAlign.center,
+          style: uiStyle(12 * u, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3)),
+      SizedBox(height: 12 * u),
+      TextField(
+        controller: _user,
+        style: uiStyle(15, weight: FontWeight.w600),
+        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_]')), LengthLimitingTextInputFormatter(16)],
+        decoration: _deco('Pseudo (unique)', Glyph.user),
+        onSubmitted: (_) => _chooseName(),
+      ),
+      _errorLine(u, 'oauthName'),
+      SizedBox(height: 14 * u),
+      _busy
+          ? SizedBox(height: 42 * u, child: const Center(child: CircularProgressIndicator(strokeWidth: 2, color: MagicColors.gold)))
+          : MagicButton(label: 'VALIDER', height: 42 * u, sound: Sfx.uiConfirm, onTap: _chooseName),
+      TextButton(onPressed: () => _svc.oauthPending.value = null, child: const Text('RETOUR')),
+    ]);
+  }
+
+  void _chooseName() {
+    final name = _user.text.trim();
+    if (!RegExp(r'^[A-Za-z0-9_]{3,16}$').hasMatch(name)) {
+      setState(() => _localError = 'Pseudo : 3 à 16 caractères (lettres, chiffres, _).');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _localError = null;
+    });
+    _svc.oauthName(name);
   }
 
   void _onVerify() => setState(() {
@@ -168,7 +272,11 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
                       curve: Curves.easeOutCubic,
                       child: ValueListenableBuilder<String?>(
                         valueListenable: _svc.verifyEmail,
-                        builder: (context, email, _) => email != null ? _verifyForm(u, email) : _mainForm(u),
+                        builder: (context, email, _) => _svc.oauthPending.value != null
+                            ? _usernameForm(u)
+                            : email != null
+                                ? _verifyForm(u, email)
+                                : _mainForm(u),
                       ),
                     ),
                   ),
@@ -279,6 +387,7 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
           _errorLine(u, _create ? 'register' : 'login'),
           SizedBox(height: 14 * u),
           _submitButton(u, _create ? 'CRÉER MON COMPTE' : 'SE CONNECTER'),
+          _oauthButtons(u),
           SizedBox(height: 9 * u),
           Text(
               _create
