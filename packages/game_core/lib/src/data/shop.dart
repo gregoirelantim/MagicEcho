@@ -387,7 +387,7 @@ class ShopItems {
     ['hunter_trophy', 'storm_bow', 'lynx_lens', 'golden_glass', 'golem_heart'], // Hakon
     ['golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots', 'second_wind'], // Morga
     ['storm_bow', 'lynx_lens', 'hunter_trophy', 'storm_boots', 'blink_shard'], // Rikko
-    ['twilight_blade', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots'], // Vhar
+    ['twilight_blade', 'grimoire', 'golem_heart', 'runic_cuirass', 'storm_boots'], // Vhar
     ['spring_staff', 'grimoire', 'golden_glass', 'second_wind', 'blink_shard'], // Nyx
   ];
   static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind'];

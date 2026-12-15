@@ -428,7 +428,7 @@ class Heroes {
     secondaryColor: 0xFF3B2A1A,
     accentColor: 0xFFE8C36A,
     glowColor: 0xFFFFB347,
-    preferredRange: 340,
+    preferredRange: 360,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
@@ -476,7 +476,7 @@ class Heroes {
     role: 'Tireur',
     description:
         'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
-    maxHp: 1080,
+    maxHp: 1150,
     speed: 202,
     vision: 440,
     passive: PassiveDef(
@@ -497,7 +497,7 @@ class Heroes {
     secondaryColor: 0xFF26242A,
     accentColor: 0xFF4FE8FF,
     glowColor: 0xFF5CF0FF,
-    preferredRange: 330,
+    preferredRange: 300,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
