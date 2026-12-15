@@ -18,7 +18,10 @@ import 'widgets.dart';
 
 /// Sign in / create an account / enter the email code.
 class AccountScreen extends StatefulWidget {
-  const AccountScreen({super.key});
+  /// Startup gate (an account is mandatory): no way back, the gate swaps
+  /// to the lobby once signed in.
+  final bool gate;
+  const AccountScreen({super.key, this.gate = false});
 
   /// Opens the screen; completes with true once signed in.
   static Future<bool> open(BuildContext context) async {
@@ -70,6 +73,7 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
   }
 
   void _onProfile() {
+    if (widget.gate) return;
     if (_svc.profile.value != null && mounted) Navigator.of(context).pop(true);
   }
 
@@ -291,15 +295,16 @@ class _AccountScreenState extends State<AccountScreen> with SingleTickerProvider
                   bottom: 120 * u,
                   child: HeroSplash(hero: hero, time: _time, center: const Offset(0.5, 0.52), radius: 0.4),
                 ),
-                Positioned(
-                  left: 14 * u,
-                  top: 10 * u,
-                  child: RoundGlyphButton(Glyph.back,
-                      size: 34 * u,
-                      color: MagicColors.goldLight,
-                      tooltip: 'Retour',
-                      onTap: () => Navigator.pop(context, false)),
-                ),
+                if (!widget.gate)
+                  Positioned(
+                    left: 14 * u,
+                    top: 10 * u,
+                    child: RoundGlyphButton(Glyph.back,
+                        size: 34 * u,
+                        color: MagicColors.goldLight,
+                        tooltip: 'Retour',
+                        onTap: () => Navigator.pop(context, false)),
+                  ),
                 Positioned(
                   left: 20 * u,
                   right: 20 * u,

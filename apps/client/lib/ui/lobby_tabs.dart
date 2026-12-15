@@ -988,14 +988,8 @@ class _ProfileTabState extends State<ProfileTab> {
           Text(prof.user, style: uiStyle(18 * u, weight: FontWeight.w700, color: Colors.white, spacing: 0.6)),
           Text(prof.email, style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
         ] else
-          TextField(
-            controller: widget.name,
-            maxLength: 14,
-            textAlign: TextAlign.center,
-            style: uiStyle(16 * u, weight: FontWeight.w700),
-            decoration: const InputDecoration(counterText: '', hintText: 'Pseudo (hors ligne)'),
-            onChanged: (_) => widget.onNameChanged(),
-          ),
+          // no guest name: an account is required to play
+          Text(Settings.name, style: uiStyle(18 * u, weight: FontWeight.w700, color: Colors.white, spacing: 0.6)),
         SizedBox(height: 8 * u),
         Row(children: [
           Text('NIVEAU ${Settings.level}', style: capsStyle(9 * u, color: MagicColors.goldLight, spacing: 1.4)),
@@ -1921,7 +1915,9 @@ final List<_GuideEntry> _guide = [
     'En Duos (${GameMode.duos.teamCount} équipes de ${GameMode.duos.teamSize}) et en Escouades '
         '(${GameMode.squads.teamCount} équipes de ${GameMode.squads.teamSize}), un allié tombé à 0 PV est à terre '
         'pendant ${_secs(GameConfig.downedDuration)}. Restez ${_secs(GameConfig.reviveTime)} près de lui '
-        "pour le relever. L'équipe gagne tant qu'un membre est debout.",
+        'pour le relever. Éliminé, il laisse un écho : restez ${_secs(GameConfig.rallyTime)} sur l\'écho pour le '
+        'rallier (une fois par partie, un coup reçu remet à zéro). Un ennemi qui porte déjà un écho le détruit en '
+        "${_secs(GameConfig.rallyDenyTime)}. L'équipe gagne tant qu'un membre est debout.",
     const Color(0xFFFF6B8B),
     art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.effect == ConsumableEffect.heal)),
   ),

@@ -184,6 +184,44 @@ class ClientSession {
   double get selfY => lerpD(_prevY, predicted.y, _alpha) + errY;
   double get selfAim => lerpAngle(_prevAim, predicted.aim, _alpha);
 
+  /// Moves remote players, monsters and projectiles [over] ticks past the
+  /// last snapshot along their last known velocity (dashes/teleports skipped).
+  void _extrapolate(Snapshot prev, Snapshot last, double over) {
+    final span = last.tick - prev.tick;
+    if (span <= 0) return;
+    const maxStep = 40.0; // per tick; faster = dash / blink, not extrapolated
+    for (final v in views) {
+      if (v.id == myId) continue;
+      final p0 = prev.player(v.id), p1 = last.player(v.id);
+      if (p0 == null || p1 == null) continue;
+      final sx = (p1.x - p0.x) / span, sy = (p1.y - p0.y) / span;
+      if (sx * sx + sy * sy > maxStep * maxStep) continue;
+      v
+        ..x += sx * over
+        ..y += sy * over;
+    }
+    for (final v in monsters) {
+      MonsterView? m0, m1;
+      for (final m in prev.monsters) {
+        if (m.id == v.id) m0 = m;
+      }
+      for (final m in last.monsters) {
+        if (m.id == v.id) m1 = m;
+      }
+      if (m0 == null || m1 == null) continue;
+      final sx = (m1.x - m0.x) / span, sy = (m1.y - m0.y) / span;
+      if (sx * sx + sy * sy > maxStep * maxStep) continue;
+      v
+        ..x += sx * over
+        ..y += sy * over;
+    }
+    for (final v in projectiles) {
+      v
+        ..x += v.dirX * v.speed * over * GameConfig.dt
+        ..y += v.dirY * v.speed * over * GameConfig.dt;
+    }
+  }
+
   /// Builds the interpolated views at the current render time and collects
   /// the events that became due.
   void sample() {
@@ -196,6 +234,9 @@ class ClientSession {
     if (last == null) return;
 
     var rt = clock - interpDelay;
+    // Late packet: keep remote things moving for up to 2 ticks instead of
+    // freezing then snapping.
+    final over = clampD(rt - last.tick, 0, 2);
     if (rt > last.tick) rt = last.tick.toDouble();
     renderTick = rt;
 
@@ -294,6 +335,8 @@ class ClientSession {
       }
       monsters.add(v);
     }
+
+    if (over > 0 && _buffer.length >= 2) _extrapolate(_buffer[_buffer.length - 2], last, over);
 
     final z0 = s0.zone, z1 = s1.zone;
     zone

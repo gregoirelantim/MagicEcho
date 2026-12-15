@@ -183,6 +183,26 @@ class Rig {
     }
   }
 
+  static final Map<int, List<Paint>> _team = {};
+
+  /// Team tint after [begin] (mirror enemies): [rgb] over the parts at
+  /// [k] (0..1). A running hit flash wins.
+  static void teamTint(int rgb, double k) {
+    if (flashK > 0.04 || k <= 0.03) return;
+    final list = _team.putIfAbsent(
+        rgb & 0xFFFFFF,
+        () => [
+              for (var i = 1; i <= 6; i++)
+                Paint()
+                  ..filterQuality = FilterQuality.low
+                  ..colorFilter = ColorFilter.mode(Color(withA(0xFF000000 | rgb, i / 6 * 0.6)), BlendMode.srcATop)
+            ]);
+    final f = k.clamp(0.0, 1.0);
+    cur = list[(f / 0.6 * 6).ceil().clamp(1, 6) - 1];
+    flashK = f;
+    flashCol = 0xFF000000 | rgb;
+  }
+
   static void end() {
     rim = null;
     cur = p;

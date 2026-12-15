@@ -130,8 +130,8 @@ class DeathRecapView extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('ÉLIMINÉ PAR', style: capsStyle(8 * u, spacing: 1.8)),
               Text(r.killer >= 0 ? r.killerName : (r.sources.isNotEmpty ? r.sources.first.name : 'Inconnu'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: 2,
+                  softWrap: true,
                   style: uiStyle(13 * u, weight: FontWeight.w800, color: Colors.white)),
             ]),
           ),
@@ -148,13 +148,15 @@ class DeathRecapView extends StatelessWidget {
               else
                 sourceIcon(src.spells.keys.first, 18 * u),
               SizedBox(width: 6 * u),
-              SizedBox(
-                width: 70 * u,
+              // full source name (e.g. "Créatures et pièges"), wraps if long
+              ConstrainedBox(
+                constraints: BoxConstraints(minWidth: 70 * u, maxWidth: 128 * u),
                 child: Text(src.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                    softWrap: true,
                     style: uiStyle(10.5 * u, weight: FontWeight.w700, color: MagicColors.text)),
               ),
+              SizedBox(width: 4 * u),
               Expanded(
                 child: Wrap(spacing: 6 * u, runSpacing: 2 * u, children: [
                   for (final sp in (src.spells.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(3))

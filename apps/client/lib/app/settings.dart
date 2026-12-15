@@ -15,6 +15,22 @@ class Settings {
   static String party = '';
   static bool tutorialDone = false;
 
+  /// Accounts that answered (or completed) the "Faire le tutoriel ?"
+  /// prompt on this device: it is not shown to them again.
+  static final Set<String> tutoPrompted = {};
+
+  static bool wasTutoPrompted(String user) => tutoPrompted.contains(user.toLowerCase());
+
+  static void markTutoPrompted(String user) {
+    if (user.isEmpty || !tutoPrompted.add(user.toLowerCase())) return;
+    save();
+  }
+
+  /// Capture builds only (`--dart-define=ME_CAPTURES=true`): web query
+  /// parameters may open matches without an account. Never in a shipped
+  /// build: an account is mandatory to play.
+  static const bool captures = bool.fromEnvironment('ME_CAPTURES');
+
   // Audio (0..1).
   static double masterVolume = 0.9;
   static double musicVolume = 0.6;
@@ -68,8 +84,9 @@ class Settings {
   /// Average matchmaking wait (s), 0 = no data yet.
   static double queueAvg = 0;
 
-  /// View height multiplier of [cameraZoom].
-  static double get zoomFactor => const [0.88, 1.0, 1.12][cameraZoom.clamp(0, 2)];
+  /// View height multiplier of [cameraZoom]: 720 / 820 / 920 world units
+  /// of view height (kViewHeight = 820 is the default).
+  static double get zoomFactor => const [720 / 820, 1.0, 920 / 820][cameraZoom.clamp(0, 2)];
 
   // Local career stats (shown in the profile).
   static int games = 0;
@@ -97,6 +114,9 @@ class Settings {
     // The address baked into the build wins unless the player chose another.
     if (builtInServer.isNotEmpty && !serverCustom) server = builtInServer;
     tutorialDone = p?.getBool('tutorialDone') ?? false;
+    tutoPrompted
+      ..clear()
+      ..addAll(p?.getStringList('tutoPrompted') ?? const []);
     masterVolume = p?.getDouble('volMaster') ?? 0.9;
     musicVolume = p?.getDouble('volMusic') ?? 0.6;
     sfxVolume = p?.getDouble('volSfx') ?? 0.9;
@@ -144,6 +164,7 @@ class Settings {
     await p.setString('server', server);
     await p.setBool('serverCustom', serverCustom);
     await p.setBool('tutorialDone', tutorialDone);
+    await p.setStringList('tutoPrompted', tutoPrompted.toList());
     await p.setDouble('volMaster', masterVolume);
     await p.setDouble('volMusic', musicVolume);
     await p.setDouble('volSfx', sfxVolume);

@@ -55,6 +55,14 @@ class HeroVisual {
   // Optional life-cycle animation (v3 rig), driven by the caller:
   double dying = 0; // 0 alive .. 1 fully dissolved (keep drawing the corpse ~0.9 s)
   double spawn = 1; // 0 .. 1 respawn materialise (1 = fully present)
+
+  // v3 rig extras, driven by the caller:
+  double idleT = -1; // seconds into an idle variation (0..0.8), -1 none
+  int idleKind = 0; // 0 weapon twirl, 1 look-around
+  double basicCd = 0.6; // basic attack cooldown (s): paces the attack recovery
+  bool meleeBasic = false; // basic is a melee swing (weapon trail arc)
+  bool empowered = false; // next basic empowered by an ability (weapon glow)
+  bool mirror = false; // enemy playing a hero of my team (strong team tint)
 }
 
 class _HS {
@@ -133,7 +141,7 @@ class HeroArt {
     if (v.buffed) _buffAura(c, x, y, ai, h, t, beast);
     // life-cycle fade of the ground marks (death dissolve / respawn)
     final life = v.dying > 0 ? 1 - v.dying.clamp(0.0, 1.0) : v.spawn.clamp(0.0, 1.0);
-    if (v.ring != 0 && life > 0.5) _ring(c, x, y, v.ring, v.aim, t, sc);
+    if (v.ring != 0 && life > 0.5) _ring(c, x, y, v.ring, v.aim, t, sc, mirror: v.mirror && v.ring == 3);
     final shR = (beast ? 33.0 : 26.0) * sc;
     Fx.shadow(c, x + 4.5, y + 6, shR * 1.08, shR * 0.92, (v.downed ? 0.6 : 0.95) * life);
     if (v.dashing) _dashGhosts(c, x, y, v, h);
@@ -2648,16 +2656,17 @@ class HeroArt {
   static int ringColor(int ring) =>
       ring == 1 ? 0xFFF0DCA8 : (ring == 2 ? 0xFF4DB3FF : (TeamColors.enemy.value & 0xFFFFFFFF));
 
-  static void _ring(Canvas c, double x, double y, int ring, double aim, double t, double sc) {
+  static void _ring(Canvas c, double x, double y, int ring, double aim, double t, double sc, {bool mirror = false}) {
     final col = ringColor(ring);
     final r = 25.0 * math.max(1.0, sc);
-    // Team underglow: who is who at a glance, mirror matches included.
+    // Team underglow: who is who at a glance. An enemy playing one of my
+    // team's heroes (mirror) gets a much stronger, wider one.
     final under = _under.putIfAbsent(
-        col,
+        mirror ? col & 0xFFFFFF : col,
         () => Paint()
           ..shader = rg(Offset.zero, 1, [
-            Color(withA(col, ring == 1 ? 0.30 : 0.42)),
-            Color(withA(col, ring == 1 ? 0.16 : 0.24)),
+            Color(withA(col, mirror ? 0.72 : (ring == 1 ? 0.30 : 0.42))),
+            Color(withA(col, mirror ? 0.46 : (ring == 1 ? 0.16 : 0.24))),
             Color(withA(col, 0)),
           ], const [
             0,
@@ -2666,17 +2675,25 @@ class HeroArt {
           ]));
     c.save();
     c.translate(x, y + 3);
-    c.scale(r * 1.55, r * 1.05);
+    c.scale(r * (mirror ? 1.85 : 1.55), r * (mirror ? 1.35 : 1.05));
     c.drawCircle(Offset.zero, 1, under);
     c.restore();
     _s
-      ..strokeWidth = 4.0
-      ..color = Color(withA(col, 0.14));
+      ..strokeWidth = mirror ? 7.0 : 4.0
+      ..color = Color(withA(col, mirror ? 0.3 : 0.14));
     c.drawCircle(Offset(x, y), r, _s);
     _s
-      ..strokeWidth = ring == 1 ? 1.4 : 2.2
-      ..color = Color(withA(col, ring == 1 ? 0.65 : 0.85));
+      ..strokeWidth = ring == 1 ? 1.4 : (mirror ? 3.2 : 2.2)
+      ..color = Color(withA(col, ring == 1 ? 0.65 : (mirror ? 0.95 : 0.85)));
     c.drawCircle(Offset(x, y), r, _s);
+    if (mirror) {
+      // slow outward pulse: reads as "hostile" even when the hero matches
+      final p = (t * 0.9) % 1.0;
+      _s
+        ..strokeWidth = 2
+        ..color = Color(withA(col, 0.55 * (1 - p)));
+      c.drawCircle(Offset(x, y), r + 4 + 12 * p, _s);
+    }
     if (ring == 1) {
       final ch = _chevron ??= Path()
         ..moveTo(0, -4)

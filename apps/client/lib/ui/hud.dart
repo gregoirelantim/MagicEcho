@@ -43,6 +43,7 @@ class _HudPainter extends CustomPainter {
   /// Static panels (counter plates, minimap frame) recorded once per size.
   static ui.Picture? _panels;
   static Size _panelsSize = Size.zero;
+  static int _panelsPlates = 0;
 
   /// Minimap fog image, refreshed a few times per second.
   static ui.Image? _miniFog;
@@ -68,16 +69,22 @@ class _HudPainter extends CustomPainter {
     if (snap == null) return;
     final u = (size.height / 400).clamp(0.75, 1.5);
 
-    if (_panels == null || _panelsSize != size) {
+    // Training ground: no zone and no survivors count (kills only).
+    final plates = c.training ? 1 : 2;
+    if (_panels == null || _panelsSize != size || _panelsPlates != plates) {
       _panels?.dispose();
-      _panels = _recordPanels(size, u);
+      _panels = _recordPanels(size, u, plates);
       _panelsSize = size;
+      _panelsPlates = plates;
     }
     canvas.drawPicture(_panels!);
     _counters(canvas, u, snap);
-    _zoneTimer(canvas, size, u);
+    // The elimination / end screen covers the match: no zone or respawn
+    // banners showing through it.
+    final covered = c.endOverlay;
+    if (!covered && !c.training) _zoneTimer(canvas, size, u);
     _minimap(canvas, size, u);
-    if (s.alive) _zoneArrow(canvas, size, u);
+    if (s.alive && !covered && !c.training) _zoneArrow(canvas, size, u);
     if (Settings.showFps && c.measuredFps > 0) {
       final f = c.measuredFps;
       final col = f >= 100
@@ -93,6 +100,8 @@ class _HudPainter extends CustomPainter {
     if (s.alive) {
       _health(canvas, size, u);
       _lives(canvas, u, c.me);
+    } else if (covered) {
+      // nothing under the end screen
     } else if ((snap.self?.respawnTimer ?? 0) > 0 && !s.spectating) {
       _respawnPanel(canvas, size, u, snap.self!);
     } else if (s.spectating && c.end.value == null) {
@@ -167,12 +176,12 @@ class _HudPainter extends CustomPainter {
   }
 
   /// Panels that never change for a given screen size.
-  static ui.Picture _recordPanels(Size size, double u) {
+  static ui.Picture _recordPanels(Size size, double u, int plates) {
     final rec = ui.PictureRecorder();
     final canvas = Canvas(rec);
     // counter plates
     final bg = _fill(const Color(0xB30B1118));
-    for (var k = 0; k < 2; k++) {
+    for (var k = 0; k < plates; k++) {
       final x = 12 * u + k * 72 * u;
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, 10 * u, 64 * u, 30 * u), Radius.circular(8 * u)), bg);
     }
@@ -187,7 +196,7 @@ class _HudPainter extends CustomPainter {
   void _counters(Canvas canvas, double u, Snapshot snap) {
     var x = 12 * u;
     final y = 10 * u;
-    for (var k = 0; k < 2; k++) {
+    for (var k = c.training ? 1 : 0; k < 2; k++) {
       final value = k == 0 ? snap.alive : (c.session.alive ? c.me.kills : (snap.self?.kills ?? 0));
       final w = 64 * u;
       final ic = Offset(x + 16 * u, y + 15 * u);
@@ -232,6 +241,30 @@ class _HudPainter extends CustomPainter {
     }
     final secs = math.max(0, z.timer.ceil());
     final time = '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}';
+    final phases = c.session.start.mode.zonePhases.length;
+    // Compact pill (swirl + time) until the last 20 s before a shrink;
+    // the full banner when it matters (countdown, shrinking, pre-game).
+    final urgent = snap.time < 0 || z.shrinking || (z.phase < phases && z.timer <= 20);
+    if (!urgent) {
+      final fin = z.phase >= phases;
+      final tp = _t.get(fin ? 'ZONE FINALE' : time, (fin ? 9 : 12.5) * u,
+          fin ? const Color(0xFFD9C8FF) : const Color(0xFFFFFFFF),
+          weight: fin ? FontWeight.w700 : FontWeight.w800);
+      final pw = 30 * u + tp.width + 10 * u, ph = 22 * u;
+      final pr = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(size.width / 2, 8 * u + ph / 2), width: pw, height: ph),
+          Radius.circular(ph / 2));
+      canvas.drawRRect(pr, _fill(const Color(0x99120B22)));
+      canvas.drawRRect(pr, _line(const Color(0x55D08CFF), 1.2 * u));
+      final ic = Offset(pr.left + 14 * u, pr.center.dy);
+      final sw = _line(const Color(0xCCC77DFF), 1.8 * u);
+      for (var k = 0; k < 2; k++) {
+        canvas.drawArc(Rect.fromCircle(center: ic, radius: (3.5 + k * 3.5) * u),
+            c.time * (2 + k) + k * 2, math.pi * 1.2, false, sw);
+      }
+      tp.paint(canvas, Offset(pr.left + 26 * u, pr.center.dy - tp.height / 2));
+      return;
+    }
     final w = 190 * u, h = 44 * u;
     final r = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(size.width / 2, 8 * u + h / 2), width: w, height: h),
@@ -348,7 +381,7 @@ class _HudPainter extends CustomPainter {
     if (snap != null && s.alive) {
       final mx = s.selfX, my = s.selfY;
       for (final l in snap.loot) {
-        // a fallen teammate's echo: always shown (pick it up to rally them)
+        // a fallen teammate's echo: always shown (stand 2 s on it to rally them)
         if (l.kind == LootDrop.echo && l.owner >= 0 && l.owner != c.myId && s.entry(l.owner)?.team == c.myTeam) {
           final p = m(l.x, l.y);
           final pulse = 0.5 + 0.5 * math.sin(c.time * 5);

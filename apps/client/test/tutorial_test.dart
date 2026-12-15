@@ -175,7 +175,7 @@ void main() {
   }
 }
 
-/// Chapter 2 (advanced): levels, jungle, props, probe, target lock.
+/// Chapter 2 (advanced): levels, jungle, props, probe, target lock, dodge.
 void chapterTwo() {
   for (var hero = 0; hero < Heroes.all.length; hero++) {
     test('advanced tutorial completes with ${Heroes.all[hero].name}', () {
@@ -256,6 +256,26 @@ void chapterTwo() {
           }),
           isTrue,
           reason: 'lock');
+      // Wind-up dodge: side-step out of the telegraphed line, twice.
+      var dodged = false;
+      expect(
+          waitStep(7, 20, () {
+            final d = t.dummyA;
+            if (d.windupTimer > 0 && !dodged) {
+              final a = math.atan2(me.y - d.y, me.x - d.x) + math.pi / 2;
+              final p = t.w.map.pushOut(me.x + math.cos(a) * 160, me.y + math.sin(a) * 160, me.radius);
+              me
+                ..x = p.$1
+                ..y = p.$2;
+              dodged = true;
+            } else if (d.windupTimer <= 0) {
+              dodged = false;
+            }
+          }),
+          isTrue,
+          reason: 'dodge');
+      t.next(); // rally (info)
+      c.update(1 / 30);
       t.next(); // lives
       c.update(1 / 30);
       t.next(); // charged attacks

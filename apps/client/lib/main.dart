@@ -7,6 +7,7 @@ import 'app/display.dart';
 import 'app/settings.dart';
 import 'audio/sound.dart';
 import 'net/online.dart';
+import 'ui/auth_gate.dart';
 import 'ui/home_screen.dart';
 import 'ui/online_flow.dart';
 import 'ui/server_screen.dart';
@@ -47,7 +48,8 @@ class MagicEchoApp extends StatelessWidget {
         onPointerDown: (_) => Sound.I.unlock(),
         child: child,
       ),
-      home: const _OrientationGate(child: StartupGate(child: HomeScreen())),
+      // server reachable -> signed in (mandatory) -> lobby
+      home: const _OrientationGate(child: StartupGate(child: AuthGate(child: HomeScreen()))),
     );
   }
 }

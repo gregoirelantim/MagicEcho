@@ -60,7 +60,7 @@ class ControlsLayout {
     Offset polar(Offset c, double deg, double r) =>
         c + Offset(math.cos(deg * math.pi / 180), math.sin(deg * math.pi / 180)) * r;
     joyRadius = 62 * u;
-    joyHome = m(Offset(40 * u + joyRadius + 40 * u, size.height - 118 * u - joyRadius));
+    joyHome = joyHomeFor(size, mirror);
     attackR = 46 * b;
     final atk = Offset(size.width - 34 * b - attackR, size.height - 34 * b - attackR);
     attack = m(atk);
@@ -93,6 +93,23 @@ class ControlsLayout {
     pingR = 15 * u;
     pingBtn = Offset(minimap.left - 24 * u, minimap.top + 20 * u);
     pingWheel = [for (final a in const [178.0, 138.0, 98.0, 58.0]) polar(pingBtn, a, 66 * u)];
+  }
+
+  /// Resting joystick centre for a screen [size] (same as [joyHome]).
+  static Offset joyHomeFor(Size size, bool mirror) {
+    final u = (size.height / 400).clamp(0.75, 1.5);
+    final r = 62 * u;
+    final p = Offset(40 * u + r + 40 * u, size.height - 118 * u - r);
+    return mirror ? Offset(size.width - p.dx, p.dy) : p;
+  }
+
+  /// Screen area kept clear of world labels: the resting joystick with its
+  /// knob and a thumb margin, down to the bottom edge.
+  static Rect joystickZone(Size size, bool mirror) {
+    final u = (size.height / 400).clamp(0.75, 1.5);
+    final c = joyHomeFor(size, mirror);
+    final r = 62 * u + 22 * u;
+    return Rect.fromLTRB(c.dx - r, c.dy - r, c.dx + r, size.height);
   }
 
   /// Drag length for full manual range (aim sensitivity).

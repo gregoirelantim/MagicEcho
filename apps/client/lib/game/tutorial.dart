@@ -99,8 +99,8 @@ class TutorialDirector {
   /// Chapter 2: levels, jungle, map props, probe, target lock, lives.
   static final advancedSteps = [
     TutStep('Chapitre 2 : avancé',
-        'Niveaux et améliorations, jungle, objets de la carte, sonde d\'écho, verrouillage de cible et vies. '
-        'Environ trois minutes.',
+        'Niveaux et améliorations, jungle, objets de la carte, sonde d\'écho, verrouillage de cible, esquive, '
+        'ralliement et vies. Environ trois minutes.',
         manual: true),
     TutStep('Niveaux et points',
         'Tu gagnes de l\'XP en combattant, en chassant et avec le temps. Chaque niveau donne un point : touche le + doré '
@@ -125,6 +125,15 @@ class TutorialDirector {
         'Maintiens le bouton d\'attaque sans bouger : les portraits des ennemis proches apparaissent autour. '
         'Glisse sur l\'un d\'eux et relâche pour le verrouiller (anneau rouge). Touche sa pastille pour le libérer.',
         highlight: TutHighlight.attack),
+    TutStep('Esquiver un sort annoncé',
+        'Quand un ennemi clignote, une ligne rouge au sol montre où part son sort. Sors de la ligne avant le tir. '
+        'Esquive deux fois.',
+        highlight: TutHighlight.joystick),
+    TutStep('Rallier un allié',
+        'En Duos et en Escouades, un allié éliminé laisse un écho bleu marqué RALLIER. Reste '
+        '${_secs(GameConfig.rallyTime)} sur l\'écho pour le ramener (une fois par partie) : un coup reçu remet '
+        'le compteur à zéro. Un ennemi qui porte déjà un écho le détruit en ${_secs(GameConfig.rallyDenyTime)}.',
+        manual: true),
     TutStep('Deux vies',
         'Pendant la première phase de zone, tomber n\'est pas la fin : tu réapparais après '
         '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau et augments '
@@ -363,6 +372,16 @@ class TutorialDirector {
   int _campMax = 0;
   int _prop = -1;
 
+  // wind-up dodge: casts started, dodges counted, release watch
+  int _shots = 0;
+  int _dodges = 0;
+  double _nextShot = 0;
+  double _watch = -1;
+  bool _winding = false;
+
+  /// Telegraph length in the tutorial (longer than in a match: 0.2 s).
+  static const double dodgeWindup = 0.8;
+
   void _enter2(int i) {
     switch (i) {
       case 1:
@@ -411,9 +430,59 @@ class TutorialDirector {
       case 6:
         _placeNear(dummyA, 340);
         _placeNear(dummyB, 420, angleOffset: 0.9);
+      case 7:
+        _park(dummyB, 0.88);
+        _placeNear(dummyA, 420);
+        _shots = 0;
+        _dodges = 0;
+        _nextShot = 1.2;
+        _watch = -1;
+        _winding = false;
       default:
         break;
     }
+  }
+
+  /// Wind-up dodge: the dummy telegraphs its lance at the player every
+  /// ~2.5 s; a cast that does not hit counts as a dodge.
+  bool _dodgeStep() {
+    targetX = dummyA.x;
+    targetY = dummyA.y;
+    final slot = dummyA.hero.spell3.windup > 0 ? 5 : 1;
+    if (_watch >= 0) {
+      _watch += GameConfig.dt;
+      if (me.hp < me.maxHp - 1) {
+        _watch = -1; // hit: try again
+      } else if (_watch > 0.9) {
+        _watch = -1;
+        _dodges++;
+      }
+    }
+    // released (wind-up over): watch whether it hits
+    final winding = dummyA.windupTimer > 0;
+    if (_winding && !winding) _watch = 0;
+    _winding = winding;
+    if (_watch < 0 && dummyA.windupTimer <= 0 && _stepTime >= _nextShot && dummyA.alive) {
+      final ri = Player.rankIndex(slot);
+      if (ri >= 0 && dummyA.ranks[ri] < 1) dummyA.ranks[ri] = 1;
+      final dx = me.x - dummyA.x, dy = me.y - dummyA.y;
+      me.hp = me.maxHp;
+      dummyA
+        ..hp = dummyA.maxHp
+        ..mana = dummyA.maxMana
+        ..windupTimer = dodgeWindup
+        ..windupSlot = slot
+        ..windupAimX = dx
+        ..windupAimY = dy
+        ..castAnim = 0
+        ..castSlot = slot
+        ..aim = math.atan2(dy, dx);
+      dummyA.cooldowns[slot] = 0;
+      _shots++;
+      _nextShot = _stepTime + 2.6;
+    }
+    // never stuck: after 8 attempts the lesson moves on
+    return _dodges >= 2 || (_shots >= 8 && _watch < 0 && dummyA.windupTimer <= 0);
   }
 
   bool _check2(int i) {
@@ -438,6 +507,8 @@ class TutorialDirector {
         targetX = dummyA.x;
         targetY = dummyA.y;
         return c.lockedId == dummyA.id || c.lockedId == dummyB.id;
+      case 7:
+        return _dodgeStep();
       default:
         return false;
     }

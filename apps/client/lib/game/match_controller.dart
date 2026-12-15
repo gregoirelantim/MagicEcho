@@ -120,6 +120,20 @@ class MatchController extends ChangeNotifier {
           k++;
         }
       }
+      // ?nearwall=1: in front of a long wall (sight shadow captures).
+      if (p != null && Uri.base.queryParameters.containsKey('nearwall')) {
+        final walls = w.map.obstacles.where((o) => o.style == ObstacleStyle.wall).toList()
+          ..sort((a, b) => math.max(b.hw, b.hh).compareTo(math.max(a.hw, a.hh)));
+        if (walls.isNotEmpty) {
+          final o = walls.first;
+          final (x, y) = o.hw >= o.hh
+              ? w.map.pushOut(o.x - o.hw * 0.4, o.y + o.hh + 170, p.radius)
+              : w.map.pushOut(o.x + o.hw + 170, o.y - o.hh * 0.4, p.radius);
+          p
+            ..x = x
+            ..y = y;
+        }
+      }
       // ?nearcamp=1: next to the first jungle camp.
       if (p != null && Uri.base.queryParameters.containsKey('nearcamp') && w.map.camps.isNotEmpty) {
         final cp = w.map.camps.first;
@@ -192,7 +206,9 @@ class MatchController extends ChangeNotifier {
           ..[me.spell2.index] = 310
           ..[me.ultimate.index] = 460
           ..[-2] = 120;
-        c.end.value = const MatchEndMsg(placement: 4, kills: 3, damage: 2250, winnerTeam: -1, teams: 8, won: false);
+        // same kill count as the HUD counter underneath
+        c.end.value = MatchEndMsg(
+            placement: 4, kills: c.me.kills, damage: 2250, winnerTeam: -1, teams: 8, won: false);
       }
     }
     return c;
@@ -228,6 +244,10 @@ class MatchController extends ChangeNotifier {
 
   /// Free training ground (see [MatchController.training]).
   bool training = false;
+
+  /// The end-of-match / elimination screen is on top (the HUD hides the
+  /// banners and panels that would show through it).
+  bool endOverlay = false;
   bool _noCooldowns = false;
 
   bool get noCooldowns => _noCooldowns;
@@ -324,6 +344,7 @@ class MatchController extends ChangeNotifier {
         disconnected.value = true;
       }
     }
+    _updateRally(dt);
     _updateBanner(dt);
     _trimFeed();
     if (_pingDemo) {
@@ -438,7 +459,10 @@ class MatchController extends ChangeNotifier {
 
     // Continuous basic attack while the attack button is the newest held
     // (a spell pressed with a second finger pauses it until released).
-    if (attackOnTop && !basic.chargeable && me.cooldowns[0] <= 0) {
+    // A melee basic on auto-aim only swings when the target is in reach
+    // (no whiffs planting the hero); with nothing around it still swings
+    // (props), and a manual drag always swings.
+    if (attackOnTop && !basic.chargeable && me.cooldowns[0] <= 0 && (att.dragging || _meleeInReach(basic, sel))) {
       final (ax, ay) = sel != null
           ? _aimAt(0, sel)
           : att.dragging
@@ -626,6 +650,15 @@ class MatchController extends ChangeNotifier {
     return (math.cos(me.aim) * d, math.sin(me.aim) * d);
   }
 
+  /// Held melee basic: is the auto (or picked) target within swing reach?
+  /// True when there is no target nearby at all, or for non-melee basics.
+  bool _meleeInReach(SpellDef basic, _Target? sel) {
+    if (basic.kind != SpellKind.melee) return true;
+    final t = sel ?? _target(_reachFor(0) + 30);
+    if (t == null) return true;
+    return dist(session.selfX, session.selfY, t.x, t.y) <= spellRange(basic) + t.radius + 10;
+  }
+
   /// How far auto-aim looks for [slot].
   double _reachFor(int slot) {
     final s = spellFor(slot);
@@ -692,13 +725,14 @@ class MatchController extends ChangeNotifier {
       if (!v.has(PF.alive)) continue;
       final e = session.entry(v.id);
       if (e == null || e.team == myTeam) continue;
-      heroes.add(_Target(v.id, v.x, v.y, v.hp, v.maxHp, v.moveX, v.moveY, Heroes.byIndex(e.hero).speed,
-          monster: false, downed: v.has(PF.downed)));
+      final h = Heroes.byIndex(e.hero);
+      heroes.add(_Target(v.id, v.x, v.y, v.hp, v.maxHp, v.moveX, v.moveY, h.speed,
+          monster: false, downed: v.has(PF.downed), radius: h.radius));
     }
     final all = [
       ...heroes,
       for (final m in session.monsters)
-        _Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true),
+        _Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true, radius: m.def.radius),
     ];
     _heroCache = heroes;
     _enemyCache = all;
@@ -788,6 +822,64 @@ class MatchController extends ChangeNotifier {
 
   // ------------------------------------------------------------- stats
 
+  // ------------------------------------------------------- echo rally
+  /// Client estimate of the echo rally (the server does not send it): the
+  /// echo I stand on (-1 none), its progress 0..1, and whether it is a deny
+  /// (I hold an echo and stand on a foe's: it breaks in 1 s).
+  int rallyEcho = -1;
+  double rallyProgress = 0;
+  bool rallyDeny = false;
+  double _rallyHp = -1;
+
+  /// Players eliminated this match, and those already rallied once (their
+  /// echo cannot bring them back again).
+  final Set<int> _fallenIds = {};
+  final Set<int> ralliedIds = {};
+
+  void _updateRally(double dt) {
+    final snap = session.latest;
+    final me = session.predicted;
+    LootView? on;
+    var deny = false;
+    if (snap != null && session.alive && !me.downed) {
+      const r2 = GameConfig.pickupRadius * GameConfig.pickupRadius;
+      final teams = session.start.mode.teamSize > 1;
+      for (final l in snap.loot) {
+        if (l.kind != LootDrop.echo || l.owner < 0 || l.owner == myId) continue;
+        if (dist2(l.x, l.y, session.selfX, session.selfY) > r2) continue;
+        final e = session.entry(l.owner);
+        if (e == null) continue;
+        if (e.team == myTeam) {
+          if (ralliedIds.contains(l.owner)) continue;
+          on = l;
+          deny = false;
+          break;
+        }
+        if (teams && me.echoSpell >= 0) {
+          on = l;
+          deny = true;
+        }
+      }
+    }
+    if (on == null) {
+      rallyEcho = -1;
+      rallyProgress = 0;
+      _rallyHp = -1;
+      return;
+    }
+    final hp = me.hp + me.shield;
+    if (on.id != rallyEcho || deny != rallyDeny) {
+      rallyEcho = on.id;
+      rallyDeny = deny;
+      rallyProgress = 0;
+      _rallyHp = hp;
+    }
+    if (hp < _rallyHp - 0.5) rallyProgress = 0; // a hit resets it
+    _rallyHp = hp;
+    rallyProgress =
+        math.min(1, rallyProgress + dt / (deny ? GameConfig.rallyDenyTime : GameConfig.rallyTime));
+  }
+
   /// Damage dealt by me to enemy heroes this match, by spell index
   /// (-2 burn, -3 props), and in total.
   final Map<int, double> dealtBySpell = {};
@@ -856,6 +948,7 @@ class MatchController extends ChangeNotifier {
             heroA: session.entry(e.a)?.hero ?? -1, ringA: _ringOf(e.a));
         if (listener != null) Sound.I.play(Sfx.pings[k - 1], volume: 0.8, minGapMs: 200);
       case EventType.eliminated:
+        _fallenIds.add(e.a);
         if (e.a == myId) recap = _buildRecap(e.b);
         final victim = nameOf(e.a);
         final byPlayer = e.b >= 0 && e.b != e.a;
@@ -868,6 +961,7 @@ class MatchController extends ChangeNotifier {
             ringA: _ringOf(e.b),
             ringB: _ringOf(e.a));
       case EventType.respawned:
+        _fallenIds.remove(e.a);
         if (e.a == myId) {
           _taken.clear();
           _showBanner('De retour dans la bataille !', 2);
@@ -891,8 +985,10 @@ class MatchController extends ChangeNotifier {
           _push('${nameOf(e.a)} est à terre !', 0xFFFF9F43);
         }
       case EventType.revived:
+        // back from an echo (eliminated, not just downed): once per match
+        if (_fallenIds.remove(e.a)) ralliedIds.add(e.a);
         if (session.entry(e.a)?.team == myTeam) {
-          // picking up a fallen teammate's echo rallies them
+          // an ally stood 2 s on the fallen teammate's echo
           final by = e.b >= 0 && e.b != e.a ? nameOf(e.b) : null;
           _push(by != null ? '$by a rallié ${nameOf(e.a)}' : '${nameOf(e.a)} est relevé', 0xFF7CFF9B);
         }
@@ -907,6 +1003,7 @@ class MatchController extends ChangeNotifier {
           _push('Écho de ${Heroes.byIndex(e.extra).name} obtenu !', 0xFF7FE3FF);
         }
       case EventType.zoneShrink:
+        if (training) break; // training ground: no zone messages
         _showBanner('La zone se resserre !', 3);
         if (listener != null) Sound.I.play(Sfx.zoneShrink, volume: 0.9);
       case EventType.scan:
@@ -1060,8 +1157,8 @@ String damageSourceName(int spell) => switch (spell) {
 /// Something auto-aim can shoot at (enemy hero or jungle monster).
 class _Target {
   final int id;
-  final double x, y, hp, maxHp, moveX, moveY, speed;
+  final double x, y, hp, maxHp, moveX, moveY, speed, radius;
   final bool monster, downed;
   _Target(this.id, this.x, this.y, this.hp, this.maxHp, this.moveX, this.moveY, this.speed,
-      {required this.monster, this.downed = false});
+      {required this.monster, this.downed = false, this.radius = 26});
 }

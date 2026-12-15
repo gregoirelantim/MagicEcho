@@ -35,6 +35,7 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
     c.end.addListener(_onEnd);
+    c.endOverlay = c.end.value != null;
     if (c.tutorial == null && !c.training && c.autopilot == null && !Settings.playedOnce) {
       Settings.playedOnce = true;
       Settings.save();
@@ -43,6 +44,12 @@ class _GameScreenState extends State<GameScreen> {
 
   void _onEnd() {
     final e = c.end.value;
+    final cover = e != null && !_hideEnd;
+    if (cover != c.endOverlay) {
+      c.endOverlay = cover;
+      // rebuild the feed / banner layers (hidden under the end screen)
+      if (mounted) setState(() {});
+    }
     if (e == null || _recorded) return;
     _recorded = true;
     Settings.recordMatch(placement: e.placement, kills: e.kills, damage: e.damage, won: e.won);
@@ -77,7 +84,7 @@ class _GameScreenState extends State<GameScreen> {
           HudOverlay(controller: c),
           ControlsOverlay(controller: c),
           AugmentPicker(controller: c),
-          // kill feed
+          // kill feed: the 2 latest lines, at 60 % (the fight stays readable)
           Positioned(
             left: 14,
             top: (c.training ? 150 : 50) * (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5),
@@ -87,21 +94,23 @@ class _GameScreenState extends State<GameScreen> {
                 builder: (_, items, __) => Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final f in items)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 4),
-                        padding: EdgeInsets.fromLTRB(f.heroA >= 0 ? 4 : 10, 3, f.heroB >= 0 ? 4 : 10, 3),
-                        decoration: BoxDecoration(
-                          color: const Color(0xA00B1118),
-                          borderRadius: BorderRadius.circular(6),
+                    if (!c.endOverlay)
+                      for (final f in items.length > 2 ? items.sublist(items.length - 2) : items)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 4),
+                          padding: EdgeInsets.fromLTRB(f.heroA >= 0 ? 4 : 10, 3, f.heroB >= 0 ? 4 : 10, 3),
+                          decoration: BoxDecoration(
+                            color: const Color(0x600B1118),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (f.heroA >= 0) ...[_FeedPortrait(f.heroA, f.ringA), const SizedBox(width: 6)],
+                            Text(f.text,
+                                style: TextStyle(
+                                    color: Color(f.color).withOpacity(0.6), fontSize: 12, fontWeight: FontWeight.w700)),
+                            if (f.heroB >= 0) ...[const SizedBox(width: 6), _FeedPortrait(f.heroB, f.ringB)],
+                          ]),
                         ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (f.heroA >= 0) ...[_FeedPortrait(f.heroA, f.ringA), const SizedBox(width: 6)],
-                          Text(f.text,
-                              style: TextStyle(color: Color(f.color), fontSize: 12, fontWeight: FontWeight.w700)),
-                          if (f.heroB >= 0) ...[const SizedBox(width: 6), _FeedPortrait(f.heroB, f.ringB)],
-                        ]),
-                      ),
                   ],
                 ),
               ),
@@ -117,7 +126,7 @@ class _GameScreenState extends State<GameScreen> {
                 valueListenable: c.banner,
                 builder: (_, text, __) => AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),
-                  child: text == null
+                  child: text == null || c.endOverlay
                       ? const SizedBox.shrink()
                       : Text(
                           text,
@@ -165,7 +174,12 @@ class _GameScreenState extends State<GameScreen> {
                 controller: c,
                 onMenu: _quit,
                 onReplay: widget.onReplay,
-                onWatch: c.session.ended ? null : () => setState(() => _hideEnd = true),
+                onWatch: c.session.ended
+                    ? null
+                    : () => setState(() {
+                          _hideEnd = true;
+                          c.endOverlay = false;
+                        }),
               );
             },
           ),
@@ -215,7 +229,7 @@ class _FeedPortrait extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         width: 20,
         height: 20,
-        child: CustomPaint(painter: _PortraitPainter(hero, Color(ring))),
+        child: Opacity(opacity: 0.6, child: CustomPaint(painter: _PortraitPainter(hero, Color(ring)))),
       );
 }
 

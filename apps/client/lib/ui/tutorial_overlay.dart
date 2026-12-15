@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../app/settings.dart';
+import '../net/online.dart';
 import '../game/match_controller.dart';
 import '../game/tutorial.dart';
 import 'controls.dart';
@@ -101,6 +102,8 @@ class TutorialOverlay extends StatelessWidget {
       Settings.tutorialDone = true;
       Settings.save();
     }
+    // no "Faire le tutoriel ?" prompt for this account any more
+    if (chapter == 1) Settings.markTutoPrompted(OnlineService.I.me);
     return Container(
       color: const Color(0xB3000000),
       alignment: Alignment.center,

@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
@@ -9,6 +10,7 @@ import '../app/settings.dart';
 import '../audio/sound.dart';
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
+import 'art/hero_looks.dart';
 import 'art/monster_art.dart';
 import 'art/prop_art.dart';
 import 'art/vfx.dart';
@@ -16,9 +18,10 @@ import 'match_controller.dart';
 import 'palette.dart';
 import 'pings.dart';
 import 'portrait_cache.dart';
+import '../ui/controls.dart' show ControlsLayout;
 
 /// Visible world height in world units (same on every device: fairness).
-const double kViewHeight = 640;
+const double kViewHeight = 820;
 
 /// Floating combat text. The fade is baked into the colour (a few alpha
 /// steps laid out lazily), so no layer is needed to draw it.
@@ -70,6 +73,14 @@ class _Track {
   double walk = 0;
   double move = 0;
   double flash = 0;
+
+  /// Displayed facing: turns toward the sim aim instead of snapping.
+  double aim = 0;
+
+  /// Idle variation: next start time, current start (-1 none) and kind.
+  double idleAt = -1;
+  double idleStart = -1;
+  int idleKind = 0;
   bool init = false;
 }
 
@@ -172,7 +183,8 @@ class WorldRenderer implements EventListener, CastSink {
       final d = dist(tr.x, tr.y, m.x, m.y);
       final target = d > 200 || dt <= 0 ? 0.0 : clampD(d / dt / m.def.speed, 0, 1);
       tr.move += (target - tr.move) * math.min(1, dt * 10);
-      if (d < 200) tr.walk += d * 0.09;
+      // heavy stone bodies (golem, colossus) stride slower
+      if (d < 200) tr.walk += d * (m.type == 2 || m.type == 4 ? 0.035 : 0.05);
       tr
         ..x = m.x
         ..y = m.y;
@@ -190,18 +202,40 @@ class WorldRenderer implements EventListener, CastSink {
         tr
           ..x = v.x
           ..y = v.y
+          ..aim = v.aim
+          ..idleAt = time + 2 + _rng.nextDouble() * 5
           ..init = true;
       }
       final d = dist(tr.x, tr.y, v.x, v.y);
       final speed = dt > 0 ? d / dt : 0;
-      final hero = Heroes.byIndex(s.entry(v.id)?.hero ?? 0);
+      final hi = s.entry(v.id)?.hero ?? 0;
+      final hero = Heroes.byIndex(hi);
       final target = d > 200 ? 0.0 : clampD(speed / hero.speed, 0, 1);
       tr.move += (target - tr.move) * math.min(1, dt * 12);
-      if (d < 200) tr.walk += d * 0.085;
+      if (d < 200) tr.walk += d * _stride(hi);
       tr
         ..x = v.x
         ..y = v.y;
       if (tr.flash > 0) tr.flash = math.max(0, tr.flash - dt * 5);
+      // Facing turns toward the sim aim (16 rad/s), fast on a fresh cast.
+      final casting = v.castAnim >= 0 && v.castAnim < 0.1;
+      final da = _angleDelta(tr.aim, v.aim);
+      final step = (casting ? 40.0 : 16.0) * dt;
+      tr.aim = da.abs() <= step ? v.aim : tr.aim + (da > 0 ? step : -step);
+      // Idle variation every 4-7 s (twirl / look-around), only at rest.
+      final idle = tr.move < 0.05 && (v.castAnim < 0 || v.castAnim > 0.9) && v.channel == 0 &&
+          !v.has(PF.downed) && !v.has(PF.dashing);
+      if (!idle) {
+        tr.idleStart = -1;
+        tr.idleAt = time + 4 + _rng.nextDouble() * 3;
+      } else if (tr.idleStart >= 0 && time - tr.idleStart > 0.8) {
+        tr.idleStart = -1;
+      } else if (tr.idleStart < 0 && time >= tr.idleAt) {
+        tr
+          ..idleStart = time
+          ..idleKind = _rng.nextInt(2)
+          ..idleAt = time + 0.8 + 4 + _rng.nextDouble() * 3;
+      }
       if (v.has(PF.dashing)) {
         final e = s.entry(v.id);
         final sp = v.id == c.myId ? s.predicted.dashSpell : -1;
@@ -224,11 +258,12 @@ class WorldRenderer implements EventListener, CastSink {
     final focus = _focus();
     if (focus != null) {
       final inp = c.input;
-      // Look ahead (~12 % of the view) toward the aim, else the movement,
-      // so enemies are not hidden under the thumbs.
+      // Look ahead (~8 % of the view) toward the movement, or toward a
+      // dragged aim (auto-aim and basics do not swing the camera).
       var lx = 0.0, ly = 0.0;
       if (s.alive) {
-        final aim = inp.top != null ? c.indicatorAim : null;
+        final top = inp.top;
+        final aim = top != null && top.dragging && !top.cancelHover ? c.indicatorAim : null;
         final ml = math.sqrt(inp.moveX * inp.moveX + inp.moveY * inp.moveY);
         if (aim != null && (aim.$1 != 0 || aim.$2 != 0)) {
           final l = math.sqrt(aim.$1 * aim.$1 + aim.$2 * aim.$2);
@@ -239,8 +274,8 @@ class WorldRenderer implements EventListener, CastSink {
           ly = inp.moveY / ml * math.min(1, ml);
         }
       }
-      final lead = kViewHeight * Settings.zoomFactor * 0.12;
-      final lk = 1 - math.exp(-dt * 2.2);
+      final lead = kViewHeight * Settings.zoomFactor * 0.08;
+      final lk = 1 - math.exp(-dt * 1.5);
       _leadX += (lx * lead - _leadX) * lk;
       _leadY += (ly * lead - _leadY) * lk;
       var tx = focus.$1 + _leadX, ty = focus.$2 + _leadY;
@@ -257,7 +292,7 @@ class WorldRenderer implements EventListener, CastSink {
       ty = clampD(ty, 0, map.height);
       if (inp.freeCam) _camReturn = 0.8;
       if (_camReturn > 0) _camReturn -= dt;
-      final k = 1 - math.exp(-dt * (inp.freeCam ? 18 : (_camReturn > 0 ? 7 : 14)));
+      final k = 1 - math.exp(-dt * (inp.freeCam ? 18 : (_camReturn > 0 ? 7 : 10)));
       camX += (tx - camX) * k;
       camY += (ty - camY) * k;
       if (_camReturn <= 0 && dist(camX, camY, tx, ty) > 600) {
@@ -265,6 +300,42 @@ class WorldRenderer implements EventListener, CastSink {
         camY = ty;
       }
     }
+  }
+
+  /// Walk-cycle advance per world unit for hero [hi]: bigger rigs take
+  /// longer strides, clamped to 3.3-3.9 steps/s at the hero's run speed.
+  static final List<double> _strides = [
+    for (var i = 0; i < Heroes.all.length; i++)
+      () {
+        final sp = Heroes.byIndex(i).speed;
+        final sc = HeroLooks.of(i % HeroLooks.byIndex.length)?.scale ?? 1.0;
+        return clampD(0.045 / sc, 3.3 * math.pi / sp, 3.9 * math.pi / sp);
+      }()
+  ];
+
+  static double _stride(int hi) => _strides[hi.clamp(0, _strides.length - 1)];
+
+  /// Shortest signed angle from [a] to [b].
+  static double _angleDelta(double a, double b) {
+    var d = (b - a) % (2 * math.pi);
+    if (d > math.pi) d -= 2 * math.pi;
+    return d;
+  }
+
+  // Screen size and the joystick area (world labels stay out of it).
+  Size _screen = Size.zero;
+  bool _joyMirror = false;
+  Rect _joyZone = Rect.zero;
+
+  /// World-space vertical shift that moves a label box ([left], [top],
+  /// [right], [bottom] in world units) above the joystick area, 0 if clear.
+  double _clearOfJoystick(double left, double top, double right, double bottom) {
+    final hw = _screen.width / 2, hh = _screen.height / 2;
+    final l = hw + (left - camX) * zoom, r = hw + (right - camX) * zoom;
+    final t = hh + (top - camY) * zoom, b = hh + (bottom - camY) * zoom;
+    final z = _joyZone;
+    if (r < z.left || l > z.right || b < z.top || t > z.bottom) return 0;
+    return (z.top - 4 - b) / zoom;
   }
 
   (double, double)? _focus() {
@@ -278,6 +349,12 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   PlayerView? _selfView;
+
+  /// Hero indices played by my team (mirror enemies get a strong tint).
+  late final Set<int> _myTeamHeroes = {
+    for (final e in s.start.roster)
+      if (e.team == c.myTeam) e.hero
+  };
 
   /// Remote views + the predicted local player.
   List<PlayerView> _allViews() {
@@ -314,6 +391,11 @@ class WorldRenderer implements EventListener, CastSink {
       return;
     }
     zoom = size.height / (kViewHeight * Settings.zoomFactor);
+    if (size != _screen || Settings.leftHanded != _joyMirror) {
+      _screen = size;
+      _joyMirror = Settings.leftHanded;
+      _joyZone = ControlsLayout.joystickZone(size, _joyMirror);
+    }
     env.groundGain = 1.15;
     final sx = (_rng.nextDouble() - 0.5) * vfx.shake;
     final sy = (_rng.nextDouble() - 0.5) * vfx.shake;
@@ -592,9 +674,19 @@ class WorldRenderer implements EventListener, CastSink {
     final e = s.entry(v.id);
     if (e == null) return;
     final tr = _tracks[v.id];
+    final h = Heroes.byIndex(e.hero);
+    final enemy = e.team != c.myTeam;
+    final mine = v.id == c.myId;
+    final me = s.predicted;
     final hv = _hv
       ..heroIndex = e.hero
-      ..aim = v.aim
+      ..aim = tr?.aim ?? v.aim
+      ..idleT = tr != null && tr.idleStart >= 0 ? time - tr.idleStart : -1
+      ..idleKind = tr?.idleKind ?? 0
+      ..basicCd = h.basic.cooldown
+      ..meleeBasic = h.basic.kind == SpellKind.melee
+      ..empowered = mine && s.alive && me.empowerCharges > 0 && me.empowerTimer > 0
+      ..mirror = enemy && _myTeamHeroes.contains(e.hero)
       ..walkPhase = tr?.walk ?? 0
       ..moveAmount = tr?.move ?? 0
       ..castTime = v.castAnim
@@ -633,7 +725,6 @@ class WorldRenderer implements EventListener, CastSink {
         hv.spawn = clampD(k, 0, 1);
       }
     }
-    final enemy = e.team != c.myTeam;
     if (v.has(PF.stealth)) hv.opacity = 0.42;
     if (v.has(PF.inBush) && !enemy) hv.opacity = math.min(hv.opacity, 0.75);
     // Wind-up of a telegraphed spell: the caster flashes (and enemies show
@@ -757,6 +848,9 @@ class WorldRenderer implements EventListener, CastSink {
     final hv = _hv
       ..heroIndex = e.hero
       ..aim = math.atan2(d.dirY, d.dirX)
+      ..idleT = -1
+      ..empowered = false
+      ..mirror = !mine && _myTeamHeroes.contains(e.hero)
       ..walkPhase = moving ? time * 10 + d.id : 0
       ..moveAmount = moving ? 1 : 0
       ..castTime = 99
@@ -837,14 +931,32 @@ class WorldRenderer implements EventListener, CastSink {
   final Map<int, double> _echoSeen = {};
 
   /// Echo of a fallen hero: their portrait above it for a while, and a blue
-  /// "RALLIER" marker when it is a teammate's (picking it up revives them).
+  /// "RALLIER" marker when it is a teammate's (stand 2 s on it to bring them
+  /// back, once per match). While I stand on it: a filling ring and
+  /// "RALLIEMENT…" (or "DESTRUCTION…" when I break a foe's echo).
   void _echoMarker(Canvas canvas, LootView l) {
     final seen = _echoSeen.putIfAbsent(l.id, () => c.time);
     if (_echoSeen.length > 64) _echoSeen.remove(_echoSeen.keys.first);
     final owner = l.owner >= 0 ? s.entry(l.owner) : null;
-    final ally = owner != null && owner.team == c.myTeam && l.owner != c.myId;
+    final ally = owner != null && owner.team == c.myTeam && l.owner != c.myId && !c.ralliedIds.contains(l.owner);
     final bob = math.sin(time * 2.4 + l.id) * 3;
-    if (ally) {
+    if (l.id == c.rallyEcho) {
+      final col = c.rallyDeny ? TeamColors.enemy : TeamColors.ally;
+      final o = Offset(l.x, l.y + 4);
+      _stroke
+        ..strokeWidth = 7
+        ..strokeCap = StrokeCap.butt
+        ..color = const Color(0x66000000);
+      canvas.drawCircle(o, 40, _stroke);
+      _stroke
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round
+        ..color = col;
+      canvas.drawArc(Rect.fromCircle(center: o, radius: 40), -math.pi / 2, math.pi * 2 * c.rallyProgress, false, _stroke);
+      _stroke.strokeCap = StrokeCap.butt;
+      final tp = _label(c.rallyDeny ? 'DESTRUCTION…' : 'RALLIEMENT…', 13, c.rallyDeny ? TeamColors.enemyLight : TeamColors.ally);
+      tp.paint(canvas, Offset(l.x - tp.width / 2, l.y - 84 + bob));
+    } else if (ally) {
       final pulse = 0.5 + 0.5 * math.sin(time * 4);
       _stroke
         ..strokeWidth = 3
@@ -1049,9 +1161,12 @@ class WorldRenderer implements EventListener, CastSink {
     if (empty) {
       final name = cp.type < Monsters.campNames.length ? Monsters.campNames[cp.type] : '';
       final t1 = _label('${timer}s', 18, const Color(0xCCF0D7A8));
-      t1.paint(canvas, Offset(cp.x - t1.width / 2, cp.y - t1.height / 2));
       final t2 = _label(name, 10, const Color(0x99F0D7A8), bold: false);
-      t2.paint(canvas, Offset(cp.x - t2.width / 2, cp.y + t1.height / 2));
+      final hw = math.max(t1.width, t2.width) / 2;
+      final ly = cp.y +
+          _clearOfJoystick(cp.x - hw, cp.y - t1.height / 2, cp.x + hw, cp.y + t1.height / 2 + t2.height);
+      t1.paint(canvas, Offset(cp.x - t1.width / 2, ly - t1.height / 2));
+      t2.paint(canvas, Offset(cp.x - t2.width / 2, ly + t1.height / 2));
     }
   }
 
@@ -1623,24 +1738,26 @@ class WorldRenderer implements EventListener, CastSink {
   /// Drawn in world space: one radial gradient for a single source, else a
   /// small image of the union of the holes refreshed at ~18 Hz.
   void _drawFog(Canvas canvas, Rect view) {
+    // (x, y, radius, line of sight): heroes' vision is cut by walls, rocks
+    // and pillars (server Vision), reveal zones are not.
     final srcs = _fogSrcs..clear();
     if (s.alive) {
-      srcs.add((s.selfX, s.selfY, _fogR));
+      srcs.add((s.selfX, s.selfY, _fogR, true));
     } else {
       final f = _focus();
-      if (f != null) srcs.add((f.$1, f.$2, _fogR));
+      if (f != null) srcs.add((f.$1, f.$2, _fogR, true));
     }
     final perspective = s.alive ? c.myId : s.latest?.perspective;
     for (final v in s.views) {
       if (v.id == c.myId || v.id == perspective || !v.has(PF.alive)) continue;
       final e = s.entry(v.id);
       if (e == null || e.team != c.myTeam) continue;
-      srcs.add((v.x, v.y, Heroes.byIndex(e.hero).vision));
+      srcs.add((v.x, v.y, Heroes.byIndex(e.hero).vision, true));
     }
     final snap = s.latest;
     if (snap != null) {
       for (final r in snap.reveals) {
-        srcs.add((r.x, r.y, r.r));
+        srcs.add((r.x, r.y, r.r, false));
       }
     }
     final area = view.inflate(60);
@@ -1650,17 +1767,20 @@ class WorldRenderer implements EventListener, CastSink {
       return;
     }
     if (srcs.length == 1) {
-      // Fast path: one radial gradient, no offscreen work.
+      // Fast path: one radial gradient, no offscreen work, then the sight
+      // shadows behind obstacles drawn as vector wedges.
       final f = srcs.first;
       _fogPaint.shader = ui.Gradient.radial(Offset(f.$1, f.$2), f.$3 * 1.08, _fogStops, _fogPos);
       canvas.drawRect(area, _fogPaint);
       _fogPaint.shader = null;
+      if (f.$4) _drawSightShadows(canvas, f.$1, f.$2, f.$3 * 1.08);
       return;
     }
     final img = _fogImg;
     if (img == null ||
         c.time - _fogAt > 1 / 18 ||
         _fogAt > c.time ||
+        dist2(srcs.first.$1, srcs.first.$2, _fogBakeX, _fogBakeY) > 10 * 10 ||
         !_fogRect.contains(area.topLeft) ||
         !_fogRect.contains(area.bottomRight)) {
       _bakeFog(view.inflate(view.height * 0.18), srcs);
@@ -1669,11 +1789,12 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.drawImageRect(fi, Rect.fromLTWH(0, 0, fi.width.toDouble(), fi.height.toDouble()), _fogRect, _fogPaint);
   }
 
-  final List<(double, double, double)> _fogSrcs = [];
+  final List<(double, double, double, bool)> _fogSrcs = [];
   final Paint _fogPaint = Paint()..filterQuality = FilterQuality.low;
   ui.Image? _fogImg;
   Rect _fogRect = Rect.zero;
   double _fogAt = -1;
+  double _fogBakeX = 0, _fogBakeY = 0;
 
   /// Fog image resolution (pixels per world unit): the edges are soft
   /// anyway, bilinear scaling hides it.
@@ -1681,27 +1802,237 @@ class WorldRenderer implements EventListener, CastSink {
   static const List<Color> _fogStops = [Color(0x00060A10), Color(0x00060A10), Color(0x88060A10), _fogDark];
   static const List<double> _fogPos = [0, 0.80, 0.93, 1.0];
   static const List<Color> _holeStops = [Color(0xFF000000), Color(0xFF000000), Color(0x30000000), Color(0x00000000)];
+  static final Paint _bakeDark = Paint()..color = _fogDark;
+  static final Paint _bakeHole = Paint()..blendMode = BlendMode.dstOut;
+  static final Paint _bakeMask = Paint();
+  static final Paint _bakeLayer = Paint()..blendMode = BlendMode.dstOut;
+  static final Paint _bakeErase = Paint()
+    ..blendMode = BlendMode.dstOut
+    ..color = const Color(0xFF000000);
 
-  void _bakeFog(Rect rect, List<(double, double, double)> srcs) {
+  void _bakeFog(Rect rect, List<(double, double, double, bool)> srcs) {
     final w = math.max(8, (rect.width * _fogRes).ceil()), h = math.max(8, (rect.height * _fogRes).ceil());
     final rec = ui.PictureRecorder();
     final cv = Canvas(rec);
     cv.scale(_fogRes);
     cv.translate(-rect.left, -rect.top);
-    cv.drawRect(rect, Paint()..color = _fogDark);
-    final hole = Paint()..blendMode = BlendMode.dstOut;
+    cv.drawRect(rect, _bakeDark);
     for (final f in srcs) {
       final r = f.$3 * 1.08;
-      hole.shader = ui.Gradient.radial(Offset(f.$1, f.$2), r, _holeStops, _fogPos);
-      cv.drawCircle(Offset(f.$1, f.$2), r, hole);
+      final shader = ui.Gradient.radial(Offset(f.$1, f.$2), r, _holeStops, _fogPos);
+      if (!f.$4 || !_buildSightShadows(f.$1, f.$2, r, bake: true)) {
+        _bakeHole.shader = shader;
+        cv.drawCircle(Offset(f.$1, f.$2), r, _bakeHole);
+        continue;
+      }
+      // This viewer's visibility = its circle minus the shadows behind the
+      // obstacles (always seen up close), punched out of the fog.
+      cv.saveLayer(Rect.fromCircle(center: Offset(f.$1, f.$2), radius: r), _bakeLayer);
+      _bakeMask
+        ..blendMode = BlendMode.srcOver
+        ..shader = shader;
+      cv.drawCircle(Offset(f.$1, f.$2), r, _bakeMask);
+      cv.drawPath(_shadowA, _bakeErase);
+      _bakeMask.shader = ui.Gradient.radial(Offset(f.$1, f.$2), _sightNear + 40, _nearStops, _nearPos);
+      cv.drawCircle(Offset(f.$1, f.$2), _sightNear + 40, _bakeMask);
+      cv.restore();
     }
+    _bakeHole.shader = null;
+    _bakeMask.shader = null;
     _fogImg?.dispose();
     _fogImg = rec.endRecording().toImageSync(w, h);
     _fogRect = Rect.fromLTWH(rect.left, rect.top, w / _fogRes, h / _fogRes);
     _fogAt = c.time;
+    _fogBakeX = srcs.first.$1;
+    _fogBakeY = srcs.first.$2;
+    _shadowX = double.nan; // the wedge paths now hold baked geometry
   }
 
   static const _fogDark = Color(0x99060A10);
+
+  // ------------------------------------------------------- sight shadows
+  // Walls, rocks and pillars cut the sight line (GameMap.sightBlocked): the
+  // region behind each one, as seen from the viewer, is as dark as the fog.
+  // Wedges are extruded from the obstacle's far outline to the vision edge.
+  // Fast path: two passes of slightly wider / narrower wedges (soft
+  // penumbra) with a radial shader that stays clear up close (always seen
+  // within 110 units) and fades out where the fog ramp takes over, so the
+  // darkness never stacks above the fog's.
+
+  static const double _sightNear = Vision.sightNear;
+  static const double _penumbra = 0.035; // rad
+  static const List<Color> _nearStops = [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)];
+  static const List<double> _nearPos = [0, 0.73, 1.0];
+
+  final Path _shadowA = Path(), _shadowB = Path();
+  final Paint _shadowPaint = Paint()..isAntiAlias = true;
+  Shader? _shadowShader;
+  double _shadowShaderR = -1;
+  double _shadowX = double.nan, _shadowY = double.nan, _shadowR = -1;
+  bool _shadowAny = false;
+
+  // visitor state (no closure allocated per frame)
+  double _svx = 0, _svy = 0, _sk = 1, _sR = 0;
+  bool _sBake = false;
+  late final void Function(Obstacle) _shadowVisit = _visitShadow;
+
+  void _drawSightShadows(Canvas canvas, double vx, double vy, double rOut) {
+    if (vx != _shadowX || vy != _shadowY || rOut != _shadowR) {
+      _shadowAny = _buildSightShadows(vx, vy, rOut, bake: false);
+      _shadowX = vx;
+      _shadowY = vy;
+      _shadowR = rOut;
+    }
+    if (!_shadowAny) return;
+    if (_shadowShader == null || (_shadowShaderR - rOut).abs() > 2) {
+      // per-pass alpha p of two stacked passes: 1 - (1 - p)^2 = target,
+      // target = what brings the fog ramp up to the fog darkness.
+      final n0 = math.min(0.7, _sightNear / rOut), n1 = math.min(0.78, (_sightNear + 40) / rOut);
+      _shadowShader = ui.Gradient.radial(Offset.zero, 1, const [
+        Color(0x00060A10),
+        Color(0x00060A10),
+        Color(0x5E060A10), // p = 0.3675 -> 0.6 (fog darkness)
+        Color(0x5E060A10),
+        Color(0x13060A10), // p = 0.074 over the 0x88 ramp -> 0.6
+        Color(0x00060A10),
+      ], [
+        0,
+        n0,
+        n1,
+        0.80,
+        0.93,
+        1.0
+      ]);
+      _shadowShaderR = rOut;
+    }
+    _shadowPaint.shader = _shadowShader;
+    canvas.save();
+    canvas.translate(vx, vy);
+    canvas.scale(rOut);
+    canvas.drawPath(_shadowA, _shadowPaint);
+    canvas.drawPath(_shadowB, _shadowPaint);
+    canvas.restore();
+  }
+
+  /// Rebuilds the shadow wedges of a viewer at ([vx], [vy]) with vision
+  /// edge [rOut]: normalised viewer-local coordinates in [_shadowA] (wide)
+  /// and [_shadowB] (narrow), or world coordinates in [_shadowA] alone when
+  /// [bake]. False when no obstacle casts a shadow.
+  bool _buildSightShadows(double vx, double vy, double rOut, {required bool bake}) {
+    _shadowA.reset();
+    _shadowB.reset();
+    _svx = vx;
+    _svy = vy;
+    _sR = rOut;
+    _sBake = bake;
+    _sk = bake ? 1 : 1 / rOut;
+    _shadowCount = 0;
+    s.map.forEachNear(vx - rOut, vy - rOut, vx + rOut, vy + rOut, _shadowVisit);
+    return _shadowCount > 0;
+  }
+
+  int _shadowCount = 0;
+
+  void _visitShadow(Obstacle o) {
+    switch (o.style) {
+      case ObstacleStyle.wall:
+      case ObstacleStyle.rock:
+      case ObstacleStyle.pillar:
+        break;
+      default:
+        return;
+    }
+    final cx = o.x - _svx, cy = o.y - _svy;
+    if (_sBake) {
+      if (_wedge(_shadowA, o, cx, cy, 0)) _shadowCount++;
+    } else {
+      if (_wedge(_shadowA, o, cx, cy, _penumbra)) _shadowCount++;
+      _wedge(_shadowB, o, cx, cy, -_penumbra);
+    }
+  }
+
+  /// One shadow wedge behind [o] (centre ([cx], [cy]) relative to the
+  /// viewer), its side rays widened by [spread] radians. All wedges wind
+  /// the same way, so overlaps stay a plain union.
+  bool _wedge(Path p, Obstacle o, double cx, double cy, double spread) {
+    final k = _sk, ox = _sBake ? _svx : 0.0, oy = _sBake ? _svy : 0.0;
+    final th = math.atan2(cy, cx);
+    double aMax, aMin, reach;
+    if (o.isRect) {
+      if (cx.abs() < o.hw && cy.abs() < o.hh) return false;
+      final nx = clampD(0, cx - o.hw, cx + o.hw), ny = clampD(0, cy - o.hh, cy + o.hh);
+      if (nx * nx + ny * ny > _sR * _sR) return false;
+      // corners in winding order
+      final xs = _cornX, ys = _cornY;
+      xs[0] = cx - o.hw;
+      ys[0] = cy - o.hh;
+      xs[1] = cx + o.hw;
+      ys[1] = cy - o.hh;
+      xs[2] = cx + o.hw;
+      ys[2] = cy + o.hh;
+      xs[3] = cx - o.hw;
+      ys[3] = cy + o.hh;
+      var iMax = 0, iMin = 0;
+      var relMax = -9.0, relMin = 9.0, far = 0.0;
+      for (var i = 0; i < 4; i++) {
+        final rel = _angleDelta(th, math.atan2(ys[i], xs[i]));
+        if (rel > relMax) {
+          relMax = rel;
+          iMax = i;
+        }
+        if (rel < relMin) {
+          relMin = rel;
+          iMin = i;
+        }
+        far = math.max(far, xs[i] * xs[i] + ys[i] * ys[i]);
+      }
+      // far chain from the max-angle corner to the min-angle one
+      final fwd = (iMin - iMax) % 4, bwd = (iMax - iMin) % 4;
+      double score(int step, int n) {
+        if (n <= 1) return -1;
+        var sum = 0.0;
+        for (var j = 1; j < n; j++) {
+          final i = (iMax + step * j) % 4;
+          sum += xs[i] * xs[i] + ys[i] * ys[i];
+        }
+        return sum / (n - 1);
+      }
+
+      final step = score(1, fwd) >= score(-1, bwd) ? 1 : -1;
+      final n = step == 1 ? fwd : bwd;
+      aMax = th + relMax + spread;
+      aMin = th + relMin - spread;
+      if (aMax - aMin < 0.004) return false;
+      reach = math.max(_sR, math.sqrt(far) + 30);
+      p.moveTo((xs[iMax] + ox) * k, (ys[iMax] + oy) * k);
+      for (var j = 1; j <= n; j++) {
+        final i = (iMax + step * j) % 4;
+        p.lineTo((xs[i] + ox) * k, (ys[i] + oy) * k);
+      }
+    } else {
+      final r = o.r, d2 = cx * cx + cy * cy;
+      if (d2 <= (r + 2) * (r + 2)) return false;
+      final d = math.sqrt(d2);
+      if (d - r > _sR) return false;
+      final al = math.asin(r / d), be = math.acos(r / d);
+      aMax = th + al + spread;
+      aMin = th - al - spread;
+      if (aMax - aMin < 0.004) return false;
+      reach = math.max(_sR, math.sqrt(d2 - r * r) + 30);
+      // near tangent point (max-angle side), then the far side of the
+      // circle round to the other tangent point
+      final a1 = th + math.pi - be;
+      p.moveTo((cx + ox + r * math.cos(a1)) * k, (cy + oy + r * math.sin(a1)) * k);
+      p.arcTo(Rect.fromCircle(center: Offset((cx + ox) * k, (cy + oy) * k), radius: r * k), a1,
+          -2 * (math.pi - be), false);
+    }
+    p.lineTo((ox + math.cos(aMin) * reach) * k, (oy + math.sin(aMin) * reach) * k);
+    p.arcTo(Rect.fromCircle(center: Offset(ox * k, oy * k), radius: reach * k), aMin, aMax - aMin, false);
+    p.close();
+    return true;
+  }
+
+  static final Float64List _cornX = Float64List(4), _cornY = Float64List(4);
 
   /// Red marks at the screen edge toward hits from off-screen.
   void _drawDmgDirs(Canvas canvas, Size size) {

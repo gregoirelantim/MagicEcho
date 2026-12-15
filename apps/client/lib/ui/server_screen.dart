@@ -64,19 +64,20 @@ class _StartupGateState extends State<StartupGate> {
       case 2:
         return widget.child;
       case 1:
+        // No offline / guest fallback: an account (hence the server) is
+        // required to play.
         return ServerScreen(
           error: _error,
           onConnected: () => setState(() => _phase = 2),
-          onOffline: () => setState(() => _phase = 2),
         );
       default:
-        return const _Connecting();
+        return const ConnectingScreen();
     }
   }
 }
 
-class _Connecting extends StatelessWidget {
-  const _Connecting();
+class ConnectingScreen extends StatelessWidget {
+  const ConnectingScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -105,11 +106,10 @@ final _still = ValueNotifier<double>(0);
 class ServerScreen extends StatefulWidget {
   final String? error;
 
-  /// Startup mode: called once connected / when the player goes offline.
+  /// Startup mode: called once connected.
   final VoidCallback? onConnected;
-  final VoidCallback? onOffline;
 
-  const ServerScreen({super.key, this.error, this.onConnected, this.onOffline});
+  const ServerScreen({super.key, this.error, this.onConnected});
 
   /// Opened from the menus; resolves to true once connected.
   static Future<bool> open(BuildContext context, {bool unreachable = false}) async {
@@ -267,17 +267,6 @@ class _ServerScreenState extends State<ServerScreen> {
                   ],
                   const SizedBox(height: 18),
                   Row(children: [
-                    if (_startup) ...[
-                      Expanded(
-                        child: MagicButton(
-                            label: 'HORS LIGNE',
-                            secondary: true,
-                            height: 48,
-                            enabled: !_busy,
-                            onTap: () => widget.onOffline!()),
-                      ),
-                      const SizedBox(width: 12),
-                    ],
                     Expanded(
                       flex: 2,
                       child: _busy
@@ -296,7 +285,7 @@ class _ServerScreenState extends State<ServerScreen> {
                   ]),
                   if (_startup) ...[
                     const SizedBox(height: 10),
-                    Text('Hors ligne : entraînement contre des bots et tutoriel uniquement.',
+                    Text('Un compte en ligne est nécessaire pour jouer.',
                         textAlign: TextAlign.center, style: uiStyle(12, color: MagicColors.textFaint)),
                   ],
                   if (_simple) ...[

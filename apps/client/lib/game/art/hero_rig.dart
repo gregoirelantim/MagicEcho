@@ -15,6 +15,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import '../palette.dart';
 import 'art_kit.dart';
 import 'cel_kit.dart';
 import 'hero_art.dart' show HeroVisual;
@@ -216,11 +217,19 @@ class HeroRig {
   static final Paint _layerP = Paint();
   static final Paint _pp = Paint()..isAntiAlias = true;
 
-  static int teamColour(int ring) => ring == 1 ? 0xF0DCA8 : (ring == 2 ? 0x5E9EEA : 0xE2503E);
+  static int teamColour(int ring) =>
+      ring == 1 ? 0xF0DCA8 : (ring == 2 ? 0x5E9EEA : (TeamColors.enemy.value & 0xFFFFFF));
 
   // anchor frames for this frame (local): weapon origin, rotation and
   // foreshortening, head offset, back attach
   static double _wx = 0, _wy = 0, _wr = 0, _ws = 1, _hx = 0, _hy = 0, _bx = 0;
+
+  // per-hero timeline inputs for this frame: basic recovery end, idle
+  // variation progress (-1 none) and kind, head turn (look-around)
+  static double _basicRec = 0.45;
+  static double _idle = -1;
+  static int _idleKind = 0;
+  static double _headRot = 0;
 
   static final Paint _shimA = Paint()
     ..filterQuality = FilterQuality.low
@@ -234,19 +243,26 @@ class HeroRig {
   // ------------------------------------------------------------ timelines
   static double _ease(double x) => x <= 0 ? 0 : (x >= 1 ? 1 : x * x * (3 - 2 * x));
 
-  /// Attack / cast curve: anticipation (dips to -0.3), fast release to 1,
-  /// follow-through hold until [hold], recovery to 0 at [rec].
-  static double _curve(double ct, double hold, double rec) {
+  /// Attack / cast curve: anticipation over [ant] (dips to -0.3), fast
+  /// release to 1 over [rel], follow-through hold until [hold], recovery to
+  /// 0 at [rec].
+  static double _curve(double ct, double ant, double rel, double hold, double rec) {
     if (ct < 0 || ct >= rec) return 0;
-    if (ct < 0.05) return -0.3 * _ease(ct / 0.05);
-    if (ct < 0.11) return -0.3 + 1.3 * _ease((ct - 0.05) / 0.06);
-    if (ct < hold) return 1 - 0.08 * (ct - 0.11) / (hold - 0.11);
+    if (ct < ant) return -0.3 * _ease(ct / ant);
+    final r = ant + rel;
+    if (ct < r) return -0.3 + 1.3 * _ease((ct - ant) / rel);
+    if (ct < hold) return 1 - 0.08 * (ct - r) / (hold - r);
     return 0.92 * (1 - _ease((ct - hold) / (rec - hold)));
   }
 
+  /// Basic attack timeline: anticipation 0.06 s, release 0.07 s, hold to
+  /// 0.20 s, recovery paced by the cooldown (see [_basicRec]).
+  static const double _bAnt = 0.06, _bRel = 0.07, _bHold = 0.20;
+
   /// Pose curve for a slot (ultimates hold longer).
-  static double _k(int slot, double ct) =>
-      slot == 0 ? _curve(ct, 0.18, 0.4) : (slot == 3 ? _curve(ct, 0.42, 0.8) : _curve(ct, 0.24, 0.52));
+  static double _k(int slot, double ct) => slot == 0
+      ? _curve(ct, _bAnt, _bRel, _bHold, _basicRec)
+      : (slot == 3 ? _curve(ct, 0.05, 0.06, 0.42, 0.8) : _curve(ct, 0.05, 0.06, 0.24, 0.52));
 
   static Pose _pose(HeroLook l, HeroVisual v) {
     final s = v.castSlot;
@@ -283,13 +299,22 @@ class HeroRig {
     final slot = v.castSlot < 0 ? 0 : v.castSlot;
     final pose = _pose(l, v);
     final hk = v.hitFlash.clamp(0.0, 1.0);
-    var rot = v.aim + math.sin(w) * 0.05 * mv + math.sin(hk * _pi) * 0.1;
+    _basicRec = math.max(_bHold + 0.05, math.min(0.45, v.basicCd * 0.85));
+    _idle = v.idleT >= 0 && v.idleT < 0.8 && mv < 0.05 ? v.idleT / 0.8 : -1;
+    _idleKind = l.grip == Grip.bow ? 1 : v.idleKind;
+    var rot = v.aim + math.sin(w) * 0.09 * mv + math.sin(hk * _pi) * 0.18;
     if (v.downed) rot += 0.5 + math.sin(t * 1.3) * 0.05;
     if (pose == Pose.spin && ct < 0.5) rot += 2 * _pi * _ease(ct / 0.5);
     if (dying > 0) rot += 0.45 * _ease(dying);
-    Rig.begin(rot, 1.6, 2.2, -1.25, -1.0, v.ring != 0 ? teamColour(v.ring) : l.glow,
-        math.max(v.hitFlash, spawn < 1 ? 1 - spawn : 0.0), v.downed || v.frozen ? 0.35 : 0.92);
-    if (frost > 0 || dark > 0) Rig.tint(frost, dark);
+    final mirror = v.mirror && v.ring == 3;
+    // mirror enemy: a thicker, opaque team rim and a team tint on the body
+    Rig.begin(rot, 1.6, 2.2, mirror ? -2.4 : -1.25, mirror ? -2.0 : -1.0, v.ring != 0 ? teamColour(v.ring) : l.glow,
+        math.max(v.hitFlash, spawn < 1 ? 1 - spawn : 0.0), v.downed || v.frozen ? 0.35 : (mirror ? 1.0 : 0.92));
+    if (frost > 0 || dark > 0) {
+      Rig.tint(frost, dark);
+    } else if (mirror) {
+      Rig.teamTint(teamColour(3), 0.3);
+    }
     c.save();
     c.translate(x, y);
     c.rotate(rot);
@@ -310,6 +335,10 @@ class HeroRig {
       gx *= 1 - 0.08 * im;
       gy *= 1 + 0.08 * im;
     }
+    // running bob: the body rises (reads bigger) on each stride, +-3 %
+    final bob = 1 + 0.03 * mv * (2 * math.sin(w).abs() - 1);
+    gx *= bob;
+    gy *= bob;
     final ds = v.downed ? 0.9 : 1.0;
     final coll = dying > 0 ? 1 - 0.22 * _ease(dying) : (spawn < 1 ? 0.7 + 0.3 * _ease(spawn) : 1.0);
     c.scale(sc * ds * coll * gx, sc * ds * coll * gy);
@@ -367,7 +396,7 @@ class HeroRig {
   /// Recoil kick of the upper body just after a release.
   static double _recoil(double ct, int slot, Pose pose) {
     if (pose == Pose.crouch || pose == Pose.spin) return 0;
-    final r0 = slot == 3 ? 0.12 : 0.1;
+    final r0 = slot == 3 ? 0.12 : (slot == 0 ? _bAnt + _bRel : 0.1);
     final u = ct - r0;
     if (ct < 0 || u < 0 || u > 0.22) return 0;
     return (1 - u / 0.22) * (slot == 3 ? 1.6 : 1.0);
@@ -378,17 +407,17 @@ class HeroRig {
     final ct = v.castTime;
     // ---- feet stay planted; dust puffs while running
     if (mv > 0.05) _dust(c, l, w, mv);
-    final st = math.sin(w) * 4.5 * mv;
+    final st = math.sin(w) * 9 * mv;
     final boot = _boot(l);
     Rig.d(c, boot, l.bootX + st, -l.bootY, useRim: false);
     Rig.d(c, boot, l.bootX - st, l.bootY, useRim: false);
     // ---- upper body: lean into the run, knocked back on hit, recoil
-    var kx = 1.0 * mv - 3.2 * hk - 1.6 * _recoil(ct, slot, pose);
+    var kx = 3.5 * mv - 6 * hk - 1.6 * _recoil(ct, slot, pose);
     if (pose == Pose.charge) kx += 3 * math.max(0.0, _k(slot, ct));
     c.save();
     c.translate(kx, 0);
     // ---- back piece: trails, stretches and waves on the move
-    final wave = math.sin(t * 2.1) * 0.06 + math.sin(w + 1) * 0.12 * mv + hk * 0.1;
+    final wave = math.sin(t * 2.1) * 0.06 + math.sin(w + 1) * 0.22 * mv + hk * 0.1;
     _bx = l.backX;
     Rig.d(c, _sp(l, _kBack, l.back), l.backX, 0,
         rot: math.sin(t * 1.3) * 0.035, sx: 1 + 0.2 * mv + (v.dashing ? 0.15 : 0), ky: wave);
@@ -417,19 +446,22 @@ class HeroRig {
     }
     // ---- head: face, trailing locks, headgear, tip (head leads the lean)
     final hb = math.sin(t * 1.1) * 0.3;
-    _hx = hb + 0.9 * mv - 1.2 * hk;
+    _hx = hb + 2.2 * mv - 1.2 * hk;
     _hy = 0;
-    Rig.d(c, _sp(l, _kFace, l.face), _hx, 0, useRim: false);
+    // idle look-around: the head turns one way, then the other
+    final hr = _headRot = _idle >= 0 && _idleKind == 1 ? math.sin(_idle * 2 * _pi) * 0.55 * _ease(math.sin(_idle * _pi) * 2) : 0.0;
+    final hc = math.cos(hr), hs = math.sin(hr);
+    Rig.d(c, _sp(l, _kFace, l.face), _hx, 0, useRim: false, rot: hr);
     if (l.lock != null) {
       final lk = _sp(l, _kLock, l.lock!);
-      final bl = math.sin(t * 1.9) * 0.07 + math.sin(w + 1.4) * 0.13 * mv;
-      Rig.d(c, lk, l.lockX + _hx, -l.lockY, rot: 0.16 + bl);
-      Rig.d(c, lk, l.lockX + _hx, l.lockY, rot: -0.16 + bl, sy: -1);
+      final bl = math.sin(t * 1.9) * 0.07 + math.sin(w + 1.4) * 0.13 * mv + hr;
+      Rig.d(c, lk, _hx + l.lockX * hc + l.lockY * hs, -l.lockY * hc + l.lockX * hs, rot: 0.16 + bl);
+      Rig.d(c, lk, _hx + l.lockX * hc - l.lockY * hs, l.lockY * hc + l.lockX * hs, rot: -0.16 + bl, sy: -1);
     }
-    Rig.d(c, _sp(l, _kHead, l.headgear), _hx, 0);
+    Rig.d(c, _sp(l, _kHead, l.headgear), _hx, 0, rot: hr);
     if (l.headTip != null) {
-      Rig.d(c, _sp(l, _kTip, l.headTip!), l.headTipX + _hx, l.headTipY,
-          rot: math.sin(t * 1.5 + 0.7) * 0.13 + math.sin(w + 2) * 0.12 * mv + hk * 0.2);
+      Rig.d(c, _sp(l, _kTip, l.headTip!), _hx + l.headTipX * hc - l.headTipY * hs, l.headTipY * hc + l.headTipX * hs,
+          rot: math.sin(t * 1.5 + 0.7) * 0.13 + math.sin(w + 2) * 0.12 * mv + hk * 0.2 + hr);
     }
     // ---- dangles + glows
     for (final d in l.dangles) {
@@ -441,7 +473,61 @@ class HeroRig {
       Fx.glow(c, p.dx, p.dy, g.r * (1 + g.pulse * (pu - 0.5)), g.rgb, g.a);
     }
     _castGlow(c, l, ct, slot);
+    if (slot == 0 && v.meleeBasic && v.castSlot == 0) _meleeTrail(c, l, ct);
+    if (v.empowered) _empowerGlow(c, l, t);
     c.restore();
+  }
+
+  /// Melee basic: a crescent slash arc swept in front of the hero during the
+  /// release, fading over 0.12 s.
+  static void _meleeTrail(Canvas c, HeroLook l, double ct) {
+    final hammer = l.grip == Grip.hammer;
+    final t0 = hammer ? 0.07 : _bAnt, t1 = hammer ? 0.19 : (l.grip == Grip.daggers ? 0.15 : _bAnt + _bRel);
+    if (ct < t0 || ct > t1 + 0.12) return;
+    final grow = _ease((ct - t0) / (t1 - t0));
+    final fade = ct <= t1 ? 1.0 : 1 - (ct - t1) / 0.12;
+    if (grow <= 0.02 || fade <= 0) return;
+    const a0 = 1.3, a1 = -0.8; // right side to front-left
+    final r = hammer ? 50.0 : 36.0, th = hammer ? 11.0 : 8.0;
+    final end = a0 + (a1 - a0) * grow;
+    const n = 10;
+    _cp.reset();
+    for (var i = 0; i <= n; i++) {
+      final u = i / n, a = a0 + (end - a0) * u;
+      final rr = r + th * 0.5 * math.sin(u * _pi);
+      if (i == 0) {
+        _cp.moveTo(math.cos(a) * rr, math.sin(a) * rr);
+      } else {
+        _cp.lineTo(math.cos(a) * rr, math.sin(a) * rr);
+      }
+    }
+    for (var i = n; i >= 0; i--) {
+      final u = i / n, a = a0 + (end - a0) * u;
+      final rr = r - th * 0.5 * math.sin(u * _pi) * (0.4 + 0.6 * u);
+      _cp.lineTo(math.cos(a) * rr, math.sin(a) * rr);
+    }
+    _cp.close();
+    final g = l.glow;
+    _pp
+      ..style = PaintingStyle.fill
+      ..color = Color.fromRGBO((g >> 16) & 0xff, (g >> 8) & 0xff, g & 0xff, 0.5 * fade);
+    c.drawPath(_cp, _pp);
+    _ringP
+      ..strokeWidth = 1.6
+      ..color = Color.fromRGBO(255, 250, 240, 0.8 * fade);
+    c.drawArc(Rect.fromCircle(center: Offset.zero, radius: r + th * 0.3), end, a0 - end, false, _ringP);
+  }
+
+  /// Empowered basic ready: pulsing cyan glow on the weapon (same colour as
+  /// the attack button aura).
+  static void _empowerGlow(Canvas c, HeroLook l, double t) {
+    final pu = 0.5 + 0.5 * math.sin(t * 10);
+    final p = _anchor(Anchor.weapon, l.castX, l.castY);
+    Fx.glow(c, p.dx, p.dy, 15 + 5 * pu, 0x8CF6FF, 0.6 + 0.3 * pu);
+    Fx.glow(c, p.dx, p.dy, 5 + 2 * pu, 0xFFFFFF, 0.75);
+    Fx.flare(c, p.dx, p.dy, 9 + 4 * pu, 0xBDF8FF, 0.7, t * 2);
+    final q = _anchor(Anchor.weapon, l.castX * 0.45, l.castY * 0.45);
+    Fx.glow(c, q.dx, q.dy, 10 + 3 * pu, 0x8CF6FF, 0.35 + 0.2 * pu);
   }
 
   /// Two dust puffs per stride, kicked behind the feet.
@@ -460,7 +546,9 @@ class HeroRig {
         final xs = x * _ws;
         return Offset(_wx + xs * cr - y * sr, _wy + xs * sr + y * cr);
       case Anchor.head:
-        return Offset(_hx + x, _hy + y);
+        if (_headRot == 0) return Offset(_hx + x, _hy + y);
+        final hc = math.cos(_headRot), hs = math.sin(_headRot);
+        return Offset(_hx + x * hc - y * hs, _hy + x * hs + y * hc);
       case Anchor.back:
         return Offset(_bx + x, y);
       default:
@@ -533,6 +621,12 @@ class HeroRig {
       default:
         hx = 12 + 9 * k;
         wr = -0.07 - 0.12 * k;
+        final tw = _twirl();
+        if (tw >= 0) {
+          // flourish: the staff swings out, twirls and settles back
+          wr += math.sin(tw * _pi) * 1.1 + math.sin(tw * 3 * _pi) * 0.18;
+          hx += math.sin(tw * _pi) * 3;
+        }
     }
     _wx = hx;
     _wy = hy;
@@ -555,6 +649,9 @@ class HeroRig {
       c.drawCircle(p, 6 + 16 * kk, _ringP);
     }
   }
+
+  /// Idle weapon twirl progress (0..1), -1 when not twirling.
+  static double _twirl() => _idle >= 0 && _idleKind == 0 ? _idle : -1;
 
   // ------------------------------------------------------------ hammer
   static double _hammerRot(double ct, double rest) {
@@ -614,6 +711,14 @@ class HeroRig {
         oy = 11 - 9 * sk - 6 * lf;
       default:
         hr = _hammerRot(ct, rest);
+        final tw = _twirl();
+        if (tw >= 0) {
+          // hefts the hammer off the shoulder and back
+          final e = math.sin(tw * _pi);
+          hr += e * 0.85;
+          fs = 1 - 0.25 * e;
+          ox += 2 * e;
+        }
     }
     final ca = math.cos(hr), sa = math.sin(hr);
     _wx = ox;
@@ -677,6 +782,13 @@ class HeroRig {
         hy -= 2.5 * kk;
         fx += 4 * k;
         fy += 2 * kk;
+        final tw = _twirl();
+        if (tw >= 0) {
+          // the orb loops once around the palm
+          final a = 2 * _pi * _ease(tw);
+          ox += math.sin(a) * 7;
+          oy -= (1 - math.cos(a)) * 5;
+        }
     }
     final sy = l.shoulderY;
     Rig.limb(c, 1, sy, 6, sy + 2.5, hx - 1, hy, l.armW, l.sleeve);
@@ -817,6 +929,12 @@ class HeroRig {
         ly = -10 - wide - (off ? 1.5 : 0) + s2 * 9;
         rr = base - s1 * (rev ? 0.7 : 1.15);
         lr = -lb + s2 * (rev || off ? 0.7 : 1.15);
+        final tw = _twirl();
+        if (tw >= 0) {
+          // blade flip: both daggers spin a full turn in the fingers
+          rr += 2 * _pi * _ease(tw);
+          lr -= 2 * _pi * _ease(math.min(1, tw * 1.15));
+        }
     }
     final sy = l.shoulderY;
     Rig.limb(c, 1, sy, 6, sy + 2.5, rx - 1, ry, l.armW, l.sleeve);

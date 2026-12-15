@@ -178,6 +178,14 @@ class OnlineService {
   bool inMatch = false;
   SharedPreferences? _prefs;
 
+  /// Bumped on every new session (login, register, token resume).
+  final ValueNotifier<int> sessions = ValueNotifier(0);
+
+  /// The last session came from creating an account (register / first
+  /// Apple or Google sign-in with its username).
+  bool sessionIsNew = false;
+  bool _creating = false;
+
   bool get loggedIn => profile.value != null;
   String get me => profile.value?.user ?? '';
   bool get isLeader => party.value == null || party.value!.leader == me;
@@ -314,6 +322,9 @@ class OnlineService {
         lastError.value = null;
         Settings.name = profile.value!.user;
         Settings.save();
+        sessionIsNew = _creating;
+        _creating = false;
+        sessions.value++;
       case 'profile':
         profile.value = Profile.fromJson(m['profile'] as Map<String, dynamic>);
       case 'needUsername':
@@ -388,6 +399,7 @@ class OnlineService {
 
   void register(String email, String user, String pass) {
     lastError.value = null;
+    _creating = true;
     send({'t': 'register', 'email': email, 'user': user, 'pass': pass, 'v': protocolVersion});
   }
 
@@ -397,12 +409,14 @@ class OnlineService {
 
   void login(String login, String pass) {
     lastError.value = null;
+    _creating = false;
     send({'t': 'login', 'login': login, 'pass': pass, 'v': protocolVersion});
   }
 
   /// Signs in with a provider ID token ('apple' or 'google').
   Future<void> oauth(String provider, String idToken, {String name = ''}) async {
     lastError.value = null;
+    _creating = false;
     await connect();
     send({'t': 'oauth', 'provider': provider, 'token': idToken, 'name': name, 'v': protocolVersion});
   }
@@ -412,6 +426,7 @@ class OnlineService {
     final p = oauthPending.value;
     if (p == null) return;
     lastError.value = null;
+    _creating = true;
     send({'t': 'oauthName', 'ticket': p.$1, 'user': user});
   }
 

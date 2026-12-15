@@ -117,7 +117,7 @@ class ModesPage extends StatelessWidget {
         prof == null ? 'COMPTE REQUIS' : prof.rank,
         MagicColors.gold
       ),
-      (2, 'ENTRAÎNEMENT', 'Contre des bots, hors ligne. Aucun compte requis.', 'HORS LIGNE', MagicColors.violet),
+      (2, 'ENTRAÎNEMENT', 'Contre des bots, sur ton appareil. Sans classement ni récompenses.', 'BOTS', MagicColors.violet),
     ];
     final label = switch (queue) {
       2 => 'ENTRAÎNEMENT · ${mode.label.toUpperCase()}',
