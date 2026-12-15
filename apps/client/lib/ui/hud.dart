@@ -56,7 +56,7 @@ class _HudPainter extends CustomPainter {
                   ? const Color(0xFFFFC94D)
                   : const Color(0xFFE0705E);
       final tp = _t.get('$f FPS', 9 * u, col, weight: FontWeight.w800);
-      tp.paint(canvas, Offset(size.width - 12 * u - tp.width, 10 * u + 128 * u + 30 * u));
+      tp.paint(canvas, Offset(size.width - 12 * u - tp.width, 10 * u + 128 * u + 22 * u));
     }
     if (s.alive) {
       _health(canvas, size, u);
@@ -567,26 +567,48 @@ class _HudPainter extends CustomPainter {
       tp.paint(canvas, Offset(r.right - tp.width, r.bottom - tp.height + 1 * u));
       ax += 21 * u;
     }
-    // Orb gauge (under the minimap): orbs toward the next augment choice.
+    // Orb gauge (under the minimap): a segmented bar toward the next augment
+    // choice, always within the minimap width whatever the number of orbs.
     if (c.tutorial == null) {
-      final need = me.orbsNeeded;
-      final oy = 10 * u + 128 * u + 6 * u;
-      final ox = size.width - 140 * u;
-      final orbPaint = Paint();
-      for (var k = 0; k < need; k++) {
-        final o = Offset(ox + 6 * u + k * 13 * u, oy + 6 * u);
-        final full = k < me.orbs;
-        orbPaint.shader = full
-            ? const RadialGradient(colors: [Color(0xFFFFFFFF), Color(0xFFC77DFF), Color(0xFF5A2A9A)])
-                .createShader(Rect.fromCircle(center: o, radius: 5 * u))
-            : null;
-        orbPaint.color = const Color(0x55302040);
-        canvas.drawCircle(o, 5 * u, orbPaint);
-      }
-      final ot = _t.get(me.augChoices.isNotEmpty ? 'AUGMENT PRÊT !' : 'ORBES ${me.orbs}/$need', 8.5 * u,
-          me.augChoices.isNotEmpty ? const Color(0xFFFFD45C) : const Color(0xFFD9C8FF),
+      final need = math.max(1, me.orbsNeeded);
+      final ready = me.augChoices.isNotEmpty;
+      final right = size.width - 12 * u;
+      final left = right - 128 * u;
+      final oy = 10 * u + 128 * u + 12 * u;
+      final ot = _t.get(ready ? 'AUGMENT PRÊT !' : 'ORBES ${me.orbs}/$need', 8.5 * u,
+          ready ? const Color(0xFFFFD45C) : const Color(0xFFD9C8FF),
           weight: FontWeight.w800);
-      ot.paint(canvas, Offset(ox + need * 13 * u + 6 * u, oy + 6 * u - ot.height / 2));
+      ot.paint(canvas, Offset(right - ot.width, oy - ot.height / 2));
+      final bar = Rect.fromLTRB(left, oy - 3.5 * u, right - ot.width - 8 * u, oy + 3.5 * u);
+      final rr = RRect.fromRectAndRadius(bar, Radius.circular(3.5 * u));
+      canvas.drawRRect(rr, Paint()..color = const Color(0xAA1A1026));
+      final frac = ready ? 1.0 : (me.orbs / need).clamp(0.0, 1.0);
+      if (frac > 0) {
+        canvas.save();
+        canvas.clipRRect(rr);
+        canvas.drawRect(
+            Rect.fromLTWH(bar.left, bar.top, bar.width * frac, bar.height),
+            Paint()
+              ..shader = ui.Gradient.linear(bar.topLeft, bar.topRight,
+                  ready ? const [Color(0xFFFFB020), Color(0xFFFFE08A)] : const [Color(0xFF6A34B8), Color(0xFFE0B0FF)]));
+        canvas.restore();
+      }
+      // one notch per orb (when it stays readable)
+      if (need <= 16) {
+        final notch = Paint()
+          ..color = const Color(0xCC0B0713)
+          ..strokeWidth = 1.2 * u;
+        for (var k = 1; k < need; k++) {
+          final x = bar.left + bar.width * k / need;
+          canvas.drawLine(Offset(x, bar.top), Offset(x, bar.bottom), notch);
+        }
+      }
+      canvas.drawRRect(
+          rr,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1 * u
+            ..color = ready ? const Color(0xFFFFD45C) : const Color(0x99B98CFF));
     }
     // statuses text
     final tags = <String>[];

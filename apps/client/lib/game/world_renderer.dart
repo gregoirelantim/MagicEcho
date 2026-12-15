@@ -77,6 +77,7 @@ class WorldRenderer implements EventListener, CastSink {
     camY = c.session.predicted.y;
     PropArt.warmUp();
     HeroArt.warmUp();
+    VfxArt.warmUp();
   }
 
   ClientSession get s => c.session;
