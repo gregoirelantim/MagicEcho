@@ -41,6 +41,14 @@ class WorldRenderer implements EventListener, CastSink {
   final EnvArt env;
   final VfxSystem vfx = VfxSystem();
   final HeroVisual _hv = HeroVisual();
+
+  /// Eliminated heroes dissolving into their element (~0.9 s).
+  final HeroVisual _corpseHv = HeroVisual();
+  final List<_Corpse> _corpses = [];
+
+  /// Respawn materialise start time, by player id.
+  final Map<int, double> _spawnAt = {};
+  final Map<int, double> _aims = {};
   final Map<int, _Track> _tracks = {};
   final Map<int, _Track> _monTracks = {};
   final List<_FloatText> _texts = [];
@@ -141,6 +149,10 @@ class WorldRenderer implements EventListener, CastSink {
             v.x, v.y, v.aim);
       }
     }
+    for (final cp in _corpses) {
+      cp.t += dt;
+    }
+    _corpses.removeWhere((cp) => cp.t >= _Corpse.duration);
     // fog radius eases in and out (smoke clouds blind)
     final fogTarget = s.alive
         ? s.predicted.visionRadius
@@ -348,10 +360,23 @@ class WorldRenderer implements EventListener, CastSink {
           seed: m.id);
     }
 
-    // Heroes (and Vesper's doubles).
+    // Heroes (and Vesper's doubles), then the ones dissolving.
     for (final v in views) {
       if (!cull.contains(Offset(v.x, v.y))) continue;
       _drawHero(canvas, v);
+    }
+    for (final cp in _corpses) {
+      if (!cull.contains(Offset(cp.x, cp.y))) continue;
+      HeroArt.paint(
+          canvas,
+          cp.x,
+          cp.y,
+          _corpseHv
+            ..heroIndex = cp.hero
+            ..aim = cp.aim
+            ..ring = cp.ring
+            ..time = time
+            ..dying = clampD(cp.t / _Corpse.duration, 0, 1));
     }
     for (final d in s.decoys) {
       if (!cull.contains(Offset(d.x, d.y))) continue;
@@ -479,7 +504,19 @@ class WorldRenderer implements EventListener, CastSink {
       ..silenced = v.has(PF.silenced)
       ..runes = v.runes
       ..charge = v.charge
-      ..revealed = v.has(PF.revealed);
+      ..revealed = v.has(PF.revealed)
+      ..dying = 0
+      ..spawn = 1;
+    _aims[v.id] = v.aim;
+    final sp = _spawnAt[v.id];
+    if (sp != null) {
+      final k = (time - sp) / 0.6;
+      if (k >= 1) {
+        _spawnAt.remove(v.id);
+      } else {
+        hv.spawn = clampD(k, 0, 1);
+      }
+    }
     if (v.has(PF.stealth)) hv.opacity = 0.42;
     if (v.has(PF.inBush) && e.team == c.myTeam) hv.opacity = math.min(hv.opacity, 0.75);
     if (v.airborne) {
@@ -1243,6 +1280,11 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onRevive(e.x, e.y);
       case EventType.eliminated:
         vfx.onDeath(e.x, e.y, e.extra);
+        final victim = s.entry(e.a);
+        if (victim != null) {
+          _corpses.add(_Corpse(victim.hero, e.x, e.y, _aims[e.a] ?? 0,
+              e.a == my ? 1 : (victim.team == c.myTeam ? 2 : 3)));
+        }
         if (e.b == my) _float('ÉLIMINATION', e.x, e.y - 20, const Color(0xFFFFD45C), size: 20, life: 1.4);
       case EventType.pickup:
         final rarity = e.extra >= 0 && e.extra < Items.all.length ? Items.byIndex(e.extra).rarity.index : 0;
@@ -1306,6 +1348,7 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.augPicked:
         vfx.onPickup(e.x, e.y, 2);
       case EventType.respawned:
+        _spawnAt[e.a] = time;
         vfx.onRevive(e.x, e.y);
         vfx.onScan(e.x, e.y, 120);
       case EventType.lastStand:
@@ -1466,4 +1509,14 @@ class _PropFx {
   final double x, y, angle, dur;
   double age = 0;
   _PropFx(this.type, this.x, this.y, this.angle, this.dur);
+}
+
+/// An eliminated hero, drawn while it dissolves.
+class _Corpse {
+  static const duration = 0.9;
+  final int hero;
+  final double x, y, aim;
+  final int ring;
+  double t = 0;
+  _Corpse(this.hero, this.x, this.y, this.aim, this.ring);
 }
