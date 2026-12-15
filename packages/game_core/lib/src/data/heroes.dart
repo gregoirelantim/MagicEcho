@@ -405,7 +405,7 @@ class Heroes {
     role: 'Piégeur',
     description:
         'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
-    maxHp: 980,
+    maxHp: 900,
     speed: 198,
     vision: 460,
     passive: PassiveDef(
@@ -413,10 +413,10 @@ class Heroes {
       name: 'Trophées',
       description:
           'Gagne des trophées : +1 par loup ou feu follet, +2 par alpha ou golem, +6 par monstre '
-          'épique, +3 par élimination. Chaque trophée donne +1 % de dégâts et +10 PV (30 au plus). '
+          'épique, +3 par élimination. Chaque trophée donne +0,8 % de dégâts et +8 PV (30 au plus). '
           'Les monstres déclenchent ses pièges, qui leur infligent le double de dégâts.',
-      a: 0.01, // damage per trophy
-      b: 10, // max HP per trophy
+      a: 0.008, // damage per trophy
+      b: 8, // max HP per trophy
       c: 30, // cap
     ),
     basic: Spells.crossbow,
@@ -428,10 +428,11 @@ class Heroes {
     secondaryColor: 0xFF3B2A1A,
     accentColor: 0xFFE8C36A,
     glowColor: 0xFFFFB347,
-    preferredRange: 430,
+    preferredRange: 470,
     difficulty: 2,
     maxMana: 100,
-    manaRegen: 3.2,
+    manaRegen: 4.2,
+    critChance: 0.08,
   );
 
   static const morga = HeroDef(
@@ -441,16 +442,16 @@ class Heroes {
     role: 'Combattante',
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
-    maxHp: 1400,
+    maxHp: 1550,
     speed: 186,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.jailer,
       name: 'Geôle',
       description:
-          'Ses attaques de base infligent +30 % de dégâts aux cibles ralenties, immobilisées, '
+          'Ses attaques de base infligent +40 % de dégâts aux cibles ralenties, immobilisées, '
           'étourdies, gelées ou en train d\'être déplacées.',
-      a: 0.3,
+      a: 0.4,
     ),
     basic: Spells.flail,
     spell1: Spells.grapple,
@@ -464,7 +465,8 @@ class Heroes {
     preferredRange: 40,
     difficulty: 2,
     maxMana: 90,
-    manaRegen: 2.8,
+    manaRegen: 3.6,
+    damageReduction: 0.12,
   );
 
   static const rikko = HeroDef(
@@ -474,7 +476,7 @@ class Heroes {
     role: 'Tireur',
     description:
         'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
-    maxHp: 1250,
+    maxHp: 1080,
     speed: 202,
     vision: 440,
     passive: PassiveDef(
@@ -498,7 +500,8 @@ class Heroes {
     preferredRange: 480,
     difficulty: 2,
     maxMana: 100,
-    manaRegen: 3.2,
+    manaRegen: 4.2,
+    critChance: 0.1,
   );
 
   static const vhar = HeroDef(
@@ -508,7 +511,7 @@ class Heroes {
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
-    maxHp: 1100,
+    maxHp: 980,
     speed: 200,
     vision: 410,
     passive: PassiveDef(
@@ -543,16 +546,16 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
-    maxHp: 1100,
+    maxHp: 1120,
     speed: 192,
     vision: 450,
     passive: PassiveDef(
       kind: PassiveKind.voidEcho,
       name: 'Écho du vide',
       description:
-          'Chaque attaque de base qui touche un héros réduit de 0,5 s les temps de recharge '
+          'Chaque attaque de base qui touche un héros réduit de 0,8 s les temps de recharge '
           'de Puits de gravité et de Pli.',
-      a: 0.5,
+      a: 0.8,
     ),
     basic: Spells.voidOrb,
     spell1: Spells.transposition,
@@ -563,10 +566,10 @@ class Heroes {
     secondaryColor: 0xFF0E1430,
     accentColor: 0xFFE8C060,
     glowColor: 0xFF8C9CFF,
-    preferredRange: 450,
+    preferredRange: 420,
     difficulty: 3,
-    maxMana: 110,
-    manaRegen: 3.3,
+    maxMana: 130,
+    manaRegen: 5.0,
   );
 
   static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx];

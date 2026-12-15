@@ -843,12 +843,12 @@ class Spells {
   static const crossbow = SpellDef(
     id: 'crossbow',
     name: 'Carreau',
-    description: "Carreau d'arbalète rapide : 63 dégâts.",
+    description: "Carreau d'arbalète rapide : 62 dégâts.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.6,
-    range: 620,
-    damage: 63,
+    cooldown: 0.55,
+    range: 650,
+    damage: 62,
     radius: 11,
     speed: 1200,
   );
@@ -930,19 +930,19 @@ class Spells {
   static const flail = SpellDef(
     id: 'flail',
     name: 'Fléau',
-    description: 'Large coup de fléau devant elle : 100 dégâts.',
+    description: 'Large coup de fléau devant elle : 84 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.75,
+    cooldown: 0.8,
     range: 125,
     angle: 100 * math.pi / 180,
-    damage: 100,
+    damage: 84,
   );
   static const grapple = SpellDef(
     id: 'grapple',
     name: 'Grappin',
     description:
-        "Lance un crochet (après 0,25 s) : 70 dégâts et attire le premier ennemi devant elle. "
+        "Lance un crochet (après 0,25 s) : 90 dégâts et attire le premier ennemi devant elle. "
         "Sur un mur, c'est elle qui s'y hisse et le délai est réduit de moitié. "
         "Les monstres, les doubles et les barrières l'arrêtent.",
     kind: SpellKind.projectile,
@@ -950,7 +950,7 @@ class Spells {
     cooldown: 8,
     mana: 30,
     range: 560,
-    damage: 70,
+    damage: 90,
     radius: 16,
     speed: 1300,
     windup: 0.25,
@@ -1000,12 +1000,12 @@ class Spells {
   static const ricochetBolt = SpellDef(
     id: 'ricochet_bolt',
     name: 'Carreau ricochet',
-    description: "Carreau de 95 dégâts sur 640 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
+    description: "Carreau de 88 dégâts sur 680 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.5,
-    range: 640,
-    damage: 95,
+    cooldown: 0.55,
+    range: 680,
+    damage: 88,
     radius: 10,
     speed: 1150,
     bounces: 1,
@@ -1086,25 +1086,25 @@ class Spells {
   static const bloodAxes = SpellDef(
     id: 'blood_axes',
     name: 'Haches jumelles',
-    description: 'Coup de haches en arc large : 80 dégâts.',
+    description: 'Coup de haches en arc large : 88 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.6,
     range: 110,
     angle: 130 * math.pi / 180,
-    damage: 80,
+    damage: 88,
   );
   static const bloodLeap = SpellDef(
     id: 'blood_leap',
     name: 'Bond sanglant',
-    description: 'Coûte 8 % des PV actuels. Bondit sur 320 unités : 100 dégâts et ralentit de 30 % pendant 1 s.',
+    description: 'Coûte 8 % des PV actuels. Bondit sur 320 unités : 120 dégâts et ralentit de 30 % pendant 1 s.',
     kind: SpellKind.dash,
     aim: AimShape.line,
     cooldown: 7,
     range: 320,
     duration: 0.25,
     radius: 44,
-    damage: 100,
+    damage: 120,
     effect: StatusEffect.slow,
     effectPower: 0.3,
     effectDuration: 1,
@@ -1152,12 +1152,12 @@ class Spells {
   static const voidOrb = SpellDef(
     id: 'void_orb',
     name: 'Orbe du vide',
-    description: 'Orbe de vide : 88 dégâts.',
+    description: 'Orbe de vide : 62 dégâts.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.55,
-    range: 600,
-    damage: 88,
+    cooldown: 0.66,
+    range: 560,
+    damage: 62,
     radius: 13,
     speed: 950,
   );
@@ -1165,14 +1165,14 @@ class Spells {
     id: 'transposition',
     name: 'Transposition',
     description:
-        "Lance un éclat (après 0,2 s) : 80 dégâts, et échange sa place avec le premier ennemi, "
+        "Lance un éclat (après 0,2 s) : 120 dégâts, et échange sa place avec le premier ennemi, "
         "monstre ou double touché. Elle subit ensuite 25 % de dégâts en moins pendant 1,5 s.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 13,
     mana: 30,
     range: 650,
-    damage: 80,
+    damage: 120,
     radius: 16,
     speed: 1100,
     windup: 0.2,
@@ -1185,15 +1185,15 @@ class Spells {
     name: 'Puits de gravité',
     description:
         'Après 0,6 s, un puits (rayon 170) attire les ennemis de 150 unités vers son centre : '
-        '130 dégâts et ralentit de 35 % pendant 1,5 s.',
+        '220 dégâts et ralentit de 35 % pendant 1,5 s.',
     kind: SpellKind.blast,
     aim: AimShape.circle,
-    cooldown: 10,
+    cooldown: 8,
     mana: 28,
     range: 520,
     radius: 170,
     delay: 0.6,
-    damage: 130,
+    damage: 220,
     effect: StatusEffect.slow,
     effectPower: 0.35,
     effectDuration: 1.5,
@@ -1215,7 +1215,7 @@ class Spells {
     name: 'Singularité',
     description:
         'Ouvre une singularité (rayon 230) pendant 3 s. Chaque seconde, elle attire les ennemis '
-        'de 90 unités et inflige 110 dégâts ; à la fin, 180 dégâts de plus à ceux restés dedans.',
+        'de 90 unités et inflige 150 dégâts ; à la fin, 250 dégâts de plus à ceux restés dedans.',
     kind: SpellKind.rain,
     aim: AimShape.circle,
     range: 560,
@@ -1223,9 +1223,9 @@ class Spells {
     delay: 0.3,
     duration: 3,
     tick: 1.0,
-    damage: 110,
+    damage: 150,
     pull: 90,
-    endDamage: 180,
+    endDamage: 250,
   );
 
   static const List<SpellDef> all = [

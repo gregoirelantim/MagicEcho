@@ -77,14 +77,14 @@ void main() {
     e.x = trap.x + 10;
     run(0.2);
     expect(e.rootTimer, greaterThan(0));
-    // Kill credit: +3 trophies, +30 HP.
+    // Kill credit: +3 trophies, +3 x passive.b HP.
     final hp0 = a.maxHp;
     e.hp = 1;
     cast(0, e.x - a.x, e.y - a.y);
     run(1.0);
     expect(e.alive, isFalse);
     expect(a.runes, 3);
-    expect(a.maxHp, closeTo(hp0 + 30, 0.01));
+    expect(a.maxHp, closeTo(hp0 + 3 * Heroes.hakon.passive.b, 0.01));
     // A Brann swing over a trap destroys it.
     final b = w.addPlayer('B', 2, Heroes.brann)..ranks.fillRange(0, 4, 1);
     a.cooldowns[1] = 0;
