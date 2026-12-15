@@ -408,7 +408,7 @@ class Spells {
     name: "Pas de l'ombre",
     description:
         'Téléportation courte qui laisse une ombre (après un Kunai : dans le dos de la cible). '
-        'La prochaine attaque de base inflige +60 % et ralentit de 40 % pendant 1,2 s. '
+        'La prochaine attaque de base inflige +40 % et ralentit de 30 % pendant 1,2 s. '
         'Relancer : revenir à l\'ombre.',
     kind: SpellKind.blink,
     aim: AimShape.circle,
@@ -417,8 +417,8 @@ class Spells {
     range: 360,
     radius: 30,
     recast: 3,
-    empowerBasic: 0.6,
-    empowerSlow: 0.4,
+    empowerBasic: 0.4,
+    empowerSlow: 0.3,
     empowerSlowTime: 1.2,
   );
   static const veil = SpellDef(
@@ -426,29 +426,29 @@ class Spells {
     name: 'Voile',
     description:
         'Invisible 4 s, +25 % de vitesse. La première attaque depuis l\'invisibilité '
-        'inflige +40 dégâts, rend muet 1,2 s et inflige +80 % en dégâts bruts.',
+        'inflige +25 dégâts, rend muet 0,8 s et inflige +50 % en dégâts bruts.',
     kind: SpellKind.stealth,
     aim: AimShape.self,
-    cooldown: 14,
+    cooldown: 16,
     mana: 25,
     duration: 4,
     amount: 0.4,
-    amount2: 40,
-    silence: 1.2,
+    amount2: 25,
+    silence: 0.8,
   );
   static const mark = SpellDef(
     id: 'mark',
     name: 'Marque fatale',
     description:
-        'Marque une cible. Après 3 s la marque explose : 150 + 45 % des dégâts subis entre-temps.',
+        'Marque une cible. Après 3 s la marque explose : 120 + 35 % des dégâts subis entre-temps.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     range: 650,
     radius: 16,
     speed: 1000,
     damage: 50,
-    amount: 150,
-    amount2: 0.45,
+    amount: 120,
+    amount2: 0.35,
     effect: StatusEffect.mark,
     effectDuration: 3,
   );

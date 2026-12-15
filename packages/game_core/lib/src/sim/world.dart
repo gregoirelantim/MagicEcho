@@ -1203,7 +1203,7 @@ class World implements CastSink {
       if (!p.alive || !p.downed) continue;
       p.downedTimer -= dt;
       if (p.downedTimer <= 0) {
-        _eliminate(p, _byId[p.lastHitBy]);
+        _eliminate(p, _credit(p));
         continue;
       }
       final helped = players.any((m) =>
@@ -1446,6 +1446,7 @@ class World implements CastSink {
     if (!t.alive || amount <= 0) return 0;
     if (src != null && src != t && src.team == t.team) return 0;
     var amt = src != null ? amount * GameConfig.damageScale : amount;
+    if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
     var trueBonus = 0.0;
     if (src != null && !passive && src != t) {
       final sp = src.hero.passive;
@@ -1458,14 +1459,14 @@ class World implements CastSink {
         final fromStealth = src.strikeWindow > 0;
         if (assassin) {
           // Umbra: no dice. Out of stealth = true-damage strike; from behind
-          // (relative to where the target faces) = backstab +50%.
+          // (relative to where the target faces) = backstab +30%.
           if (fromStealth) {
             trueBonus = amt * sp.b;
             events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: trueBonus, extra: 1));
           } else {
             final toSrc = math.atan2(src.y - t.y, src.x - t.x);
             if (wrapAngle(toSrc - t.aim).abs() > 1.9) {
-              final bonus = amt * 0.5;
+              final bonus = amt * 0.3;
               amt += bonus;
               events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 2));
             }
@@ -1533,6 +1534,7 @@ class World implements CastSink {
       src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt);
       src.combatTimer = GameConfig.outOfCombatDelay;
       t.lastHitBy = src.id;
+      t.lastHitByTime = time;
       final steal = src.augValue(Items.augVamp);
       if (steal > 0 && src.active) {
         src.hp = math.min(src.maxHp, src.hp + amt * steal * (passive ? 0.5 : 1));
@@ -1582,15 +1584,19 @@ class World implements CastSink {
     events.add(GameEvent(EventType.heal, a: p.id, x: p.x, y: p.y, value: 0));
   }
 
+  /// Who gets the kill for a death without a direct source (zone, monster,
+  /// bleed-out): the last enemy hit, if recent.
+  Player? _credit(Player t) =>
+      time - t.lastHitByTime <= GameConfig.killCreditTime ? _byId[t.lastHitBy] : null;
+
   void _onZeroHp(Player t, Player? src) {
-    final taker = src ?? _byId[t.lastHitBy];
+    final taker = src ?? _credit(t);
     if (taker != null &&
+        !t.downed &&
         taker.team != t.team &&
         taker.hero.passive.kind == PassiveKind.execute) {
-      // Assassin: a takedown resets the mobility spells.
+      // Assassin: a takedown resets Shadow Step (once per enemy).
       taker.cooldowns[1] = 0;
-      taker.cooldowns[2] = 0;
-      taker.cooldowns[5] = 0;
     }
     if (!t.downed &&
         mode.teamSize > 1 &&
@@ -1612,7 +1618,7 @@ class World implements CastSink {
           a: t.id, b: src?.id ?? -1, x: t.x, y: t.y));
       return;
     }
-    _eliminate(t, src ?? _byId[t.lastHitBy]);
+    _eliminate(t, src ?? _credit(t));
   }
 
   /// The first player kill of the match happened (first blood).
@@ -1636,7 +1642,8 @@ class World implements CastSink {
     if (killer != null && killer.team != t.team) {
       killer.kills++;
       killer.streak++;
-      var xp = GameConfig.killXpBase + GameConfig.killXpPerLevel * t.level;
+      final kp = zone.phase.clamp(0, 2);
+      var xp = GameConfig.killXpBaseByPhase[kp] + GameConfig.killXpPerLevelByPhase[kp] * t.level;
       var orbs = 0;
       // First blood pays extra (pushes early fights).
       if (!firstBloodDone) {
@@ -1646,8 +1653,8 @@ class World implements CastSink {
         orbs += GameConfig.firstBloodOrbs;
       }
       // Bounty: ending a kill streak (2+) pays more (comeback lever).
-      if (victimStreak >= 2) {
-        xp += GameConfig.streakBountyXp * victimStreak;
+      if (victimStreak >= 2 && kp > 0) {
+        xp += GameConfig.streakXpByPhase[kp] * math.min(victimStreak, 5);
         orbs += math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax);
       }
       this._grantXp(killer, xp, share: true);
@@ -1683,7 +1690,7 @@ class World implements CastSink {
     final teamActive = players.any((m) => m.team == t.team && (m.active || m.respawning));
     if (!teamActive) {
       for (final m in players) {
-        if (m.team == t.team && m.alive) _eliminate(m, _byId[m.lastHitBy]);
+        if (m.team == t.team && m.alive) _eliminate(m, _credit(m));
       }
       final place = aliveTeams().length + 1;
       for (final m in players) {
@@ -1702,9 +1709,9 @@ class World implements CastSink {
     }
     // Orbs: the killer gets augment choices out of the victim's power.
     if (keepPower) {
-      this._dropOrbs(t.x, t.y, 2 + t.augmentCount ~/ 2, 40);
+      this._dropOrbs(t.x, t.y, 1, 40);
     } else {
-      this._dropOrbs(t.x, t.y, 3 + t.augmentCount + t.orbs, 40);
+      this._dropOrbs(t.x, t.y, zone.phase >= 2 ? 3 + t.augmentCount + t.orbs : 2 + t.augmentCount ~/ 2 + t.orbs, 40);
       t.orbs = 0;
     }
     drops.add((LootDrop.echo, t.hero.ultimate.index, t.hero.index));

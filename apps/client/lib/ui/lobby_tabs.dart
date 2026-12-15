@@ -1931,7 +1931,7 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'Rôles',
-    'Assassin (Umbra) : chaque mise à terre réinitialise ses sorts, il enchaîne les cibles. '
+    'Assassin (Umbra) : chaque élimination réinitialise Pas de l\'ombre, il enchaîne les cibles. '
         'Tank (Brann) : subit toujours ${(Heroes.brann.damageReduction * 100).round()} % de dégâts en moins et protège son équipe. '
         "Infiltratrice (Vesper) : invisible hors combat, pièges cachés, doubles illusoires et nuée d'ombre qui aveugle.",
     const Color(0xFFE05A9A),

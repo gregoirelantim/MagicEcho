@@ -139,6 +139,7 @@ class Player {
   double damageDealt = 0;
   int placement = 0;
   int lastHitBy = -1;
+  double lastHitByTime = -99;
   double lastDamageTime = -99;
   int bushPatch = -1;
 

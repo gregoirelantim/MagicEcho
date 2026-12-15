@@ -78,7 +78,10 @@ class CampSpot {
   final int type;
   final double x;
   final double y;
-  const CampSpot(this.id, this.type, this.x, this.y);
+
+  /// Home camp (two wolves): server side only, not on the wire.
+  final bool home;
+  const CampSpot(this.id, this.type, this.x, this.y, {this.home = false});
 }
 
 /// Interactive map object (type = PropType index). [angle]: wind rune

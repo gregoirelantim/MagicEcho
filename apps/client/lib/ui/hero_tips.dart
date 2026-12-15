@@ -38,7 +38,7 @@ class HeroTips {
     HeroTips([
       'Attends qu\'un mage ait lancé ses sorts, puis plonge avec le Pas de l\'ombre.',
       'Le Voile te rend invisible : approche-toi pour frapper dans le dos.',
-      'Chaque mise à terre réinitialise tes sorts : enchaîne les cibles affaiblies, puis repars par l\'ombre.',
+      'Chaque élimination réinitialise Pas de l\'ombre : enchaîne les cibles affaiblies, puis repars par l\'ombre.',
     ], [0, 5], [4, 1], 'Pyra et Kael sont fragiles et lents à réagir au corps à corps.',
         'Brann encaisse son burst sans broncher ; le gel de Glacius coupe son combo.'),
     // Brann: rune hammer frontline

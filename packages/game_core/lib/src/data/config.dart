@@ -161,17 +161,27 @@ class GameConfig {
   static const double queueWait = 20;
 
   // Jungle
-  static const double campRespawn = 90;
+  static const double campRespawn = 60;
   static const double monsterLeash = 560;
+
+  /// A monster keeps fighting a target up to this far beyond its leash
+  /// (ranged heroes can pull without resetting it).
+  static const double monsterReach = 200;
+
+  /// A death with no direct killer credits the last enemy hit this recent.
+  static const double killCreditTime = 10;
   static const double monsterScalePerMinute = 0.08;
 
   /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.
-  static const List<double> epicFirstSpawn = [120, 210];
+  static const List<double> epicFirstSpawn = [180, 330];
   static const double epicRespawn = 180;
   static const double epicBuffDuration = 90;
 
   // Levels
-  static const double passiveXpPerSecond = 1.0;
+  /// Early truce: damage between players is reduced for the first seconds.
+  static const double pvpTruceTime = 0;
+  static const double pvpTruceFactor = 0.4;
+  static const double passiveXpPerSecond = 0.6;
 
   // ---- lives: one respawn per player while the zone is still large.
   static const double respawnDelay = 14;
@@ -184,19 +194,24 @@ class GameConfig {
   static const int respawnPhases = 1;
   static const double spareLifeHp = 0.08;
   static const double spareLifeDamage = 0.06;
-  static const double killXpBase = 120;
-  static const double killXpPerLevel = 30;
+  static const double killXpBase = 50;
+  static const double killXpPerLevel = 15;
+  /// Kill value ramp by zone phase (0, 1, 2+): base XP, XP per victim level,
+  /// streak bounty XP per streak kill.
+  static const List<double> killXpBaseByPhase = [40, 100, 150];
+  static const List<double> killXpPerLevelByPhase = [10, 25, 35];
+  static const List<double> streakXpByPhase = [0, 50, 70];
 
   /// Extra kill XP per kill the victim had (bounty).
   static const double killXpBounty = 40; // (unused: replaced by the streak bounty)
 
   /// First player kill of the match: bonus XP and orbs (pushes early fights).
-  static const double firstBloodXp = 100;
-  static const int firstBloodOrbs = 2;
+  static const double firstBloodXp = 40;
+  static const int firstBloodOrbs = 1;
 
   /// Bounty on a hero on a kill streak (kills without dying) of 2 or more:
   /// XP per streak kill, and 1 orb per streak kill beyond the first (max 3).
-  static const double streakBountyXp = 60;
+  static const double streakBountyXp = 40;
   static const int streakBountyOrbsMax = 3;
 
   /// Respawn comeback buff: +15% speed for this long.

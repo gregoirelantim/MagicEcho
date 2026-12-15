@@ -15,6 +15,17 @@ extension _Jungle on World {
   double get _monsterScale =>
       math.min(2.2, 1 + GameConfig.monsterScalePerMinute * math.max(0, time) / 60);
 
+  /// (hp/damage multiplier, reward multiplier, respawn seconds) of a camp:
+  /// richer and tougher toward the centre.
+  (double, double, double) campTier(int i) {
+    final c = map.camps[i];
+    final f = dist(c.x, c.y, map.centerX, map.centerY) / map.width;
+    if (c.home) return (1.0, 1.0, 45);
+    if (f < 0.25) return (1.5, 1.9, 90);
+    if (f < 0.345) return (1.25, 1.4, 75);
+    return (1.0, 1.0, 60);
+  }
+
   // ================================================================ spawning
 
   void _updateJungle() {
@@ -43,13 +54,13 @@ extension _Jungle on World {
 
   void _spawnCamp(int i) {
     final c = map.camps[i];
-    final defs = Monsters.camps[c.type % Monsters.camps.length];
+    final defs = c.home ? Monsters.homeCamp : Monsters.camps[c.type % Monsters.camps.length];
     for (var k = 0; k < defs.length; k++) {
       final a = k == 0 ? 0.0 : rng.angle();
       final d = k == 0 ? 0.0 : 70.0;
       final (x, y) = map.pushOut(c.x + math.cos(a) * d, c.y + math.sin(a) * d, defs[k].radius);
       monsters.add(Monster(
-          id: nextId(), def: defs[k], camp: i, homeX: x, homeY: y, scale: _monsterScale)
+          id: nextId(), def: defs[k], camp: i, homeX: x, homeY: y, scale: _monsterScale * campTier(i).$1)
         ..aim = rng.angle());
     }
   }
@@ -91,7 +102,7 @@ extension _Jungle on World {
     final leash = GameConfig.monsterLeash + (def.epic ? 260 : 0);
     final lost = t == null ||
         !t.active ||
-        dist(t.x, t.y, m.homeX, m.homeY) > leash ||
+        dist(t.x, t.y, m.homeX, m.homeY) > leash + GameConfig.monsterReach ||
         (t.stealthed && dist(t.x, t.y, m.x, m.y) > 140);
     if (lost) {
       // Before giving up, turn on whoever is still hitting it inside the leash.
@@ -99,7 +110,7 @@ extension _Jungle on World {
       var nd = double.infinity;
       for (final o in players) {
         if (!o.active || o.id == m.target) continue;
-        if (time - m.lastHitTime > 2 || dist(o.x, o.y, m.homeX, m.homeY) > leash) continue;
+        if (time - m.lastHitTime > 2 || dist(o.x, o.y, m.homeX, m.homeY) > leash + GameConfig.monsterReach) continue;
         final od = dist(o.x, o.y, m.x, m.y);
         if (od < nd && od < 700) {
           nd = od;
@@ -259,7 +270,7 @@ extension _Jungle on World {
     final def = m.def;
     events.add(GameEvent(EventType.monsterKilled,
         a: m.id & 0x7FFF, b: killer.id, x: m.x, y: m.y, extra: def.index));
-    _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale), share: true);
+    _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * (def.epic ? 1 : campTier(m.camp).$2), share: true);
     _dropOrbs(m.x, m.y, def.orbs, 35);
 
     final drops = <int>[];
@@ -290,7 +301,7 @@ extension _Jungle on World {
       events.add(GameEvent(EventType.epicKilled,
           b: killer.id, x: m.x, y: m.y, extra: type, value: killer.team.toDouble()));
     } else if (!monsters.any((o) => o.camp == m.camp)) {
-      campTimers[m.camp] = GameConfig.campRespawn;
+      campTimers[m.camp] = campTier(m.camp).$3;
     }
   }
 

@@ -249,11 +249,11 @@ class Heroes {
       kind: PassiveKind.execute,
       name: 'Lames du néant',
       description:
-          'Pas de coups critiques : ses attaques dans le dos infligent +50 %. '
-          'Depuis l\'invisibilité, l\'attaque inflige +80 % en dégâts bruts (ignore boucliers '
-          'et réductions). Chaque mise à terre réinitialise Pas de l\'ombre et Voile.',
+          'Pas de coups critiques : ses attaques dans le dos infligent +30 %. '
+          'Depuis l\'invisibilité, l\'attaque inflige +50 % en dégâts bruts (ignore boucliers '
+          'et réductions). Chaque élimination réinitialise Pas de l\'ombre.',
       a: 0.6, // unused (no crits)
-      b: 0.8, // true-damage bonus of the strike from stealth
+      b: 0.5, // true-damage bonus of the strike from stealth
     ),
     basic: Spells.shadowBlade,
     spell1: Spells.shadowStep,
@@ -356,10 +356,10 @@ class Heroes {
       name: 'Camouflage',
       description:
           'Hors combat, après 3 s sans lancer de sort, devient invisible. '
-          'Sa première attaque depuis l\'invisibilité inflige +50 % de dégâts '
+          'Sa première attaque depuis l\'invisibilité inflige +60 % de dégâts '
           'et ralentit de 40 %.',
       a: 3,
-      b: 0.5,
+      b: 0.6,
       c: 0.4,
     ),
     basic: Spells.glassDagger,

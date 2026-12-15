@@ -32,6 +32,7 @@ class BotBrain {
   double _wanderTimer = 0;
 
   int _targetId = -1;
+  double _spellGap = 0, _basicGap = 0;
   double _reaction = 0;
   double _strafeDir = 1;
   double _strafeTimer = 0;
@@ -83,7 +84,7 @@ class BotBrain {
     }
     if (enemy == null || enemy.id != _targetId) {
       _targetId = enemy?.id ?? -1;
-      _reaction = 0.55 - skill * 0.35 + rng.range(0, 0.2);
+      _reaction = 0.85 - skill * 0.45 + rng.range(0, 0.3);
     } else {
       _reaction -= dt;
     }
@@ -119,14 +120,14 @@ class BotBrain {
       final myScore = _gearScore(me), theirScore = _gearScore(enemy);
       final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
       final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
-      final midGame = w.time > 90 || w.zone.phase > 0;
+      final midGame = w.time > 150 || w.zone.phase > 0;
       final outgeared = theirScore >= myScore + 3;
-      engage = ed < (midGame ? 360 : 220) ||
+      engage = ed < (midGame ? 360 : 150) ||
           easy ||
           (hitByThem && !(outgeared && hpFrac < 0.6)) ||
           (midGame && myScore >= theirScore - 1 && ed < 650) ||
           (myScore >= theirScore + 4 && ed < 550);
-      flee = !engage && ed < 650 && (outgeared || !midGame);
+      flee = !engage && ed < (midGame ? 650 : 320) && (outgeared || !midGame);
     }
     if (flee && enemy != null) {
       final dx = me.x - enemy.x, dy = me.y - enemy.y;
@@ -375,7 +376,7 @@ class BotBrain {
     }
     // No monster in sight: walk to the closest living camp.
     if (best == null) {
-      var cd = 1300.0;
+      var cd = 1900.0;
       int? camp;
       for (var i = 0; i < w.map.camps.length; i++) {
         if (w.campTimers[i] > 0) continue;
@@ -400,17 +401,30 @@ class BotBrain {
 
   void _fightMonster(World w, Player me, Monster m, PlayerInput inp, double hpFrac, double dt) {
     final d = dist(me.x, me.y, m.x, m.y);
-    final pref = math.max(me.hero.preferredRange, 90.0 + m.def.radius);
+    final pref = math.min(math.max(me.hero.preferredRange, 90.0 + m.def.radius), 360.0);
     final dx = (m.x - me.x) / math.max(d, 1), dy = (m.y - me.y) / math.max(d, 1);
+    final homeD = dist(me.x, me.y, m.homeX, m.homeY);
+    final leash = GameConfig.monsterLeash + (m.def.epic ? 260 : 0) - 90;
     // Step out of epic specials.
     if (m.specialWindup > 0 && dist(me.x, me.y, m.specialX, m.specialY) < m.def.specialRadius + 40) {
       final ax = me.x - m.specialX, ay = me.y - m.specialY;
       final l = math.max(1.0, math.sqrt(ax * ax + ay * ay));
       _moveDir(w, me, inp, ax / l, ay / l);
-    } else if (d > pref + 40) {
+    } else if (homeD > leash) {
+      // Never pull a monster past its leash (it would reset and heal).
+      _moveTo(w, me, inp, m.homeX, m.homeY, dt);
+    } else if (d > (pref > 200 ? pref + 40 : me.spellFor(0).range + m.def.radius - 25)) {
       _moveTo(w, me, inp, m.x, m.y, dt);
     } else if (d < pref - 80 && pref > 200) {
-      _moveDir(w, me, inp, -dx, -dy);
+      var kx = -dx, ky = -dy;
+      if (dist(me.x + kx * 70, me.y + ky * 70, m.homeX, m.homeY) > leash) {
+        // Kite along the leash circle instead of out of it.
+        final hx = (me.x - m.homeX) / math.max(homeD, 1), hy = (me.y - m.homeY) / math.max(homeD, 1);
+        final side = (-hy * kx + hx * ky) >= 0 ? 1.0 : -1.0;
+        kx = -hy * side - hx * 0.25;
+        ky = hx * side - hy * 0.25;
+      }
+      _moveDir(w, me, inp, kx, ky);
     }
     final aimX = m.x - me.x, aimY = m.y - me.y;
     for (final slot in const [5, 2, 1, 0]) {
@@ -461,7 +475,7 @@ class BotBrain {
     for (final a in w.areas) {
       if (a.team == me.team || a.delay <= 0) continue;
       final ad = dist(me.x, me.y, a.x, a.y);
-      if (ad < a.radius + me.radius + 10 && rng.nextDouble() < 0.35 + skill * 0.6) {
+      if (ad < a.radius + me.radius + 10 && a.delay < a.def.delay - (0.4 - 0.2 * skill) && rng.nextDouble() < 0.2 + skill * 0.5) {
         final ox = (me.x - a.x) / math.max(ad, 1), oy = (me.y - a.y) / math.max(ad, 1);
         _moveDir(w, me, inp, ox == 0 && oy == 0 ? 1 : ox, oy);
         _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
@@ -477,7 +491,7 @@ class BotBrain {
         final along = rx * lx + ry * ly;
         final perp = rx * -ly + ry * lx;
         final reach = e.spellFor(e.windupSlot).range + 60;
-        if (along > 0 && along < reach && perp.abs() < 110 && rng.nextDouble() < 0.3 + skill * 0.6) {
+        if (along > 0 && along < reach && perp.abs() < 110 && rng.nextDouble() < 0.02 + skill * 0.08) {
           final side = perp >= 0 ? 1.0 : -1.0;
           _moveDir(w, me, inp, -ly * side, lx * side);
           _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
@@ -517,17 +531,23 @@ class BotBrain {
     }
 
     (double, double) predicted(SpellDef s, [double extraDelay = 0]) {
-      final t = aimAt(s, extraDelay) * (0.5 + skill * 0.5);
-      final err = (1 - skill) * 55;
-      return (
-        e.x + evx * t + rng.spread() * err - me.x,
-        e.y + evy * t + rng.spread() * err - me.y,
-      );
+      // Humanised aim: imperfect lead, angular spread, occasional whiff.
+      final lead = (0.35 + skill * 0.55) + rng.spread() * (0.45 - skill * 0.3);
+      final t = aimAt(s, extraDelay) * lead;
+      var px = e.x + evx * t - me.x, py = e.y + evy * t - me.y;
+      var sigma = (11 - 8 * skill) * math.pi / 180;
+      if (rng.chance(0.16 - 0.1 * skill)) sigma *= 3.5; // whiff
+      final a = (rng.spread() + rng.spread()) * 0.5 * sigma * 1.7;
+      final ca = math.cos(a), sa = math.sin(a);
+      return (px * ca - py * sa, px * sa + py * ca);
     }
 
     final basic = me.spellFor(0);
+    _spellGap -= GameConfig.dt;
+    _basicGap -= GameConfig.dt;
     // Spells first (ult, echo, spells), then the basic attack.
     for (final slot in const [4, 3, 5, 2, 1]) {
+      if (_spellGap > 0) break; // humans do not chain every spell on one frame
       if (me.cooldownLeft(slot) > 0) continue;
       if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
       final s = me.spellFor(slot);
@@ -538,6 +558,7 @@ class BotBrain {
       inp.aimY = aim.$2;
       _chargeTicks = 0;
       _chargeGoal = 0;
+      _spellGap = 0.55 - 0.35 * skill + rng.range(0, 0.35);
       return;
     }
 
@@ -557,7 +578,12 @@ class BotBrain {
     }
 
     for (final slot in const [0]) {
-      if (me.cooldownLeft(slot) > 0) continue;
+      if (me.cooldownLeft(slot) > 0 || _basicGap > 0) continue;
+      // Attack rhythm is not frame perfect.
+      if (rng.chance((0.25 - 0.15 * skill) * (me.spellFor(0).kind == SpellKind.melee ? 0.5 : 1))) {
+        _basicGap = rng.range(0.1, 0.35);
+        continue;
+      }
       if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
       final s = me.spellFor(slot);
       final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
@@ -616,6 +642,8 @@ class BotBrain {
         if (d < 130 || d > range + 40) return null;
         return (dx, dy);
       case SpellKind.stealth:
+        // Escape tool as well: vanish when low.
+        if (hpFrac < 0.35) return (-dx, -dy);
         if (d < 250 || d > 650) return null;
         return (dx, dy);
       case SpellKind.transform:
@@ -779,6 +807,7 @@ class BotBrain {
   bool _wants(Player me, LootDrop l) {
     if (l.kind == LootDrop.echo) return me.echoSpell < 0;
     if (l.kind == LootDrop.fruit) return me.hp < me.maxHp * 0.92 || me.mana < me.maxMana * 0.5;
+    if (l.kind == LootDrop.orb) return true;
     final item = Items.byIndex(l.index);
     if (item.isAugment) return me.augLevels[item.aug] < Items.maxAugLevel;
     if (item.isConsumable) return me.consumables.contains(-1);

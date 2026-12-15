@@ -136,7 +136,34 @@ class MapGenerator {
 
     // ---- jungle camps: clearings spread on three rings
     var campId = 0;
-    for (final ring in const [(0.24, 5), (0.34, 7), (0.46, 8)]) {
+    // Home camp behind every spawn (two wolves) and a border camp between two
+    // neighbouring spawns: the early game is farming your own territory.
+    final sc = _spawns.length ~/ 2;
+    for (var i = 0; i < sc; i++) {
+      final sx = _spawns[i * 2], sy = _spawns[i * 2 + 1];
+      final a = math.atan2(sy - c, sx - c);
+      for (var t = 0; t < 14; t++) {
+        final d = size * 0.47 + rng.range(-40, 40);
+        final aa = a + rng.range(-0.05, 0.05) * t;
+        final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
+        if (_blocked(x, y, 120, 20) || x < 140 || y < 140 || x > size - 140 || y > size - 140) continue;
+        _camps.add(CampSpot(campId++, 0, x, y, home: true));
+        _clear..add(x)..add(y)..add(140);
+        break;
+      }
+      final nx = _spawns[((i + 1) % sc) * 2], ny = _spawns[((i + 1) % sc) * 2 + 1];
+      final ma = math.atan2((sy + ny) / 2 - c, (sx + nx) / 2 - c);
+      for (var t = 0; t < 14; t++) {
+        final d = size * 0.385 + rng.range(-60, 60);
+        final aa = ma + rng.range(-0.04, 0.04) * t;
+        final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
+        if (_blocked(x, y, 130, 20) || _inClear(x, y, 130)) continue;
+        _camps.add(CampSpot(campId++, rng.nextInt(3), x, y));
+        _clear..add(x)..add(y)..add(150);
+        break;
+      }
+    }
+    for (final ring in const [(0.20, 6), (0.30, 10)]) {
       final off = rng.angle();
       for (var i = 0; i < ring.$2; i++) {
         final a = off + i * tau / ring.$2;
@@ -145,7 +172,7 @@ class MapGenerator {
           final aa = a + rng.range(-0.18, 0.18);
           final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
           if (_blocked(x, y, 130, 20) || _inClear(x, y, 130)) continue;
-          if (_nearLair(x, y, 600) || _nearSpawn(x, y, 380) || _nearCamp(x, y, 520)) continue;
+          if (_nearLair(x, y, 560) || _nearSpawn(x, y, 380) || _nearCamp(x, y, 460)) continue;
           _camps.add(CampSpot(campId++, rng.nextInt(3), x, y));
           _clear..add(x)..add(y)..add(150);
           break;

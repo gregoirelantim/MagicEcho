@@ -63,7 +63,7 @@ class Monsters {
       attackCooldown: 1.0,
       speed: 235,
       radius: 36,
-      xp: 32,
+      xp: 48,
       orbs: 1);
   static const alpha = MonsterDef(
       id: 'alpha',
@@ -74,7 +74,7 @@ class Monsters {
       attackCooldown: 1.2,
       speed: 235,
       radius: 46,
-      xp: 70,
+      xp: 105,
       orbs: 2,
       lootTier: 1);
   static const golem = MonsterDef(
@@ -86,7 +86,7 @@ class Monsters {
       attackCooldown: 1.8,
       speed: 160,
       radius: 56,
-      xp: 110,
+      xp: 165,
       orbs: 3,
       lootTier: 1);
   static const wisp = MonsterDef(
@@ -99,7 +99,7 @@ class Monsters {
       speed: 200,
       radius: 32,
       attack: MonsterAttack.ranged,
-      xp: 30,
+      xp: 45,
       orbs: 1);
   static const colossus = MonsterDef(
       id: 'colossus',
@@ -110,7 +110,7 @@ class Monsters {
       attackCooldown: 2.0,
       speed: 150,
       radius: 82,
-      xp: 420,
+      xp: 600,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -128,7 +128,7 @@ class Monsters {
       speed: 170,
       radius: 76,
       attack: MonsterAttack.ranged,
-      xp: 420,
+      xp: 600,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -149,6 +149,9 @@ class Monsters {
   ];
   static const List<String> campNames = ['Meute des brumes', 'Golem de ruines', 'Feux follets'];
 
+  /// Home camp behind each spawn (server side; sent as a type-0 camp).
+  static const List<MonsterDef> homeCamp = [wolf, wolf];
+
   /// Epic lair types: 0 colossus, 1 wyrm.
   static const List<MonsterDef> epics = [colossus, wyrm];
 
@@ -167,7 +170,7 @@ class Levels {
 
   /// Total experience required to reach level (index + 1).
   static const List<double> thresholds = [
-    0, 80, 180, 300, 440, 600, 790, 1010, 1400, 1800, 2300,
+    0, 100, 230, 390, 580, 800, 1060, 1360, 1800, 2350, 3000,
   ];
 
   static int levelFor(double xp) {
