@@ -259,6 +259,17 @@ class AccountStore {
     return (a, _session(a));
   }
 
+  /// Marks an account verified without its email code (beta servers).
+  (Account, String) verifyWithoutCode(String email) {
+    final a = _byEmail[email.trim().toLowerCase()];
+    if (a == null) throw AccountError('Aucun compte pour cette adresse.');
+    a
+      ..verified = true
+      ..code = '';
+    markDirty();
+    return (a, _session(a));
+  }
+
   /// Login with email or username.
   (Account, String) login(String login, String password) {
     final l = login.trim().toLowerCase();

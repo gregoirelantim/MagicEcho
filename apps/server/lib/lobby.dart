@@ -83,9 +83,15 @@ extension _Lobby on GameServer {
       switch (t) {
         case 'register':
           final (a, code) = accounts.register(s('email'), s('user'), m['pass'] as String? ?? '');
-          accounts.flush();
-          mailer.sendCode(a.email, a.username, code);
-          c.sendJson({'t': 'needVerify', 'email': a.email, 'mail': mailer.configured});
+          if (config.skipVerify) {
+            final (va, token) = accounts.verifyWithoutCode(a.email);
+            accounts.flush();
+            _bind(c, va, token);
+          } else {
+            accounts.flush();
+            mailer.sendCode(a.email, a.username, code);
+            c.sendJson({'t': 'needVerify', 'email': a.email, 'mail': mailer.configured});
+          }
         case 'resend':
           final (a, code) = accounts.resend(s('email'));
           mailer.sendCode(a.email, a.username, code);
@@ -100,7 +106,11 @@ extension _Lobby on GameServer {
             accounts.flush();
             _bind(c, a, token);
           } on AccountError catch (e) {
-            if (e.message.startsWith('verify:')) {
+            if (e.message.startsWith('verify:') && config.skipVerify) {
+              final (va, token) = accounts.verifyWithoutCode(e.message.substring(7));
+              accounts.flush();
+              _bind(c, va, token);
+            } else if (e.message.startsWith('verify:')) {
               c.sendJson({'t': 'needVerify', 'email': e.message.substring(7), 'mail': mailer.configured});
             } else {
               rethrow;

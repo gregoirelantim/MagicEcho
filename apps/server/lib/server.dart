@@ -26,7 +26,12 @@ class ServerConfig {
   /// Where accounts are saved.
   final String dataDir;
 
-  const ServerConfig({this.port = 8080, this.webDir, this.latencyMs = 0, this.dataDir = 'data'});
+  /// Accounts are usable right away, without the email code (private betas
+  /// without an SMTP account).
+  final bool skipVerify;
+
+  const ServerConfig(
+      {this.port = 8080, this.webDir, this.latencyMs = 0, this.dataDir = 'data', this.skipVerify = false});
 }
 
 enum ClientState { idle, queued, playing }
@@ -143,7 +148,7 @@ class GameServer {
     log('Magic Echo server on http://0.0.0.0:${config.port}  (ws: /ws)'
         '${config.webDir != null ? '  web: ${config.webDir}' : ''}'
         '${config.latencyMs > 0 ? '  latency: ${config.latencyMs} ms' : ''}');
-    log('${accounts.count} compte(s) · email ${mailer.configured ? 'SMTP ${mailer.host}' : 'non configuré (codes dans ce journal)'}');
+    log('${accounts.count} compte(s) · email ${config.skipVerify ? 'vérification désactivée (bêta)' : mailer.configured ? 'SMTP ${mailer.host}' : 'non configuré (codes dans ce journal)'}');
     _clock.start();
     Timer.periodic(const Duration(milliseconds: 4), (_) => _loop());
     await for (final req in http) {

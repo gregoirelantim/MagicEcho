@@ -59,6 +59,8 @@ Les comptes (email, pseudo unique, mot de passe haché, or, héros, rang) sont s
 `apps/server/data/accounts.json` (dossier ignoré par git ; option `--data=` ou `MAGICECHO_DATA`).
 
 Sans configuration SMTP, le code de vérification s'affiche dans la console du serveur.
+Pour une bêta entre amis sans email, `dart run bin/server.dart --skip-verify` (ou `MAGICECHO_SKIP_VERIFY=1`)
+supprime l'étape du code : le compte est utilisable dès sa création.
 Pour envoyer de vrais emails, définir avant de lancer le serveur (port 465 recommandé) :
 
 ```bash

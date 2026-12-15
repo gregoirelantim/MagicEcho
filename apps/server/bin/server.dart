@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:magic_echo_server/server.dart';
 
 /// Usage: dart run bin/server.dart [--port=8080] [--web=../client/build/web]
-///        [--latency=100]
+///        [--latency=100] [--skip-verify]
 Future<void> main(List<String> args) async {
   String? arg(String name) {
     for (final a in args) {
@@ -21,5 +21,9 @@ Future<void> main(List<String> args) async {
   final latency = int.tryParse(arg('latency') ?? '') ?? 0;
   final data = arg('data') ?? Platform.environment['MAGICECHO_DATA'] ??
       '${File.fromUri(Platform.script).parent.parent.path}/data';
-  await GameServer(ServerConfig(port: port, webDir: web, latencyMs: latency, dataDir: data)).start();
+  // MAGICECHO_SKIP_VERIFY=1 (or --skip-verify): no email code at sign-up.
+  final skipVerify = args.contains('--skip-verify') || Platform.environment['MAGICECHO_SKIP_VERIFY'] == '1';
+  await GameServer(
+          ServerConfig(port: port, webDir: web, latencyMs: latency, dataDir: data, skipVerify: skipVerify))
+      .start();
 }
