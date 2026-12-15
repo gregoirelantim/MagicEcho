@@ -431,6 +431,11 @@ class WorldRenderer implements EventListener, CastSink {
 
     vfx.renderTop(canvas);
 
+    // Echo probe waves and the probe aim line.
+    for (final w in snap.probes) {
+      _drawProbe(canvas, w);
+    }
+    if (s.alive && c.input.probeHeld && c.input.probeDragging) _drawProbeAim(canvas);
     // Target markers (lock / selection under the drag / auto target).
     if (s.alive) _drawTargets(canvas);
     // Aim indicator.
@@ -540,6 +545,16 @@ class WorldRenderer implements EventListener, CastSink {
 
   void _drawReveal(Canvas canvas, RevealView z) {
     final a = clampD(z.remaining, 0, 1);
+    if (z.kind == 1) {
+      // echo probe trail: faint glow only (the fog lifts around it)
+      _paint
+        ..style = PaintingStyle.fill
+        ..shader = ui.Gradient.radial(Offset(z.x, z.y), z.r,
+            [Color.fromRGBO(101, 246, 255, 0.07 * a), const Color(0x0065F6FF)]);
+      canvas.drawCircle(Offset(z.x, z.y), z.r, _paint);
+      _paint.shader = null;
+      return;
+    }
     final pulse = 0.5 + 0.5 * math.sin(time * 3);
     _paint
       ..style = PaintingStyle.fill
@@ -949,6 +964,49 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   // ---------------------------------------------------------------- aim
+
+  /// Wave front: a bright crescent across the direction plus a fading trail.
+  void _drawProbe(Canvas canvas, ProbeView w) {
+    final col = w.mine ? const Color(0xFF8CF6FF) : const Color(0xFFFF7FA8);
+    final h = Offset(w.x, w.y);
+    final dir = Offset(w.dirX, w.dirY);
+    final n = Offset(-w.dirY, w.dirX);
+    _paint
+      ..style = PaintingStyle.fill
+      ..shader = ui.Gradient.linear(h, h - dir * 520, [col.withOpacity(0.55), col.withOpacity(0)]);
+    canvas.drawPath(
+        Path()
+          ..moveTo(h.dx + n.dx * 34, h.dy + n.dy * 34)
+          ..lineTo(h.dx - n.dx * 34, h.dy - n.dy * 34)
+          ..lineTo(h.dx - dir.dx * 520, h.dy - dir.dy * 520)
+          ..close(),
+        _paint);
+    _paint.shader = null;
+    final a = math.atan2(w.dirY, w.dirX);
+    _stroke
+      ..strokeWidth = 7
+      ..color = col.withOpacity(0.35);
+    canvas.drawArc(Rect.fromCircle(center: h - dir * 60, radius: 150), a - 0.55, 1.1, false, _stroke);
+    _stroke
+      ..strokeWidth = 3
+      ..color = const Color(0xE6FFFFFF);
+    canvas.drawArc(Rect.fromCircle(center: h - dir * 60, radius: 150), a - 0.45, 0.9, false, _stroke);
+  }
+
+  void _drawProbeAim(Canvas canvas) {
+    final i = c.input;
+    final l = math.sqrt(i.probeDX * i.probeDX + i.probeDY * i.probeDY);
+    if (l < 1) return;
+    final dx = i.probeDX / l, dy = i.probeDY / l;
+    final o = Offset(s.selfX, s.selfY);
+    _stroke
+      ..strokeWidth = 4
+      ..color = const Color(0x997FE6FF);
+    for (var k = 0; k < 40; k++) {
+      final a = o + Offset(dx, dy) * (60.0 + k * 90);
+      canvas.drawLine(a, a + Offset(dx, dy) * 50, _stroke);
+    }
+  }
 
   void _drawTargets(Canvas canvas) {
     final lock = c.targetPos(c.lockedId);
@@ -1428,6 +1486,8 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.fruitPickup:
         vfx.onHeal(e.x, e.y);
         if (e.a == my) _float('FRUIT DE SÈVE', e.x, e.y - 40, const Color(0xFFFFC46B), size: 14, life: 1.2);
+      case EventType.probeCast:
+        if (e.a == my) _float('SONDE', e.x, e.y - 46, const Color(0xFF8CF6FF), size: 14, life: 1.0);
     }
   }
 
@@ -1532,6 +1592,8 @@ class WorldRenderer implements EventListener, CastSink {
         if (mine) snd.play(Sfx.dash, volume: 0.5);
       case EventType.fruitPickup:
         if (mine) snd.play(Sfx.heal, volume: 0.8);
+      case EventType.probeCast:
+        snd.play(Sfx.bloomReveal, volume: ally ? 0.7 : 0.5, x: x, y: y);
       default:
         break;
     }

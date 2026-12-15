@@ -52,7 +52,7 @@ class GameRoom {
   static const int maxInputsPerTick = 3;
 
   GameRoom({required this.seed, required this.mode, GameMap? map})
-      : map = map ?? MapGenerator.generate(seed, size: mode.mapSize),
+      : map = map ?? MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10),
         _rng = Rng(seed * 7 + 3) {
     world = World(map: this.map, mode: mode, seed: seed);
   }

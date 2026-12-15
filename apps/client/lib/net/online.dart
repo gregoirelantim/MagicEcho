@@ -205,6 +205,7 @@ class OnlineService {
       searching.value = null;
     }
     Settings.server = u;
+    Settings.serverCustom = u != normalizeServer(Settings.builtInServer);
     await Settings.save();
     return connect().timeout(const Duration(seconds: 8), onTimeout: () => false);
   }

@@ -134,6 +134,9 @@ enum EventType {
 
   /// Healing fruit eaten (a = player).
   fruitPickup,
+
+  /// Echo probe fired (a: owner, extra: team, value: angle).
+  probeCast,
 }
 
 class GameEvent {

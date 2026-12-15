@@ -120,6 +120,7 @@ class PlayerSim {
     for (var i = 0; i < p.cooldowns.length; i++) {
       if (p.cooldowns[i] > 0) p.cooldowns[i] = math.max(0, p.cooldowns[i] - dt);
     }
+    if (p.probeCooldown > 0) p.probeCooldown = math.max(0, p.probeCooldown - dt);
     p.castAnim += dt;
     if (p.combatTimer > 0) p.combatTimer -= dt;
     if (p.active && p.mana < p.maxMana) {

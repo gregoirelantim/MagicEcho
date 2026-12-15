@@ -20,7 +20,7 @@ void main(List<String> args) {
   final sw = Stopwatch()..start();
   for (var m = 0; m < n; m++) {
     final seed = 1000 + m;
-    final map = MapGenerator.generate(seed, size: mode.mapSize);
+    final map = MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10);
     final w = World(map: map, mode: mode, seed: seed);
     final brains = <BotBrain>[];
     final heroOf = <int>[];

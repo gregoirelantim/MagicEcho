@@ -11,6 +11,11 @@ import 'theme.dart';
 import 'widgets.dart';
 
 const _unreachable = 'Serveur injoignable. Vérifie l\'adresse, et que le serveur et le tunnel tournent sur le PC.';
+const _offlineFixed =
+    'Le serveur de jeu ne répond pas pour le moment (il est peut-être éteint). Réessaie dans un instant.';
+
+/// The build ships its server and the player did not pick another one.
+bool get _fixedServer => Settings.builtInServer.isNotEmpty && !Settings.serverCustom;
 
 /// First thing shown on phones: the game server must be known (and
 /// reachable) before signing in. The web build is served by the server
@@ -49,7 +54,7 @@ class _StartupGateState extends State<StartupGate> {
     if (!mounted) return;
     setState(() {
       _phase = ok ? 2 : 1;
-      _error = ok ? null : _unreachable;
+      _error = ok ? null : (_fixedServer ? _offlineFixed : _unreachable);
     });
   }
 
@@ -123,6 +128,24 @@ class _ServerScreenState extends State<ServerScreen> {
   bool _busy = false;
   String? _error;
 
+  /// Built-in server at startup: no address field unless asked for.
+  late bool _simple = _startup && _fixedServer;
+
+  Future<void> _retry() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final ok = await OnlineService.I.connect().timeout(const Duration(seconds: 8), onTimeout: () => false);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = ok ? null : _offlineFixed;
+    });
+    if (ok) widget.onConnected!();
+  }
+
   bool get _startup => widget.onConnected != null;
 
   @override
@@ -182,7 +205,8 @@ class _ServerScreenState extends State<ServerScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                child:
+                    Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Row(children: [
                     if (!_startup)
                       Padding(
@@ -194,37 +218,41 @@ class _ServerScreenState extends State<ServerScreen> {
                             height: 38,
                             onTap: () => Navigator.of(context).pop(false)),
                       ),
-                    Expanded(child: Text('MAGIC ECHO', style: titleStyle(30, color: MagicColors.goldLight, spacing: 7))),
+                    Expanded(
+                        child: Text('MAGIC ECHO', style: titleStyle(30, color: MagicColors.goldLight, spacing: 7))),
                   ]),
                   const SizedBox(height: 6),
                   Text('CONNEXION AU SERVEUR', style: capsStyle(12, color: MagicColors.gold, spacing: 3)),
                   const SizedBox(height: 14),
-                  Text(
-                    'Pour jouer en ligne et te connecter à ton compte, colle l\'adresse du serveur '
-                    '(par exemple https://xxxx.trycloudflare.com).',
-                    style: uiStyle(14, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _ctl,
-                        enabled: !_busy,
-                        keyboardType: TextInputType.url,
-                        autocorrect: false,
-                        style: uiStyle(15, weight: FontWeight.w600),
-                        decoration: const InputDecoration(
-                          hintText: 'https://…',
-                          prefixIcon: Padding(
-                              padding: EdgeInsets.all(11),
-                              child: GlyphIcon(Glyph.server, size: 18, color: MagicColors.goldDark)),
-                        ),
-                        onSubmitted: (_) => _connect(),
-                      ),
+                  if (!_simple) ...[
+                    Text(
+                      'Pour jouer en ligne et te connecter à ton compte, colle l\'adresse du serveur '
+                      '(par exemple https://xxxx.trycloudflare.com).',
+                      style: uiStyle(14, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3),
                     ),
-                    const SizedBox(width: 10),
-                    MagicButton(label: 'COLLER', secondary: true, height: 44, onTap: _paste),
-                  ]),
+                    const SizedBox(height: 14),
+                  ],
+                  if (!_simple)
+                    Row(children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _ctl,
+                          enabled: !_busy,
+                          keyboardType: TextInputType.url,
+                          autocorrect: false,
+                          style: uiStyle(15, weight: FontWeight.w600),
+                          decoration: const InputDecoration(
+                            hintText: 'https://…',
+                            prefixIcon: Padding(
+                                padding: EdgeInsets.all(11),
+                                child: GlyphIcon(Glyph.server, size: 18, color: MagicColors.goldDark)),
+                          ),
+                          onSubmitted: (_) => _connect(),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      MagicButton(label: 'COLLER', secondary: true, height: 44, onTap: _paste),
+                    ]),
                   if (_error != null) ...[
                     const SizedBox(height: 10),
                     Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -260,13 +288,25 @@ class _ServerScreenState extends State<ServerScreen> {
                                       width: 24,
                                       height: 24,
                                       child: CircularProgressIndicator(strokeWidth: 2.4, color: MagicColors.gold))))
-                          : MagicButton(label: 'SE CONNECTER', height: 48, onTap: _connect),
+                          : MagicButton(
+                              label: _simple ? 'RÉESSAYER' : 'SE CONNECTER',
+                              height: 48,
+                              onTap: _simple ? _retry : _connect),
                     ),
                   ]),
                   if (_startup) ...[
                     const SizedBox(height: 10),
                     Text('Hors ligne : entraînement contre des bots et tutoriel uniquement.',
                         textAlign: TextAlign.center, style: uiStyle(12, color: MagicColors.textFaint)),
+                  ],
+                  if (_simple) ...[
+                    const SizedBox(height: 6),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => setState(() => _simple = false),
+                        child: Text('Utiliser un autre serveur', style: uiStyle(12, color: MagicColors.textDim)),
+                      ),
+                    ),
                   ],
                 ]),
               ),

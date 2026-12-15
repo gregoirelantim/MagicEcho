@@ -62,6 +62,7 @@ class MatchController extends ChangeNotifier {
   int selectingId = -1;
   int autoTargetId = -1;
   double _lockLost = 0;
+  bool _wasSpotted = false;
   double _acc = 0;
   double _pingTimer = 0;
   int pingMs = 0;
@@ -165,6 +166,12 @@ class MatchController extends ChangeNotifier {
       ..listenerX = session.selfX
       ..listenerY = session.selfY
       ..hasListener = listener != null;
+    final spotted = session.alive && session.predicted.spotted > 0;
+    if (spotted && !_wasSpotted && listener != null) {
+      Sound.I.play(Sfx.zoneWarning, volume: 0.45);
+      _showBanner('Repéré par l\'ennemi !', 1.6);
+    }
+    _wasSpotted = spotted;
     for (final e in session.events) {
       _onEvent(e);
       listener?.onGameEvent(e, this);
@@ -304,6 +311,25 @@ class MatchController extends ChangeNotifier {
       c.ttl = 0;
     }
     i.casts.removeWhere((c) => c.ttl <= 0);
+
+    // Echo probe (only on a tick without a spell: they share the aim).
+    if (i.probeFire && raw.cast < 0) {
+      i.probeFire = false;
+      double dx, dy;
+      if (i.probeManual && (i.probeDX != 0 || i.probeDY != 0)) {
+        dx = i.probeDX;
+        dy = i.probeDY;
+      } else {
+        final ml = math.sqrt(i.moveX * i.moveX + i.moveY * i.moveY);
+        dx = ml > 0.2 ? i.moveX : math.cos(me.aim);
+        dy = ml > 0.2 ? i.moveY : math.sin(me.aim);
+      }
+      final l = math.sqrt(dx * dx + dy * dy);
+      raw
+        ..probe = true
+        ..aimX = (dx / l * 1000).roundToDouble()
+        ..aimY = (dy / l * 1000).roundToDouble();
+    }
 
     if (i.use >= 0) {
       raw.use = i.use;

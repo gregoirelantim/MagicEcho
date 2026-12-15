@@ -83,6 +83,22 @@ class BotBrain {
       _reaction -= dt;
     }
 
+    // Echo probe: when nobody is in sight, scan towards the zone centre (or
+    // across the map) to find prey. Better bots use it more often.
+    if (enemy == null && me.probeCooldown <= 0 && w.time > 35 && rng.nextDouble() < 0.004 + skill * 0.01) {
+      var px = w.zone.x - me.x, py = w.zone.y - me.y;
+      if (px * px + py * py < 400 * 400) {
+        final a = rng.range(0, math.pi * 2);
+        px = math.cos(a);
+        py = math.sin(a);
+      }
+      final l = math.sqrt(px * px + py * py);
+      inp
+        ..probe = true
+        ..aimX = (px / l * 1000).roundToDouble()
+        ..aimY = (py / l * 1000).roundToDouble();
+    }
+
     final hpFrac = me.hp / me.maxHp;
     final zone = w.zone;
     final outside = dist(me.x, me.y, zone.x, zone.y) > zone.r - 50;

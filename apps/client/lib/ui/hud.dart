@@ -616,6 +616,7 @@ class _HudPainter extends CustomPainter {
     if (me.slowTimer > 0 || me.chillStacks > 0) tags.add('RALENTI');
     if (me.rootTimer > 0) tags.add('IMMOBILISÉ');
     if (me.stunTimer > 0) tags.add('ÉTOURDI');
+    if (me.spotted > 0) tags.add('REPÉRÉ');
     if (me.freezeTimer > 0) tags.add('GELÉ');
     if (me.bushPatch >= 0) tags.add('CACHÉ');
     if (tags.isNotEmpty) {

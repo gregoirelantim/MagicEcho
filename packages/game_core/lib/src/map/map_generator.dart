@@ -17,6 +17,7 @@ class MapGenerator {
   final List<ChestSpot> _chests = [];
   final List<List<double>> _paths = [];
   final List<double> _spawns = [];
+  int spawnCount = 10;
   final List<double> _loot = [];
   final List<double> _clear = []; // x, y, r: zones kept free of clutter
   final List<CampSpot> _camps = [];
@@ -26,8 +27,8 @@ class MapGenerator {
 
   MapGenerator._(int seed, this.size) : rng = Rng(seed);
 
-  static GameMap generate(int seed, {double size = GameConfig.mapSize}) {
-    final g = MapGenerator._(seed, size);
+  static GameMap generate(int seed, {double size = GameConfig.mapSize, int spawns = 10}) {
+    final g = MapGenerator._(seed, size)..spawnCount = math.max(2, spawns);
     g._build();
     return GameMap(
       width: size,
@@ -52,10 +53,10 @@ class MapGenerator {
     final k = (size / 3200) * (size / 3200);
     int n(int base) => (base * k).round();
 
-    // ---- spawns: ring around the centre (10 positions)
+    // ---- spawns: ring around the centre (one per team, at least 10)
     final spawnOffset = rng.angle();
-    for (var i = 0; i < 10; i++) {
-      final a = spawnOffset + i * tau / 10;
+    for (var i = 0; i < spawnCount; i++) {
+      final a = spawnOffset + i * tau / spawnCount;
       final r = size * 0.40;
       final x = c + math.cos(a) * r, y = c + math.sin(a) * r;
       _spawns..add(x)..add(y);

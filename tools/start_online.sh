@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Lance le serveur Magic Echo et le met en ligne avec un tunnel Cloudflare.
+# Lance le serveur Magic Echo et le met en ligne.
 #
-#   tools/start_online.sh             # serveur + tunnel (comptes sans code email)
-#   tools/start_online.sh --verify    # exige le code de vérification par email
-#   tools/start_online.sh --build     # recompile d'abord la version web
+#   tools/start_online.sh               # serveur + Tailscale Funnel (adresse fixe)
+#   tools/start_online.sh --cloudflare  # tunnel Cloudflare rapide (adresse qui change)
+#   tools/start_online.sh --verify      # exige le code de vérification par email
+#   tools/start_online.sh --build       # recompile d'abord la version web
 #
 # Affiche l'adresse à coller dans l'app (et la copie dans le presse-papiers
 # Windows). Si le serveur ou le tunnel s'arrête, il est relancé. Ctrl+C arrête
@@ -22,11 +23,19 @@ URL_FILE="$ROOT/.server-url"
 
 SKIP_VERIFY=1
 BUILD=0
+TUNNEL=tailscale
+TS="${TAILSCALE:-$HOME/.local/bin/tailscale}"
+TSD="${TAILSCALED:-$HOME/.local/bin/tailscaled}"
+TS_DIR="$HOME/.local/share/tailscale"
+TS_SOCK="$TS_DIR/tailscaled.sock"
+TS_LOG_FILE=""
+[ -x "$TS" ] || TUNNEL=cloudflare
 for a in "$@"; do
   case "$a" in
     --verify) SKIP_VERIFY=0 ;;
     --build) BUILD=1 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --cloudflare) TUNNEL=cloudflare ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $a"; exit 1 ;;
   esac
 done
@@ -36,7 +45,11 @@ c_gold=$'\e[1;33m'; c_ok=$'\e[1;32m'; c_err=$'\e[1;31m'; c_dim=$'\e[2m'; c_off=$
 say() { echo "${c_dim}[$(date +%H:%M:%S)]${c_off} $*"; }
 
 [ -x "$DART" ] || { echo "${c_err}Dart introuvable : $DART${c_off}"; exit 1; }
-[ -x "$CLOUDFLARED" ] || { echo "${c_err}cloudflared introuvable : $CLOUDFLARED${c_off}"; exit 1; }
+if [ "$TUNNEL" = cloudflare ]; then
+  [ -x "$CLOUDFLARED" ] || { echo "${c_err}cloudflared introuvable : $CLOUDFLARED${c_off}"; exit 1; }
+fi
+TS_LOG_FILE="$LOGDIR/tailscaled.log"
+TSD_PID=
 
 SERVER_PID=""
 TUNNEL_PID=""
@@ -44,6 +57,8 @@ cleanup() {
   echo
   say "Arrêt…"
   [ -n "$TUNNEL_PID" ] && kill "$TUNNEL_PID" 2>/dev/null
+  # Tailscale keeps running (the fixed address stays reserved); stop it with:
+  #   tailscale --socket=$TS_SOCK down
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
   rm -f "$URL_FILE"
   exit 0
@@ -117,6 +132,38 @@ start_tunnel() {
   done
 }
 
+ts() { "$TS" --socket="$TS_SOCK" "$@"; }
+
+# Tailscale Funnel: fixed https://<machine>.<tailnet>.ts.net address.
+start_tailscale() {
+  if ! ts status --json >/dev/null 2>&1; then
+    say "Démarrage de Tailscale…"
+    mkdir -p "$TS_DIR"
+    "$TSD" --tun=userspace-networking --statedir="$TS_DIR" --socket="$TS_SOCK" >>"$TS_LOG_FILE" 2>&1 &
+    TSD_PID=$!
+    for _ in $(seq 1 20); do ts status --json >/dev/null 2>&1 && break; sleep 1; done
+  fi
+  local state
+  state=$(ts status --json 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('BackendState',''))" 2>/dev/null)
+  if [ "$state" != "Running" ]; then
+    echo "${c_gold}Connecte cette machine à ton compte Tailscale :${c_off}"
+    ts up --hostname=magicecho --timeout=600s 2>&1 | grep -o "https://login.tailscale.com/[^ ]*" | head -1
+  fi
+  # Funnel the game port (prints an approval link the first time).
+  if ! ts funnel status 2>/dev/null | grep -q "https://"; then
+    say "Activation du Funnel sur le port $PORT…"
+    ts funnel --bg "$PORT" 2>&1 | sed 's/^/    /'
+  fi
+  local dns
+  dns=$(ts status --json 2>/dev/null | python3 -c "import sys,json; print((json.load(sys.stdin).get('Self') or {}).get('DNSName','').rstrip('.'))" 2>/dev/null)
+  TUNNEL_URL="https://$dns"
+  for _ in $(seq 1 20); do
+    curl -s -o /dev/null --max-time 8 "$TUNNEL_URL/" && break
+    sleep 3
+  done
+  TUNNEL_PID=""
+}
+
 announce() {
   echo "$TUNNEL_URL" >"$URL_FILE"
   command -v clip.exe >/dev/null && printf '%s' "$TUNNEL_URL" | clip.exe
@@ -124,7 +171,7 @@ announce() {
   echo "${c_gold}══════════════════════════════════════════════════════════════${c_off}"
   echo "${c_gold}  MAGIC ECHO EST EN LIGNE${c_off}"
   echo
-  echo "  Adresse à coller dans l'app :"
+  echo "  Adresse du serveur :"
   echo "  ${c_ok}$TUNNEL_URL${c_off}"
   command -v clip.exe >/dev/null && echo "  ${c_dim}(déjà copiée dans le presse-papiers)${c_off}"
   echo
@@ -135,7 +182,7 @@ announce() {
 }
 
 start_server
-start_tunnel
+if [ "$TUNNEL" = tailscale ]; then start_tailscale; else start_tunnel; fi
 announce
 
 # Watchdog: restart whatever stops.
@@ -148,7 +195,12 @@ while :; do
     say "Le serveur externe ne répond plus : je lance le mien."
     start_server
   fi
-  if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+  if [ "$TUNNEL" = tailscale ]; then
+    if ! ts status --json >/dev/null 2>&1; then
+      say "${c_err}Tailscale s'est arrêté : redémarrage (même adresse).${c_off}"
+      start_tailscale
+    fi
+  elif ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
     say "${c_err}Le tunnel s'est arrêté : réouverture (l'adresse va changer).${c_off}"
     start_tunnel
     announce

@@ -2,7 +2,7 @@ import 'package:game_core/game_core.dart';
 import 'package:test/test.dart';
 
 World runMatch(int seed, GameMode mode, {int maxTicks = 30 * 60 * 18}) {
-  final map = MapGenerator.generate(seed, size: mode.mapSize);
+  final map = MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10);
   final w = World(map: map, mode: mode, seed: seed);
   final brains = <BotBrain>[];
   for (var i = 0; i < mode.maxPlayers; i++) {

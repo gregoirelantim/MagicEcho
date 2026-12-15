@@ -110,7 +110,7 @@ void main() {
     expect(mate.team, mine.team);
     expect(mine.hero, 4);
     expect(mate.hero, 5);
-    expect(start.roster.length, 10);
+    expect(start.roster.length, GameMode.duos.maxPlayers);
 
     // Both leave: the room closes and each account gets its rewards.
     a.ws.add(SimpleMsg.encode(Msg.leave));

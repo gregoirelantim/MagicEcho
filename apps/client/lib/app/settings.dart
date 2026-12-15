@@ -51,6 +51,9 @@ class Settings {
     hero = (p?.getInt('hero') ?? 0).clamp(0, Heroes.all.length - 1);
     mode = GameMode.values[(p?.getInt('mode') ?? 0).clamp(0, GameMode.values.length - 1)];
     server = p?.getString('server') ?? '';
+    serverCustom = p?.getBool('serverCustom') ?? false;
+    // The address baked into the build wins unless the player chose another.
+    if (builtInServer.isNotEmpty && !serverCustom) server = builtInServer;
     tutorialDone = p?.getBool('tutorialDone') ?? false;
     masterVolume = p?.getDouble('volMaster') ?? 0.9;
     musicVolume = p?.getDouble('volMusic') ?? 0.6;
@@ -75,6 +78,7 @@ class Settings {
     await p.setInt('hero', hero);
     await p.setInt('mode', mode.index);
     await p.setString('server', server);
+    await p.setBool('serverCustom', serverCustom);
     await p.setBool('tutorialDone', tutorialDone);
     await p.setDouble('volMaster', masterVolume);
     await p.setDouble('volMusic', musicVolume);
@@ -100,6 +104,10 @@ class Settings {
 
   /// Server baked in at build time: --dart-define=SERVER=https://...
   static const String _builtInServer = String.fromEnvironment('SERVER');
+  static String get builtInServer => _builtInServer;
+
+  /// The player typed another server than the built-in one.
+  static bool serverCustom = false;
 
   /// On the web the game is served by the game server itself.
   static String get defaultServer {

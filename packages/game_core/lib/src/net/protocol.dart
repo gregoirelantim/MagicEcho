@@ -6,7 +6,7 @@ import '../map/game_map.dart';
 import '../sim/input.dart';
 import 'binary.dart';
 
-const int protocolVersion = 7;
+const int protocolVersion = 8;
 
 /// Message type ids (first byte of every message).
 class Msg {
@@ -75,7 +75,7 @@ class InputCodec {
       ..i16(i.aimX.round())
       ..i16(i.aimY.round())
       ..i8(i.use)
-      ..u8((i.interact ? 1 : 0) | (i.charging ? 2 : 0) | (i.aiming ? 4 : 0))
+      ..u8((i.interact ? 1 : 0) | (i.charging ? 2 : 0) | (i.aiming ? 4 : 0) | (i.probe ? 8 : 0))
       ..i8(i.upgrade)
       ..i8(i.pick);
     return w.bytes();
@@ -106,6 +106,7 @@ class InputCodec {
       interact: flags & 1 != 0,
       charging: flags & 2 != 0,
       aiming: flags & 4 != 0,
+      probe: flags & 8 != 0,
     );
   }
 }

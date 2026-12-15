@@ -33,6 +33,9 @@ class PlayerInput {
   /// Choose augment offer 0..2. -1 = none.
   int pick;
 
+  /// Fire the echo probe along the aim (when no spell is cast this tick).
+  bool probe;
+
   PlayerInput({
     this.seq = 0,
     this.moveX = 0,
@@ -46,6 +49,7 @@ class PlayerInput {
     this.aiming = false,
     this.upgrade = -1,
     this.pick = -1,
+    this.probe = false,
   });
 
   /// Rounds values exactly as they are transmitted, so that client

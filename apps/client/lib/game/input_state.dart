@@ -44,6 +44,13 @@ class InputState {
   (double, double)? look;
   bool get freeCam => look != null || panX != 0 || panY != 0;
 
+  /// Echo probe button: held / dragged (manual aim), and a fire request.
+  bool probeHeld = false;
+  bool probeDragging = false;
+  double probeDX = 0, probeDY = 0;
+  bool probeFire = false;
+  bool probeManual = false;
+
   /// Attack button released after a drag: lock [lockCandidate] (-1 clears).
   bool lockRelease = false;
   int lockCandidate = -1;

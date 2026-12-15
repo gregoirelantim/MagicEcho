@@ -73,6 +73,7 @@ class World implements CastSink {
   late final List<double> propFuse;
   late final List<int> propFuseOwner;
   final List<RevealZone> reveals = [];
+  final List<ProbeWave> probes = [];
 
   /// Wind runes: time before each player can be launched again.
   final Map<int, double> runeCooldown = {};
@@ -149,9 +150,37 @@ class World implements CastSink {
   void applyInput(Player p, PlayerInput input) {
     final pick = input.pick >= 0 && input.pick < p.augChoices.length ? p.augChoices[input.pick] : -1;
     PlayerSim.step(p, input, collider, this, started: started && !ended);
+    if (input.probe && input.cast < 0 && started && !ended) _launchProbe(p, input.aimX, input.aimY);
     if (pick >= 0 && p.augChoices.isEmpty) {
       events.add(GameEvent(EventType.augPicked,
           a: p.id, x: p.x, y: p.y, extra: pick, value: p.augLevels[pick].toDouble()));
+    }
+  }
+
+  /// Echo probe: a wave along the aim that crosses the whole map, leaving a
+  /// short trail of reveal zones (no damage).
+  void _launchProbe(Player p, double ax, double ay) {
+    if (!p.canAct || p.probeCooldown > 0) return;
+    final l = math.sqrt(ax * ax + ay * ay);
+    final dx = l < 1 ? math.cos(p.aim) : ax / l, dy = l < 1 ? math.sin(p.aim) : ay / l;
+    p.probeCooldown = GameConfig.probeCooldown;
+    probes.add(ProbeWave(nextId(), p.team, p.id, p.x, p.y, dx, dy));
+    events.add(GameEvent(EventType.probeCast, a: p.id, x: p.x, y: p.y, value: math.atan2(dy, dx), extra: p.team));
+  }
+
+  void _updateProbes() {
+    for (var i = probes.length - 1; i >= 0; i--) {
+      final w = probes[i];
+      final step = GameConfig.probeSpeed * dt;
+      w
+        ..x += w.dirX * step
+        ..y += w.dirY * step
+        ..toNextZone -= step;
+      if (w.toNextZone <= 0) {
+        w.toNextZone = GameConfig.probeZoneSpacing;
+        reveals.add(RevealZone(w.team, w.x, w.y, GameConfig.probeZoneRadius, GameConfig.probeRevealTime, kind: 1));
+      }
+      if (w.x < -200 || w.y < -200 || w.x > map.width + 200 || w.y > map.height + 200) probes.removeAt(i);
     }
   }
 
@@ -159,6 +188,7 @@ class World implements CastSink {
   void update() {
     if (started && !ended) {
       _updateProjectiles();
+      _updateProbes();
       _updateDecoys();
       if (jungleEnabled) this._updateJungle();
       if (map.props.isNotEmpty) this._updateProps();

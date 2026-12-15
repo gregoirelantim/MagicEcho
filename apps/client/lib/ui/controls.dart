@@ -21,6 +21,8 @@ class ControlsLayout {
   late final List<Offset> potions;
   late final double potionR;
   late final Offset interact;
+  late final Offset probe;
+  late final double probeR;
   late final Offset cancel;
   late final Rect minimap;
 
@@ -47,6 +49,9 @@ class ControlsLayout {
         Offset(284 * u + i * 50 * u, size.height - 32 * u)
     ];
     interact = attack + Offset(-170 * u, -150 * u);
+    // Echo probe: the Wild Rift ward slot, left of the ability arc.
+    probe = attack + Offset(-196 * u, -64 * u);
+    probeR = 21 * u;
     cancel = Offset(size.width - 250 * u, 70 * u);
     final side = 128 * u; // same rect as the HUD minimap
     minimap = Rect.fromLTWH(size.width - side - 12 * u, 10 * u, side, side);
@@ -134,6 +139,15 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         return;
       }
     }
+    if ((p - l.probe).distance <= l.probeR + 8 * l.unit) {
+      _touches[e.pointer] = _Touch(500, p, p, _now);
+      input
+        ..probeHeld = true
+        ..probeDragging = false
+        ..probeDX = 0
+        ..probeDY = 0;
+      return;
+    }
     if (c.interaction != 0 && (p - l.interact).distance <= 36 * l.unit) {
       _touches[e.pointer] = _Touch(200, p, p, _now);
       return;
@@ -192,6 +206,13 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       }
     } else if (t.role == -3) {
       _lookAt(t.pos, l);
+    } else if (t.role == 500) {
+      final d = t.pos - t.origin;
+      input
+        ..probeDragging = input.probeDragging || d.distance > 16 * l.unit
+        ..probeDX = d.dx
+        ..probeDY = d.dy
+        ..cancelHover = (t.pos - l.cancel).distance < 46 * l.unit;
     } else if (t.role >= 0 && t.role < 10) {
       final d = t.pos - t.origin;
       final dragged = d.distance > 16 * l.unit;
@@ -237,6 +258,17 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     }
     if (t.role == 200) {
       input.interact = true;
+      return;
+    }
+    if (t.role == 500) {
+      if (!cancelled && !input.cancelHover && c.me.probeCooldown <= 0) {
+        input
+          ..probeFire = true
+          ..probeManual = input.probeDragging;
+      }
+      input
+        ..probeHeld = false
+        ..cancelHover = false;
       return;
     }
     if (t.role >= 300) {
@@ -373,6 +405,39 @@ class _ControlsPainter extends CustomPainter {
         ..color = const Color(0xFF7CFF9B);
       canvas.drawArc(Rect.fromCircle(center: p, radius: l.potionR + 4 * u), -math.pi / 2,
           math.pi * 2 * (me.channelTime / me.channelTotal).clamp(0, 1), false, stroke);
+    }
+
+    // Echo probe (ward slot): radar glyph, long cooldown shown as a sweep.
+    {
+      final p = l.probe;
+      final r = l.probeR;
+      final ready = me.probeCooldown <= 0;
+      final held = c.input.probeHeld;
+      fill.color = ready ? const Color(0xE6123A44) : const Color(0xCC0E161E);
+      canvas.drawCircle(p, r * (held ? 1.08 : 1), fill);
+      stroke
+        ..strokeWidth = 2 * u
+        ..color = ready ? const Color(0xFF7FE6FF) : const Color(0x557FE6FF);
+      canvas.drawCircle(p, r * (held ? 1.08 : 1), stroke);
+      // radar: dot + two arcs facing right
+      final g = ready ? const Color(0xFFBDF8FF) : const Color(0x66BDF8FF);
+      fill.color = g;
+      canvas.drawCircle(p + Offset(-r * 0.32, 0), 2.6 * u, fill);
+      stroke
+        ..strokeWidth = 2.2 * u
+        ..strokeCap = StrokeCap.round
+        ..color = g;
+      for (final k in const [0.45, 0.8]) {
+        canvas.drawArc(Rect.fromCircle(center: p + Offset(-r * 0.32, 0), radius: r * k), -0.8, 1.6, false, stroke);
+      }
+      stroke.strokeCap = StrokeCap.butt;
+      if (!ready) {
+        final frac = (me.probeCooldown / GameConfig.probeCooldown).clamp(0.0, 1.0);
+        fill.color = const Color(0x99000000);
+        canvas.drawArc(Rect.fromCircle(center: p, radius: r), -math.pi / 2, math.pi * 2 * frac, true, fill);
+        final tp = _text.get('${me.probeCooldown.ceil()}', 11 * u, const Color(0xFFE6F7FF), weight: FontWeight.w800);
+        tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
+      }
     }
 
     // Interaction.

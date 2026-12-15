@@ -287,6 +287,16 @@ class ZoneView {
 
 class RevealView {
   double x = 0, y = 0, r = 0, remaining = 0;
+
+  /// 0 seer bloom, 1 echo probe trail.
+  int kind = 0;
+}
+
+class ProbeView {
+  double x = 0, y = 0, dirX = 1, dirY = 0;
+
+  /// Fired by our team (else an enemy wave crossing our vision).
+  bool mine = true;
 }
 
 /// Decoded snapshot as seen by one client.
@@ -326,6 +336,7 @@ class Snapshot {
   List<double> propGrow = const [];
   Map<int, double> propFuse = const {};
   final List<RevealView> reveals = [];
+  final List<ProbeView> probes = [];
   final List<GameEvent> events = [];
 
   PlayerView? player(int id) {
@@ -570,7 +581,22 @@ class SnapshotCodec {
         ..f32(z.x)
         ..f32(z.y)
         ..f32(z.r)
-        ..f32(z.remaining);
+        ..f32(z.remaining)
+        ..u8(z.kind);
+    }
+    // echo probe waves: own team's, and enemy waves passing through our vision
+    final pw = [
+      for (final pr in w.probes)
+        if (pr.team == team || Vision.pointVisible(viewers, pr.x, pr.y, 200)) pr
+    ];
+    out.u8(pw.length);
+    for (final p in pw) {
+      out
+        ..f32(p.x)
+        ..f32(p.y)
+        ..f32(p.dirX)
+        ..f32(p.dirY)
+        ..boolean(p.team == team);
     }
 
     // events
@@ -706,6 +732,15 @@ class SnapshotCodec {
     return v;
   }
 
+  /// How long an enemy team still sees [p] through a reveal.
+  static double _spotted(Player p) {
+    var m = 0.0;
+    p.teamReveal.forEach((team, t) {
+      if (team != p.team && t > m) m = t;
+    });
+    return m;
+  }
+
   static void _writeSelf(BinWriter o, Player p) {
     o
       ..u8(p.id)
@@ -728,7 +763,9 @@ class SnapshotCodec {
     o
       ..f32(p.mana)
       ..f32(p.combatTimer)
-      ..f32(p.wardCooldown);
+      ..f32(p.wardCooldown)
+      ..f32(p.probeCooldown)
+      ..f32(_spotted(p));
     for (final l in p.augLevels) {
       o.u8(l);
     }
@@ -828,7 +865,9 @@ class SnapshotCodec {
     p
       ..mana = r.f32()
       ..combatTimer = r.f32()
-      ..wardCooldown = r.f32();
+      ..wardCooldown = r.f32()
+      ..probeCooldown = r.f32()
+      ..spotted = r.f32();
     for (var i = 0; i < p.augLevels.length; i++) {
       p.augLevels[i] = r.u8();
     }
@@ -1065,7 +1104,17 @@ class SnapshotCodec {
         ..x = r.f32()
         ..y = r.f32()
         ..r = r.f32()
-        ..remaining = r.f32());
+        ..remaining = r.f32()
+        ..kind = r.u8());
+    }
+    final npw = r.u8();
+    for (var i = 0; i < npw; i++) {
+      s.probes.add(ProbeView()
+        ..x = r.f32()
+        ..y = r.f32()
+        ..dirX = r.f32()
+        ..dirY = r.f32()
+        ..mine = r.boolean());
     }
     final ne = r.u16();
     for (var i = 0; i < ne; i++) {

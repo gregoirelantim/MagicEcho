@@ -1,8 +1,8 @@
 /// Game modes.
 enum GameMode {
-  solo(teamSize: 1, maxPlayers: 10, label: 'Solo'),
-  duos(teamSize: 2, maxPlayers: 10, label: 'Duos'),
-  squads(teamSize: 5, maxPlayers: 10, label: 'Escouades'),
+  solo(teamSize: 1, maxPlayers: 15, label: 'Solo', mapSize: GameConfig.bigMapSize),
+  duos(teamSize: 2, maxPlayers: 14, label: 'Duos', mapSize: GameConfig.bigMapSize),
+  squads(teamSize: 5, maxPlayers: 15, label: 'Escouades', mapSize: GameConfig.bigMapSize),
 
   /// Short game: 6 players, smaller map, faster zone and epics.
   quick(teamSize: 1, maxPlayers: 6, label: 'Rapide', mapSize: 3700, pace: 0.5);
@@ -57,6 +57,9 @@ class GameConfig {
   static const double dt = 1 / tickRate;
 
   static const double mapSize = 5200;
+
+  /// Map side for 15-player matches (area x1.5).
+  static const double bigMapSize = 6400;
 
   /// Countdown before players can move.
   static const double startCountdown = 3;
@@ -123,6 +126,15 @@ class GameConfig {
   static const double runestoneCooldown = 45;
   static const double scanRadius = 1000;
   static const double scanDuration = 4;
+
+  // Echo probe ("sonde", the ward slot): a straight wave crossing the whole
+  // map, no damage, briefly reveals the enemies it passes near.
+  static const double probeCooldown = 75;
+  static const double probeStartCooldown = 25;
+  static const double probeSpeed = 1900;
+  static const double probeZoneSpacing = 240;
+  static const double probeZoneRadius = 300;
+  static const double probeRevealTime = 2.5;
 
   // Passive stacks
   static const double stackGate = 0.35; // min delay between two stacks

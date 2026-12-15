@@ -154,6 +154,10 @@ class Player {
   /// Égide réactive internal cooldown.
   double wardCooldown = 0;
 
+  /// Echo probe cooldown, and (client view) how long enemies still see us.
+  double probeCooldown = GameConfig.probeStartCooldown;
+  double spotted = 0;
+
   // ------------------------------------------------ progression
   double xp = 0;
   int level = 1;
@@ -386,6 +390,8 @@ class Player {
     combatTimer = o.combatTimer;
     augLevels.setAll(0, o.augLevels);
     wardCooldown = o.wardCooldown;
+    probeCooldown = o.probeCooldown;
+    spotted = o.spotted;
     xp = o.xp;
     level = o.level;
     ranks.setAll(0, o.ranks);
@@ -693,7 +699,21 @@ class RevealZone {
   final double y;
   final double r;
   double remaining;
-  RevealZone(this.team, this.x, this.y, this.r, this.remaining);
+
+  /// 0 seer bloom, 1 echo probe trail.
+  final int kind;
+  RevealZone(this.team, this.x, this.y, this.r, this.remaining, {this.kind = 0});
+}
+
+/// Echo probe wave travelling across the map.
+class ProbeWave {
+  final int id;
+  final int team;
+  final int owner;
+  double x, y;
+  final double dirX, dirY;
+  double toNextZone = 0;
+  ProbeWave(this.id, this.team, this.owner, this.x, this.y, this.dirX, this.dirY);
 }
 
 /// Shrinking zone state.
