@@ -181,7 +181,8 @@ class Heroes {
       kind: PassiveKind.chill,
       name: 'Cœur de givre',
       description:
-          'Chaque sort touché ajoute un Givre (-12 % vitesse par cumul). À 3 Givres, la cible est gelée 1 s.',
+          'Chaque sort touché ajoute un Givre (-12 % vitesse par cumul) ; ses attaques de base, 1 Givre au plus. '
+          'À 3 Givres, la cible est gelée 1 s.',
       a: 0.12, // slow per stack
       b: 3, // stack duration
       c: 1.0, // freeze duration

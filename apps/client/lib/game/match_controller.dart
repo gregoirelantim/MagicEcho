@@ -632,8 +632,8 @@ class MatchController extends ChangeNotifier {
   }
 
   /// Aim vector towards the best target for [slot]: the locked enemy, else
-  /// the enemy hero in reach picked by the player's priority (lowest HP by
-  /// default), else a jungle monster, else straight ahead.
+  /// the enemy hero in reach picked by the player's priority (nearest, sticky
+  /// on the current target, by default), else a jungle monster, else ahead.
   (double, double) _autoAim(int slot) {
     final me = session.predicted;
     final s = spellFor(slot);
@@ -678,11 +678,22 @@ class MatchController extends ChangeNotifier {
   (double, double) _aimAt(int slot, _Target t) {
     final s = spellFor(slot);
     var dx = t.x - session.selfX, dy = t.y - session.selfY;
-    if (s.speed > 0 && t.speed > 0) {
+    if (t.speed > 0) {
+      // Projectiles: lead by travel time; delayed ground spells: by delay.
       final d = math.sqrt(dx * dx + dy * dy);
-      final lead = d / s.speed * 0.75;
+      final lead = s.speed > 0
+          ? d / s.speed * 0.75
+          : (s.targetsPoint && s.delay > 0 ? s.delay * 0.6 : 0.0);
       dx += t.moveX * t.speed * lead;
       dy += t.moveY * t.speed * lead;
+      if (s.targetsPoint) {
+        // Keep the point inside cast range.
+        final l = math.sqrt(dx * dx + dy * dy), r = spellRange(s);
+        if (l > r && l > 0) {
+          dx *= r / l;
+          dy *= r / l;
+        }
+      }
     }
     return (dx, dy);
   }
@@ -703,7 +714,10 @@ class MatchController extends ChangeNotifier {
           switch (Settings.targetPriority) {
             1 => t.hp / math.max(1, t.maxHp) * 1000,
             2 => d,
-            _ => t.hp,
+            // Auto: nearest, sticking to whoever I am hitting, finishing
+            // low enemies.
+            _ => d * (t.id == _lastHitId && time - _lastHitAt < 3 ? 0.5 : 1) -
+                (t.hp < t.maxHp * 0.25 ? 150 : 0),
           };
       if (score < bestScore) {
         bestScore = score;
@@ -965,9 +979,15 @@ class MatchController extends ChangeNotifier {
   /// Who took me down and how (set when I am downed or eliminated).
   DeathRecap? recap;
 
+  /// Last enemy I damaged (auto-target stickiness).
+  int _lastHitId = -1;
+  double _lastHitAt = -99;
+
   void _record(GameEvent e) {
     if (e.type != EventType.damage) return;
     if (e.b == myId && e.a != myId && e.value > 0) {
+      _lastHitId = e.a;
+      _lastHitAt = time;
       dealtBySpell[e.extra] = (dealtBySpell[e.extra] ?? 0) + e.value;
       dealtTotal += e.value;
       if (training) {

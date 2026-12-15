@@ -1362,8 +1362,8 @@ class World implements CastSink {
       case PassiveKind.chill:
         if (t.chillGate > 0 || t.chillImmune > 0) return;
         t.chillGate = GameConfig.stackGate;
-        // Glacius: basics chill up to 2 stacks; the freeze needs a spell.
-        if (_isBasic(src, spell) && t.chillStacks >= PassiveDef.maxStacks - 1) {
+        // Glacius: basics chill 1 stack at most; more needs spells.
+        if (_isBasic(src, spell) && t.chillStacks >= 1) {
           t.chillTimer = passive.b;
           return;
         }
@@ -1503,6 +1503,7 @@ class World implements CastSink {
       }
     }
     amt *= 1 - t.hero.damageReduction;
+    if (src != null) amt *= 1 - Levels.resistPerLevel * (t.level - 1);
     if (t.veilArmorTimer > 0) amt *= 0.65;
     if (t.epicBuff[0] > 0) amt *= 0.9;
     if (t.transformed) amt *= 1 - Spells.wildForm.amount2;

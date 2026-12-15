@@ -1510,9 +1510,9 @@ class TargetPrioritySelector extends StatefulWidget {
 }
 
 class _TargetPrioritySelectorState extends State<TargetPrioritySelector> {
-  static const _options = [(0, 'PV LES + BAS'), (1, '% PV LE + BAS'), (2, 'LE + PROCHE')];
+  static const _options = [(0, 'AUTO'), (1, '% PV LE + BAS'), (2, 'LE + PROCHE')];
   static const _help = [
-    'Vise l\'ennemi qui a le moins de PV : idéal pour achever.',
+    'Vise l\'ennemi le plus proche, reste sur celui que tu frappes et achève les ennemis presque morts.',
     'Vise l\'ennemi le plus entamé en proportion de sa vie.',
     'Vise l\'ennemi le plus proche de toi.',
   ];

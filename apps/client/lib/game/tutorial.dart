@@ -260,6 +260,8 @@ class TutorialDirector {
           ..equip[ItemCategory.armor.index] = Items.indexOf(Items.robe)
           ..augLevels[Items.augVamp.aug] = 1
           ..augLevels[Items.augHaste.aug] = 1;
+        // Early kills drop few orbs now: the kill completes the first choice.
+        me.orbs = math.max(me.orbs, me.orbsNeeded - 1);
       case 8:
         me.hp = me.maxHp * 0.45;
         _drop(Items.healPotion, math.cos(me.aim) * 90, math.sin(me.aim) * 90);

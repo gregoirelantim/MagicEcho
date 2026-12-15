@@ -189,8 +189,11 @@ class Levels {
   }
 
   /// Max HP and damage gained per level above 1.
-  static const double hpPerLevel = 0.04;
-  static const double damagePerLevel = 0.02;
+  static const double hpPerLevel = 0.08;
+  static const double damagePerLevel = 0.05;
+
+  /// Damage from heroes reduced per level above 1 (armor-like).
+  static const double resistPerLevel = 0.01;
 
   /// Spell ranks and ultimate ranks (0 = not learned yet).
   static const int maxSpellRank = 3;
