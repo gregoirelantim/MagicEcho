@@ -19,7 +19,9 @@ class ItemStats {
   double monsterReward = 0; // gold and XP from monsters
   double execute = 0; // bonus damage to heroes under 40 % HP
   double regenOutOfCombat = 0; // HP/s
-  double lowHpShield = 0; // shield under 40 % HP (40 s cooldown)
+  double lowHpShield = 0; // shield under 40 % HP, fraction of max HP
+  double immolate = 0; // in combat: max HP fraction per second to enemies around
+  double hpOnHit = 0; // basic attacks: + max HP fraction
   double firstHitReduction = 0; // first hero hit taken out of combat
   double speedOutOfCombat = 0;
   double ultCooldown = 0; // seconds
@@ -30,6 +32,7 @@ class ItemStats {
     power = hp = speed = haste = reduction = lifesteal = range = crit = 0;
     mana = manaRegen = monsterDamage = monsterReward = execute = 0;
     regenOutOfCombat = lowHpShield = firstHitReduction = speedOutOfCombat = ultCooldown = 0;
+    immolate = hpOnHit = 0;
     secondWind = false;
     blink = false;
   }
@@ -50,6 +53,8 @@ class ItemStats {
     execute += d.execute;
     regenOutOfCombat += d.regenOutOfCombat;
     lowHpShield += d.lowHpShield;
+    immolate += d.immolate;
+    hpOnHit += d.hpOnHit;
     firstHitReduction += d.firstHitReduction;
     speedOutOfCombat += d.speedOutOfCombat;
     ultCooldown += d.ultCooldown;
@@ -74,6 +79,7 @@ class ShopItemDef {
   final double power, hp, speed, haste, reduction, lifesteal, range, crit;
   final double mana, manaRegen, monsterDamage, monsterReward, execute;
   final double regenOutOfCombat, lowHpShield, firstHitReduction, speedOutOfCombat, ultCooldown;
+  final double immolate, hpOnHit;
   final bool secondWind, blink;
 
   /// Icon colour (ARGB) and glyph kind for the client.
@@ -104,6 +110,8 @@ class ShopItemDef {
     this.firstHitReduction = 0,
     this.speedOutOfCombat = 0,
     this.ultCooldown = 0,
+    this.immolate = 0,
+    this.hpOnHit = 0,
     this.secondWind = false,
     this.blink = false,
     required this.color,
@@ -204,23 +212,25 @@ class ShopItems {
   static const runicCuirass = ShopItemDef(
       id: 'runic_cuirass',
       name: 'Cuirasse runique',
-      unique: 'Sous 40 % de PV : bouclier de 180 (toutes les 40 s).',
+      unique: 'Sous 40 % de PV : bouclier de 15 % de tes PV max (toutes les 30 s). '
+          'Tes attaques de base infligent +2 % de tes PV max.',
       cost: 220,
       from: ['plate', 'crystal'],
       reduction: 0.12,
-      hp: 150,
-      lowHpShield: 180,
+      hp: 200,
+      lowHpShield: 0.15,
+      hpOnHit: 0.02,
       color: 0xFF6FA8FF,
       glyph: ItemGlyph.cuirass);
   static const watcherCloak = ShopItemDef(
       id: 'watcher_cloak',
-      name: 'Manteau du veilleur',
-      unique: 'Hors combat, le premier coup d\'un héros inflige -40 % et ne peut pas rendre muet.',
+      name: 'Manteau de braise',
+      unique: 'En combat, brûle les ennemis autour de toi (220) : 2,5 % de tes PV max par seconde.',
       cost: 200,
-      from: ['plate', 'boots'],
-      reduction: 0.08,
-      speed: 0.06,
-      firstHitReduction: 0.4,
+      from: ['crystal', 'plate'],
+      reduction: 0.06,
+      hp: 260,
+      immolate: 0.025,
       color: 0xFF8C7BFF,
       glyph: ItemGlyph.cloak);
   static const stormBoots = ShopItemDef(
@@ -311,7 +321,7 @@ class ShopItems {
   static const double blinkCooldown = 50;
 
   /// Low-HP shield cooldown.
-  static const double shieldCooldown = 40;
+  static const double shieldCooldown = 30;
 
   /// Selling refunds this share of the total price.
   static const double sellRefund = 0.6;

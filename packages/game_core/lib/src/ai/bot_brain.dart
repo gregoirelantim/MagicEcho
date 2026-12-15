@@ -320,13 +320,11 @@ class BotBrain {
         }
       }
     }
-    // Shop (out of combat): follow the hero's default build, then potions.
+    // Shop (out of combat): follow the hero's default build.
     if (me.combatTimer <= 0 && !me.downed && rng.chance(0.25)) {
       final next = ShopItems.nextFor(_build ??= ShopItems.defaultBuild(me.hero.index), me.inv, me.gold);
       if (next != null && ShopItems.costFor(next, me.inv) <= me.gold && ShopItems.canHold(next, me.inv)) {
         inp.buy = next.index + 1;
-      } else if (me.potionCount < ShopItems.maxPotions && me.gold >= ShopItems.healPotionCost + 400) {
-        inp.buy = ShopItems.buyHeal;
       }
     }
     if (me.augChoices.isNotEmpty && rng.chance(0.05)) {

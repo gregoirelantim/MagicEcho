@@ -116,12 +116,21 @@ void main() {
       tick(0.1);
       final campX = t.targetX!, campY = t.targetY!;
       final reach2 = math.min(160.0, me.hero.basic.range * 0.6 + 30);
+      var focus = -1;
       expect(
-          waitStep(7, 90, () {
+          waitStep(7, 150, () {
+            // One monster at a time (switching every frame leaves the
+            // queued swing aimed at the other one).
             Monster? m;
             for (final o in t.w.monsters) {
-              if (dist2(o.x, o.y, campX, campY) > 700 * 700) continue;
-              if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+              if (o.id == focus) m = o;
+            }
+            if (m == null) {
+              for (final o in t.w.monsters) {
+                if (dist2(o.x, o.y, campX, campY) > 700 * 700) continue;
+                if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+              }
+              focus = m?.id ?? -1;
             }
             if (m == null) {
               goTo(campX, campY);
@@ -153,42 +162,29 @@ void main() {
           reason: 'shop');
       expect(me.itemCount, 1);
 
-      // Potion: pick it up, then drink.
-      expect(
-          waitStep(9, 10, () {
-            final slot = me.consumables.indexOf(Items.indexOf(Items.healPotion));
-            if (slot >= 0) {
-              c.input.use = slot;
-            } else if (t.targetX != null) {
-              goTo(t.targetX!, t.targetY!);
-            }
-          }),
-          isTrue,
-          reason: 'potion');
-
       // Chest, then its gold pile (often picked up on the way).
       final gold0 = me.gold;
       expect(
-          waitStep(10, 6, () {
+          waitStep(9, 6, () {
             if (t.targetX == null) return;
             goTo(t.targetX!, t.targetY!, back: 60);
             c.input.interact = true;
           }),
           isTrue,
           reason: 'chest');
-      expect(waitStep(11, 16, () {
+      expect(waitStep(10, 16, () {
         if (t.targetX != null) goTo(t.targetX!, t.targetY!);
       }), isTrue, reason: 'chest gold');
       expect(me.gold, greaterThan(gold0 + 10), reason: 'chest gold pile');
 
       // Bush.
-      expect(waitStep(12, 3, () {
+      expect(waitStep(11, 3, () {
         if (t.targetX != null) goTo(t.targetX!, t.targetY!);
       }), isTrue, reason: 'bush');
 
       // Runestone.
       expect(
-          waitStep(13, 6, () {
+          waitStep(12, 6, () {
             if (t.targetX == null) return;
             goTo(t.targetX!, t.targetY!, back: 80);
             c.input.interact = true;
@@ -198,7 +194,7 @@ void main() {
 
       // Final fight.
       expect(
-          waitStep(14, 60, () {
+          waitStep(13, 60, () {
             goTo(t.dummyB.x, t.dummyB.y, back: reach);
             attack();
           }),
@@ -328,5 +324,5 @@ void chapterTwo() {
 }
 
 class TutorialDirectorSteps {
-  static const last = 15;
+  static const last = 14;
 }

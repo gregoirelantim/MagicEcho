@@ -369,18 +369,6 @@ class _ShopPanelState extends State<ShopPanel> {
               }));
     }
 
-    Widget potion(int code) {
-      final cost = code == ShopItems.buyHeal ? ShopItems.healPotionCost : ShopItems.shieldPotionCost;
-      return ShopTile(code,
-          size: t,
-          selected: !_inv && _sel == code,
-          dim: cost > me.gold,
-          label: '$cost',
-          onTap: () => setState(() {
-                _sel = code;
-                _inv = false;
-              }));
-    }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -428,11 +416,9 @@ class _ShopPanelState extends State<ShopPanel> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       section('BUILD CONSEILLÉ (modifiable avant la partie, onglet BUILD)', [for (final i in build) tile(i)]),
                       section('OBJETS', [for (final d in ShopItems.completed) tile(d.index)]),
-                      section('COMPOSANTS ET POTIONS', [
+                      section('COMPOSANTS', [
                         for (final d in ShopItems.all)
                           if (d.component) tile(d.index),
-                        potion(ShopItems.buyHeal),
-                        potion(ShopItems.buyShield),
                       ]),
                     ]),
                   ),

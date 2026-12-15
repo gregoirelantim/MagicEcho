@@ -623,7 +623,8 @@ class _ControlsPainter extends CustomPainter {
     }
 
     // Potions.
-    for (var i = 0; i < 3; i++) {
+    // No consumables in the game any more: slots only show if one exists.
+    for (var i = 0; i < 3 && me.potionCount > 0; i++) {
       final item = me.consumables[i];
       final p = l.potions[i];
       fill.color = const Color(0x99101820);
