@@ -1410,6 +1410,15 @@ class World implements CastSink {
           events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 0));
         }
       }
+      // Ability-empowered basic attack (Wild Rift style).
+      if (basic && src.empowerCharges > 0 && src.empowerTimer > 0 && src.empowerSpell >= 0) {
+        final e = Spells.byIndex(src.empowerSpell);
+        amt *= 1 + e.empowerBasic;
+        src.empowerCharges--;
+        if (src.empowerCharges <= 0) src.empowerTimer = 0;
+        if (e.empowerSlow > 0) _applyEffect(src, t, StatusEffect.slow, e.empowerSlow, e.empowerSlowTime);
+        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: amt, extra: 3));
+      }
       // Glacius: +20% to frozen targets.
       if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;
       // 61: Umbra's opener is reserved for the basic attack (a Kunai does not

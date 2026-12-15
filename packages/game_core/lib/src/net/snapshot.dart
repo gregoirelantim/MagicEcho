@@ -787,7 +787,11 @@ class SnapshotCodec {
       ..f32(p.stepMarkTimer)
       ..f32(p.stepMarkX)
       ..f32(p.stepMarkY)
-      ..f32(p.healPotionCooldown);
+      ..f32(p.healPotionCooldown)
+      ..f32(p.lungeCooldown)
+      ..f32(p.empowerTimer)
+      ..u8(p.empowerCharges)
+      ..i8(p.empowerSpell);
     for (final l in p.augLevels) {
       o.u8(l);
     }
@@ -900,7 +904,11 @@ class SnapshotCodec {
       ..stepMarkTimer = r.f32()
       ..stepMarkX = r.f32()
       ..stepMarkY = r.f32()
-      ..healPotionCooldown = r.f32();
+      ..healPotionCooldown = r.f32()
+      ..lungeCooldown = r.f32()
+      ..empowerTimer = r.f32()
+      ..empowerCharges = r.u8()
+      ..empowerSpell = r.i8();
     for (var i = 0; i < p.augLevels.length; i++) {
       p.augLevels[i] = r.u8();
     }

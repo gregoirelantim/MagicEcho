@@ -141,6 +141,14 @@ class SpellDef {
   /// Telegraph: the spell fires this long after the button (hard CC).
   final double windup;
 
+  /// Wild Rift-style empowered basics granted by this ability: +damage
+  /// fraction on the next [empowerCharges] basic attacks within 3 s, and a
+  /// slow (power, seconds) on those hits.
+  final double empowerBasic;
+  final int empowerCharges;
+  final double empowerSlow;
+  final double empowerSlowTime;
+
   /// Heal: radius and lifetime of the temporary bush it grows.
   final double bushRadius;
   final double bushDuration;
@@ -188,6 +196,10 @@ class SpellDef {
     this.chargeRange = 0,
     this.lunge = 0,
     this.windup = 0,
+    this.empowerBasic = 0,
+    this.empowerCharges = 1,
+    this.empowerSlow = 0,
+    this.empowerSlowTime = 0,
     this.bushRadius = 0,
     this.bushDuration = 0,
     this.silence = 0,
@@ -382,17 +394,13 @@ class Spells {
   static const shadowBlade = SpellDef(
     id: 'shadow_blade',
     name: "Lame d'ombre",
-    description: 'Attaque de mêlée rapide qui bondit vers la cible, ralentit (−30 %) et vole 12 % des dégâts. Dans le dos : +50 %.',
+    description: 'Attaque de mêlée rapide qui vole 12 % des dégâts. Dans le dos : +50 %.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.45,
     range: 100,
     angle: 120 * math.pi / 180,
     damage: 98,
-    lunge: 85,
-    effect: StatusEffect.slow,
-    effectPower: 0.3,
-    effectDuration: 1.0,
     lifeSteal: 0.12,
   );
   static const shadowStep = SpellDef(
@@ -407,6 +415,9 @@ class Spells {
     range: 360,
     radius: 30,
     recast: 3,
+    empowerBasic: 0.6,
+    empowerSlow: 0.4,
+    empowerSlowTime: 1.2,
   );
   static const veil = SpellDef(
     id: 'veil',
@@ -444,17 +455,13 @@ class Spells {
   static const hammerSwing = SpellDef(
     id: 'hammer_swing',
     name: 'Coup de marteau',
-    description: 'Large coup de marteau qui bondit vers la cible et ralentit (−20 %). À 3 runes : onde de choc étourdissante.',
+    description: 'Large coup de marteau. À 3 runes : onde de choc étourdissante.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.8,
     range: 110,
     angle: 140 * math.pi / 180,
     damage: 90,
-    lunge: 55,
-    effect: StatusEffect.slow,
-    effectPower: 0.15,
-    effectDuration: 0.8,
   );
   static const runicCharge = SpellDef(
     id: 'runic_charge',
@@ -484,6 +491,10 @@ class Spells {
     duration: 3,
     angle: 125 * math.pi / 180,
     amount2: 0.3,
+    empowerBasic: 0.4,
+    empowerCharges: 2,
+    empowerSlow: 0.25,
+    empowerSlowTime: 1.0,
   );
   static const earthquake = SpellDef(
     id: 'earthquake',

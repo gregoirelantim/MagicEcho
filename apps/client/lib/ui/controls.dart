@@ -543,6 +543,19 @@ class _ControlsPainter extends CustomPainter {
       if (faded) canvas.restore();
     }
 
+    // Empowered basic ready (ability buff): pulsing aura on the attack button.
+    if (me.empowerCharges > 0 && me.empowerTimer > 0) {
+      final pulse = 0.5 + 0.5 * math.sin(c.time * 10);
+      final aura = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (4 + 3 * pulse) * u
+        ..color = Color.fromRGBO(140, 246, 255, 0.55 + 0.35 * pulse);
+      canvas.drawCircle(l.attack, l.attackR + 6 * u, aura);
+      if (me.empowerCharges > 1) {
+        final tp = _text.get('×${me.empowerCharges}', 11 * u, const Color(0xFFBDF8FF), weight: FontWeight.w800);
+        tp.paint(canvas, l.attack + Offset(l.attackR * 0.55, -l.attackR - 4 * u));
+      }
+    }
     button(l.attack, l.attackR, 0);
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;

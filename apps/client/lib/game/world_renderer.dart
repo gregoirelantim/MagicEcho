@@ -1879,6 +1879,7 @@ class WorldRenderer implements EventListener, CastSink {
           final (label, col) = switch (e.extra) {
             1 => ('BRUT !', const Color(0xFFFFFFFF)),
             2 => ('DANS LE DOS !', const Color(0xFFE08CFF)),
+            3 => ('RENFORCÉ !', const Color(0xFF8CF6FF)),
             _ => ('CRITIQUE !', const Color(0xFFFFB020)),
           };
           _float(label, e.x, e.y - 34, col, size: e.extra == 2 ? 16 : 15, life: 1.0);

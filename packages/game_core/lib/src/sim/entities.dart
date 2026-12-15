@@ -176,6 +176,14 @@ class Player {
   /// Ranged basic attacks slow the attacker briefly (no free kiting).
   double attackSlowTimer = 0;
 
+  /// Melee basics hop to the target only once per engagement.
+  double lungeCooldown = 0;
+
+  /// Empowered basic attacks granted by an ability (see SpellDef.empowerBasic).
+  double empowerTimer = 0;
+  int empowerCharges = 0;
+  int empowerSpell = -1;
+
   /// Telegraphed spell being prepared (see SpellDef.windup).
   double windupTimer = 0;
   int windupSlot = -1;
@@ -423,6 +431,10 @@ class Player {
   void copyFrom(Player o) {
     underdogTimer = o.underdogTimer;
     attackSlowTimer = o.attackSlowTimer;
+    lungeCooldown = o.lungeCooldown;
+    empowerTimer = o.empowerTimer;
+    empowerCharges = o.empowerCharges;
+    empowerSpell = o.empowerSpell;
     windupTimer = o.windupTimer;
     windupSlot = o.windupSlot;
     windupAimX = o.windupAimX;

@@ -141,6 +141,11 @@ class PlayerSim {
     }
     if (p.probeCooldown > 0) p.probeCooldown = math.max(0, p.probeCooldown - dt);
     if (p.underdogTimer > 0) p.underdogTimer = math.max(0, p.underdogTimer - dt);
+    if (p.lungeCooldown > 0) p.lungeCooldown = math.max(0, p.lungeCooldown - dt);
+    if (p.empowerTimer > 0) {
+      p.empowerTimer -= dt;
+      if (p.empowerTimer <= 0) p.empowerCharges = 0;
+    }
     if (p.attackSlowTimer > 0) p.attackSlowTimer = math.max(0, p.attackSlowTimer - dt);
     if (p.ccResistTimer > 0) p.ccResistTimer = math.max(0, p.ccResistTimer - dt);
     if (p.healPotionCooldown > 0) p.healPotionCooldown = math.max(0, p.healPotionCooldown - dt);
@@ -250,6 +255,12 @@ class PlayerSim {
     p.castAnim = 0;
     p.castSlot = slot;
     p.revealTimer = GameConfig.castRevealTime;
+    if (spell.empowerBasic > 0) {
+      p
+        ..empowerTimer = 3
+        ..empowerCharges = spell.empowerCharges
+        ..empowerSpell = spell.index;
+    }
     if (p.channel == Channel.potion) p.channel = Channel.none;
 
     final keepsStealth =
@@ -333,9 +344,11 @@ class PlayerSim {
       case SpellKind.barrier:
         p.barrierTimer = spell.duration;
       case SpellKind.melee:
-        if (spell.lunge > 0) {
-          // Hop towards the aimed target, stopping at contact range.
-          final step = len >= 1 ? math.min(spell.lunge, math.max(0.0, len - p.radius - 34)) : spell.lunge * 0.5;
+        if (spell.lunge > 0 && p.lungeCooldown <= 0) {
+          // Hop towards the aimed target, stopping at contact range; only the
+          // opening hit of an engagement hops (then 2.5-3 s cooldown).
+          final step = len >= 1 ? math.min(spell.lunge, math.max(0.0, len - p.radius - 34)) : 0.0;
+          if (step > 8) p.lungeCooldown = spell.cooldown < 0.6 ? 2.5 : 3.0;
           final (nx, ny) = col.resolve(
               p.x + dirX * step, p.y + dirY * step, p.radius);
           p.x = nx;
