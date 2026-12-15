@@ -27,8 +27,8 @@ const double kViewHeight = 720;
 
 /// Heroes and monsters are drawn bigger than their colliders (like MOBA
 /// models standing up over their hitbox): readable at a glance on a phone.
-const double kHeroArtScale = 1.9;
-const double kMonsterArtScale = 1.6;
+const double kHeroArtScale = 1.7;
+const double kMonsterArtScale = 1.45;
 
 /// Extra height of the overhead bars / floating texts for the bigger art.
 const double kHeadLift = (kHeroArtScale - 1) * 46;

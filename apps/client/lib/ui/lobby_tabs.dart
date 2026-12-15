@@ -1991,6 +1991,14 @@ final List<_GuideEntry> _guide = [
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
   ),
   _GuideEntry(
+    'Vie',
+    'Après ${GameConfig.hpRegenDelay.round()} s sans subir de dégâts, ta vie se régénère toute seule '
+        '(${(GameConfig.hpRegenRate * 100).toStringAsFixed(1).replaceAll('.', ',')} % de tes PV max par seconde). '
+        'Décroche d\'un combat pour te refaire une santé.',
+    const Color(0xFF5CDC6A),
+    art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.augRegen)),
+  ),
+  _GuideEntry(
     'Farmer ou combattre ?',
     "En début de partie, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
         "des niveaux. Dès ${GameConfig.clock(GameConfig.midGameStart)}, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "

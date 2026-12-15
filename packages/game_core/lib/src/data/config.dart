@@ -90,6 +90,11 @@ class GameConfig {
   /// No damage dealt/taken for this long = out of combat (regeneration).
   static const double outOfCombatDelay = 4;
 
+  /// Base health regeneration (every hero): starts after this many seconds
+  /// without taking damage, heals this fraction of max HP per second.
+  static const double hpRegenDelay = 5;
+  static const double hpRegenRate = 0.008;
+
   /// Global multiplier on player damage to monsters.
   static const double damageScale = 0.7;
 

@@ -1115,9 +1115,12 @@ class World implements CastSink {
           }
         }
         p.ult = math.min(100, p.ult + p.ultRate * dt);
-        final regen = p.augValue(Items.augRegen) + p.items.regenOutOfCombat;
-        if (regen > 0 && time - p.lastDamageTime > GameConfig.outOfCombatDelay && p.hp < p.maxHp) {
-          p.hp = math.min(p.maxHp, p.hp + regen * dt);
+        if (p.hp < p.maxHp) {
+          final calm = time - p.lastDamageTime;
+          var regen = 0.0;
+          if (calm > GameConfig.hpRegenDelay) regen += p.maxHp * GameConfig.hpRegenRate;
+          if (calm > GameConfig.outOfCombatDelay) regen += p.augValue(Items.augRegen) + p.items.regenOutOfCombat;
+          if (regen > 0) p.hp = math.min(p.maxHp, p.hp + regen * dt);
         }
       }
     }
