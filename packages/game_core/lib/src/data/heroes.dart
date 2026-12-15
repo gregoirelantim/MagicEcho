@@ -406,7 +406,7 @@ class Heroes {
     description:
         'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
     maxHp: 980,
-    speed: 244,
+    speed: 196,
     vision: 460,
     passive: PassiveDef(
       kind: PassiveKind.trophies,
@@ -442,7 +442,7 @@ class Heroes {
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
     maxHp: 1600,
-    speed: 238,
+    speed: 192,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.jailer,
@@ -475,7 +475,7 @@ class Heroes {
     description:
         'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
     maxHp: 1160,
-    speed: 250,
+    speed: 198,
     vision: 440,
     passive: PassiveDef(
       kind: PassiveKind.ricochet,
@@ -509,7 +509,7 @@ class Heroes {
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
     maxHp: 1300,
-    speed: 246,
+    speed: 198,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.bloodrage,
@@ -544,7 +544,7 @@ class Heroes {
     description:
         'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
     maxHp: 980,
-    speed: 240,
+    speed: 193,
     vision: 450,
     passive: PassiveDef(
       kind: PassiveKind.voidEcho,

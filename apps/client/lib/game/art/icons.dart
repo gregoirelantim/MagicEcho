@@ -1614,6 +1614,11 @@ class SpellIcons {
     _Pal(0xFF152624, 0xFF060A09, 0xFF3FE8D8, 0xFFD0FFF8, 0xFFAA7E4A), // Brann: teal runes / bronze
     _Pal(0xFF11252C, 0xFF05090C, 0xFFA8E8FF, 0xFFFFFFFF, 0xFFC4CCD4), // Kael: starlight / silver
     _Pal(0xFF262028, 0xFF08070A, 0xFFE05A9A, 0xFFFFD6EA, 0xFF6E6A74), // Vesper: ash smoke / rose illusion
+    _Pal(0xFF2A2012, 0xFF0A0805, 0xFFE8C36A, 0xFFFFF2CC, 0xFF8A5A2B), // Hakon: amber / leather
+    _Pal(0xFF2A1A16, 0xFF0A0606, 0xFFFF7A2A, 0xFFFFE0B8, 0xFF6A6466), // Morga: forge ember / iron
+    _Pal(0xFF2A2410, 0xFF0A0904, 0xFF5CF0FF, 0xFFE8FFFF, 0xFFC89A3A), // Rikko: cyan spark / brass
+    _Pal(0xFF2E1214, 0xFF0C0506, 0xFFE0303A, 0xFFFFD0C8, 0xFF8A7E74), // Vhar: blood / ash
+    _Pal(0xFF141A36, 0xFF05060E, 0xFF8C9CFF, 0xFFF0F2FF, 0xFFE8C060), // Nyx: void blue / gold
   ];
   static const _Pal _neutral = _Pal(0xFF18242A, 0xFF06080A, 0xFF5CF2E6, 0xFFE6FFFC, 0xFF8A949E);
 

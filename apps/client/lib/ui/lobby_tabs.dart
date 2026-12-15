@@ -153,20 +153,29 @@ class HeroesTab extends StatelessWidget {
         Expanded(
           child: LayoutBuilder(builder: (context, c) {
             final gap = 8 * u;
-            final w = (c.maxWidth - gap * (n - 1)) / n;
-            return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (var i = 0; i < n; i++) ...[
-                if (i > 0) SizedBox(width: gap),
-                SizedBox(
-                  width: w,
-                  child: _HeroCard(
-                    u: u,
-                    hero: i,
-                    selected: i == Settings.hero,
-                    locked: prof != null && !prof.owns(i),
-                    onTap: () => onDetail(i),
-                  ),
-                ),
+            // One row up to 7 heroes, then two rows.
+            final rows = n > 7 ? 2 : 1;
+            final per = (n + rows - 1) ~/ rows;
+            final w = (c.maxWidth - gap * (per - 1)) / per;
+            Widget row(int from) => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (var i = from; i < math.min(n, from + per); i++) ...[
+                    if (i > from) SizedBox(width: gap),
+                    SizedBox(
+                      width: w,
+                      child: _HeroCard(
+                        u: u,
+                        hero: i,
+                        selected: i == Settings.hero,
+                        locked: prof != null && !prof.owns(i),
+                        onTap: () => onDetail(i),
+                      ),
+                    ),
+                  ],
+                ]);
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var r = 0; r < rows; r++) ...[
+                if (r > 0) SizedBox(height: gap),
+                Expanded(child: row(r * per)),
               ],
             ]);
           }),
@@ -1952,7 +1961,8 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'Passifs & ultimes',
-    'Chaque héros a un passif unique : brûlure, gel, sève, exécution, runes, tir lointain, camouflage. '
+    'Chaque héros a un passif unique : brûlure, gel, sève, exécution, runes, tir lointain, camouflage, '
+        'trophées, geôlier, ricochet, rage de sang, écho du vide. '
         "Les trois sorts sont connus dès le départ ; l'ultime se débloque au niveau ${Levels.ultRankLevel(1)}. "
         'Son délai en secondes raccourcit quand tu infliges ou subis des dégâts.',
     const Color(0xFFFF9F43),
