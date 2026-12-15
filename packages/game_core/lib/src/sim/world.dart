@@ -169,7 +169,8 @@ class World implements CastSink {
 
   /// Shop purchase (or sale) from [PlayerInput.buy]; out of combat only.
   void _shop(Player p, int code) {
-    if (code == 0 || !p.active || !started || ended) return;
+    // Also while waiting to respawn (the natural moment to shop).
+    if (code == 0 || !started || ended || p.downed || (!p.alive && !p.respawning)) return;
     if (code < 0) {
       final slot = -code - 1;
       if (slot >= ShopItems.slots || p.inv[slot] < 0) return;
@@ -180,7 +181,7 @@ class World implements CastSink {
       p.hp = math.min(p.hp, p.maxHp);
       return;
     }
-    if (p.combatTimer > 0) return;
+    if (p.alive && p.combatTimer > 0) return;
     if (code == ShopItems.buyHeal || code == ShopItems.buyShield) {
       final cost = code == ShopItems.buyHeal ? ShopItems.healPotionCost : ShopItems.shieldPotionCost;
       final slot = p.consumables.indexOf(-1);
@@ -1652,9 +1653,10 @@ class World implements CastSink {
     if (t.hp <= 0 && !t.downed && (t.has(Items.relicSecondWind) || t.items.secondWind) && !t.secondWindUsed) {
       t
         ..secondWindUsed = true
-        ..hp = 1
+        ..hp = t.maxHp * 0.15
+        ..shield = math.max(t.shield, 200)
         ..veilArmorTimer = 1.5;
-      events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y));
+      events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y, value: 1));
     }
     if (t.hp <= 0) {
       _onZeroHp(t, src);

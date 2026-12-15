@@ -581,7 +581,7 @@ class MatchController extends ChangeNotifier {
   /// Was this lastStand event the Second souffle relic (left at 1 HP)
   /// rather than the spare life conversion?
   static bool secondWind(Player me) =>
-      (me.augLevels[Items.relicSecondWind.aug] > 0 || me.items.secondWind) && me.hp < me.maxHp * 0.15;
+      (me.augLevels[Items.relicSecondWind.aug] > 0 || me.items.secondWind) && me.hp < me.maxHp * 0.2;
 
   /// Skill point spending order of "Améliorer automatiquement": the
   /// ultimate first, then spell 1, spell 2, spell 3 (-1: nothing to buy).
@@ -1097,7 +1097,7 @@ class MatchController extends ChangeNotifier {
         }
       case EventType.lastStand:
         if (e.a == myId) {
-          if (secondWind(session.predicted)) {
+          if (e.value >= 1 || secondWind(session.predicted)) {
             _showBanner('SECOND SOUFFLE !', 2.2);
             _push('Second souffle : un coup mortel évité', 0xFF7FE3FF);
           } else {

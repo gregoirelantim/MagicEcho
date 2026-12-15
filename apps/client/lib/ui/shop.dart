@@ -144,6 +144,9 @@ String goldText(double g) {
 
 /// In-match shop HUD (left side): gold, quick buy of the next build item,
 /// and the button that opens the full shop.
+/// Waiting to respawn: the shop stays open (like Wild Rift at the fountain).
+bool _respawning(MatchController c) => (c.session.latest?.self?.respawnTimer ?? 0) > 0;
+
 class ShopHud extends StatefulWidget {
   /// Centre and radius of the quick-buy tile (tutorial highlight).
   static (Offset, double) quickBuy(Size size) {
@@ -199,7 +202,7 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
 
   bool get _canShop {
     final me = c.me;
-    return c.session.alive && !me.downed && me.combatTimer <= 0;
+    return _respawning(c) || (c.session.alive && !me.downed && me.combatTimer <= 0);
   }
 
   void _buy(int code) {
@@ -214,7 +217,7 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
     final size = MediaQuery.of(context).size;
     final u = (size.height / 400).clamp(0.75, 1.5);
     final me = c.me;
-    final alive = c.session.alive;
+    final alive = c.session.alive || _respawning(c);
     final next = _next();
     final cost = next == null ? 0 : ShopItems.costFor(next, me.inv);
     final ready = next != null && alive && _canShop && me.gold >= cost && ShopItems.canHold(next, me.inv);
@@ -324,7 +327,7 @@ class _ShopPanelState extends State<ShopPanel> {
       _sig = sig;
       setState(() {});
     }
-    if (!c.session.alive) widget.onClose();
+    if (!c.session.alive && !_respawning(c)) widget.onClose();
   }
 
   @override
@@ -339,7 +342,7 @@ class _ShopPanelState extends State<ShopPanel> {
     final u = (size.height / 400).clamp(0.75, 1.5);
     final me = c.me;
     final build = Settings.buildFor(me.hero.index);
-    final canShop = !me.downed && me.combatTimer <= 0;
+    final canShop = _respawning(c) || (!me.downed && me.combatTimer <= 0);
     final t = 34 * u;
 
     Widget section(String title, List<Widget> tiles) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

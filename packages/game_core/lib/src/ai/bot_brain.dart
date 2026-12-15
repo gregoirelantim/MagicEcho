@@ -121,9 +121,10 @@ class BotBrain {
       final myScore = _gearScore(me), theirScore = _gearScore(enemy);
       final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
       final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
-      final midGame = w.time > 150 || w.zone.phase > 0;
+      final midGame = w.zone.phase > 0;
       final outgeared = theirScore >= myScore + 3;
-      engage = ed < (midGame ? 360 : 150) ||
+      // Farm phase: fight only when hit, on an easy finish or far ahead.
+      engage = (midGame && ed < 360) ||
           easy ||
           (hitByThem && !(outgeared && hpFrac < 0.6)) ||
           (midGame && myScore >= theirScore - 1 && ed < 650) ||

@@ -268,7 +268,7 @@ class ShopItems {
   static const secondWind = ShopItemDef(
       id: 'second_wind',
       name: 'Second souffle',
-      unique: 'Une fois par partie, un coup mortel te laisse à 1 PV.',
+      unique: 'Une fois par partie, un coup mortel te laisse à 15 % de PV avec un bouclier de 200.',
       cost: 280,
       from: ['crystal', 'plate'],
       hp: 150,
@@ -317,8 +317,8 @@ class ShopItems {
   static const double sellRefund = 0.6;
 
   /// Potions bought in the shop (consumables): price, max carried.
-  static const int healPotionCost = 50;
-  static const int shieldPotionCost = 60;
+  static const int healPotionCost = 90;
+  static const int shieldPotionCost = 100;
   static const int maxPotions = 2;
 
   /// [PlayerInput.buy] codes: item index + 1; potions; -(slot + 1) sells.
@@ -330,10 +330,10 @@ class ShopItems {
     ['spring_staff', 'grimoire', 'golden_glass', 'golem_heart', 'second_wind'], // Pyra
     ['spring_staff', 'golden_glass', 'grimoire', 'runic_cuirass', 'second_wind'], // Glacius
     ['hunter_trophy', 'golem_heart', 'golden_glass', 'leech_blade', 'runic_cuirass'], // Sylve
-    ['leech_blade', 'storm_boots', 'grimoire', 'watcher_cloak', 'second_wind'], // Umbra
+    ['leech_blade', 'golem_heart', 'grimoire', 'storm_boots', 'second_wind'], // Umbra
     ['golem_heart', 'runic_cuirass', 'storm_boots', 'watcher_cloak', 'golden_glass'], // Brann
     ['hunter_trophy', 'lynx_lens', 'grimoire', 'leech_blade', 'blink_shard'], // Kael
-    ['lynx_lens', 'grimoire', 'storm_boots', 'blink_shard', 'second_wind'], // Vesper
+    ['hunter_trophy', 'lynx_lens', 'grimoire', 'storm_boots', 'second_wind'], // Vesper
   ];
   static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind'];
 

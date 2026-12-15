@@ -2381,7 +2381,7 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.lastStand:
         vfx.onPickup(e.x, e.y, 2);
         if (e.a == my) {
-          final sw = MatchController.secondWind(s.predicted);
+          final sw = e.value >= 1 || MatchController.secondWind(s.predicted);
           _float(sw ? 'SECOND SOUFFLE' : 'DERNIER SOUFFLE', e.x, e.y - 50,
               sw ? const Color(0xFF7FE3FF) : const Color(0xFFFFC94D),
               size: 18, life: 2);
