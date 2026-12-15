@@ -16,8 +16,9 @@ import '../game/art/icons.dart';
 import '../game/art/monster_art.dart';
 import '../game/art/prop_art.dart';
 import '../game/art/vfx.dart';
+import '../game/art/vfx_heroes.dart';
 
-const _pages = ['scene', 'spells', 'roster', 'zoom3', 'anim0', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters'];
+const _pages = ['scene', 'spells', 'roster', 'zoom3', 'anim0', 'proof', 'proofport', 'portraits3', 'style', 'sheet', 'portraits', 'heroes', 'closeup', 'env', 'decor', 'decormap', 'loot', 'icons', 'vfx', 'props', 'monsters', 'newheroes', 'newvfx'];
 
 class ArtGalleryApp extends StatelessWidget {
   const ArtGalleryApp({super.key});
@@ -402,6 +403,10 @@ class _GalleryPainter extends CustomPainter {
         _portraits(canvas, t);
       case 'heroes':
         _heroes(canvas, env, t);
+      case 'newheroes':
+        _newHeroes(canvas, env, t);
+      case 'newvfx':
+        _newVfx(canvas, env, t);
       case 'closeup':
         _closeup(canvas, env, t);
       case 'env':
@@ -495,6 +500,103 @@ class _GalleryPainter extends CustomPainter {
         HeroArt.paint(c, x, y, v);
       }
     }
+  }
+
+  // New heroes (7-11) next to the first seven at game zoom, close-ups with
+  // their live details (trophies, war paint, undying, chain guard), portraits.
+  void _newHeroes(Canvas c, EnvArt env, double t) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    for (var i = 0; i < Heroes.all.length; i++) {
+      final x = 75 + i * 132.0;
+      label(c, Heroes.all[i].name, x, 18, size: 13);
+      for (var k = 0; k < 2; k++) {
+        final v = HeroVisual()
+          ..heroIndex = i
+          ..time = t + i * 0.3
+          ..aim = k == 0 ? 0.4 : -2.2 + 0.3 * math.sin(t)
+          ..ring = k == 0 ? 1 : 3
+          ..trophies = 12
+          ..hpFrac = 0.6;
+        if (k == 1) {
+          v.castSlot = 0;
+          v.castTime = (t * 1.1 + i * 0.13) % 1.0;
+        }
+        HeroArt.paint(c, x, 92 + k * 110.0, v);
+      }
+    }
+    const notes = ['0 / 5 / 15 / 30 trophées', 'Garde enchaînée', 'tir', 'PV 100 % / 20 % + Refus', 'sphères'];
+    for (var n = 0; n < 5; n++) {
+      final i = 7 + n;
+      final x = 160 + n * 320.0;
+      label(c, '${Heroes.all[i].name} — ${notes[n]}', x, 300, size: 13);
+      for (var k = 0; k < 2; k++) {
+        c.save();
+        c.translate(x - 70 + k * 140, 430);
+        c.scale(2.2);
+        final v = HeroVisual()
+          ..heroIndex = i
+          ..time = t
+          ..aim = k == 0 ? 0.25 : -math.pi / 2 + 0.4
+          ..ring = 1
+          ..trophies = n == 0 ? const [0, 30][k] : 0
+          ..hpFrac = n == 3 ? const [1.0, 0.2][k] : 1
+          ..undying = n == 3 && k == 1
+          ..buffed = n == 1 && k == 1;
+        if (n == 2 && k == 1 || n == 4 && k == 1) {
+          v.castSlot = n == 2 ? 0 : 3;
+          v.castTime = (t * 0.8) % 1.2;
+        }
+        if (n == 0 && k == 1) {
+          v.trophies = const [0, 5, 15, 30][(t * 0.5).floor() % 4];
+        }
+        HeroArt.paint(c, 0, 0, v);
+        c.restore();
+      }
+      PortraitArt.paint(c, Rect.fromLTWH(x - 70, 600, 140, 140), i, time: t);
+      HeroArt.paintPortrait(c, Rect.fromLTWH(x + 80, 690, 50, 50), i, time: t);
+    }
+    for (var i = 0; i < 7; i++) {
+      HeroArt.paintPortrait(c, Rect.fromLTWH(560 + i * 62.0, 830, 50, 50), i, time: t);
+    }
+  }
+
+  void _newVfx(Canvas c, EnvArt env, double t) {
+    env.drawGround(c, const Rect.fromLTWH(0, 0, 1600, 900), t);
+    const areas = ['jaw_trap', 'jaw_trap', 'spike_mine', 'great_hunt', 'chain_arena', 'bounce_grenade', 'gravity_well', 'singularity'];
+    for (var k = 0; k < areas.length; k++) {
+      final idx = Spells.all.indexWhere((s) => s.id == areas[k]);
+      final def = Spells.all[idx];
+      final x = 110 + k * 190.0;
+      label(c, areas[k] + (k == 0 ? ' (arming)' : ''), x, 40);
+      final r = def.radius > 0 ? math.min(def.radius, 90.0) : 80.0;
+      final cyc = (t * 0.5) % 1.0;
+      VfxArt.drawArea(c, idx, x, 170, r,
+          delayLeft: k == 0 ? def.delay * (1 - cyc) : (k >= 4 && k < 7 ? math.max(0.01, def.delay * (1 - cyc)) : 0),
+          remaining: 5, time: t, friendly: k.isEven);
+    }
+    const shots = ['crossbow', 'ricochet_bolt', 'grapple', 'bounce_grenade', 'saw_disc', 'echo_chamber', 'void_orb', 'transposition'];
+    for (var k = 0; k < shots.length; k++) {
+      final idx = Spells.all.indexWhere((s) => s.id == shots[k]);
+      final x = 110 + k * 190.0, y = 380.0;
+      label(c, shots[k], x, 320);
+      if (shots[k] == 'grapple') HeroVfx.hookChain(c, x - 80, y + 40, x, y, t);
+      VfxArt.drawProjectile(c, idx, x + math.sin(t * 2) * 20, y, 0.3, t);
+    }
+    // chain arena ring
+    label(c, 'Arène de chaînes', 400, 480);
+    for (var i = 0; i < 12; i++) {
+      final a0 = i / 12 * 2 * math.pi, a1 = (i + 0.8) / 12 * 2 * math.pi;
+      HeroVfx.chainWall(c, 400 + math.cos(a0) * 150, 660 + math.sin(a0) * 150, 400 + math.cos(a1) * 150,
+          660 + math.sin(a1) * 150, 3, t);
+    }
+    HeroArt.paint(c, 400, 660, HeroVisual()..heroIndex = 8..time = t..ring = 1..aim = 0.3);
+    HeroArt.paint(c, 470, 640, HeroVisual()..heroIndex = 0..time = t..ring = 3..aim = 2.8);
+    // Hakon among his traps, Nyx in her singularity
+    VfxArt.drawArea(c, Spells.jawTrap.index, 900, 640, 52, delayLeft: 0, remaining: 30, time: t, friendly: true);
+    HeroArt.paint(c, 820, 640, HeroVisual()..heroIndex = 7..time = t..ring = 1..aim = 0..trophies = 30);
+    VfxArt.drawArea(c, Spells.singularity.index, 1250, 660, 180, delayLeft: 0, remaining: 2, time: t, friendly: false);
+    HeroArt.paint(c, 1250, 660, HeroVisual()..heroIndex = 4..time = t..ring = 2..slowed = true);
+    HeroArt.paint(c, 1100, 560, HeroVisual()..heroIndex = 11..time = t..ring = 3..aim = 0.6..castSlot = 3..castTime = (t % 1.2));
   }
 
   void _closeup(Canvas c, EnvArt env, double t) {

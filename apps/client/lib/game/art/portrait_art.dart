@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'art_kit.dart';
+import 'portrait_new.dart';
 
 class PortraitArt {
   static final Map<int, Picture> _pics = {};
@@ -21,7 +22,7 @@ class PortraitArt {
     ..strokeJoin = StrokeJoin.round;
 
   /// True when hero [i] has a v3 card portrait.
-  static bool has(int i) => i >= 0 && i < 7;
+  static bool has(int i) => i >= 0 && i < 12;
 
   /// Draws the circular card portrait of hero [i] into [r] (no frame).
   static void paint(Canvas c, Rect r, int i, {double time = 0}) {
@@ -61,11 +62,11 @@ class PortraitArt {
   }
 
   // live flicker light per hero: key light position / radius / colour / alpha
-  static const List<double> _lx = [79, 21, 22, 50, 84, 13.5, 64];
-  static const List<double> _ly = [24, 75, 21, 46, 36, 43, 40];
-  static const List<double> _lr = [16, 16, 14, 13, 14, 12, 12];
-  static const List<int> _lc = [0xFF7A1A, 0x7FE8FF, 0xFFB040, 0xB458FF, 0x3FE8FF, 0xFFE6A8, 0xFF5AA0];
-  static const List<double> _la = [0.35, 0.3, 0.32, 0.22, 0.3, 0.3, 0.22];
+  static const List<double> _lx = [79, 21, 22, 50, 84, 13.5, 64, 70, 66, 64, 62, 60];
+  static const List<double> _ly = [24, 75, 21, 46, 36, 43, 40, 34, 32, 34, 36, 30];
+  static const List<double> _lr = [16, 16, 14, 13, 14, 12, 12, 14, 14, 14, 14, 14];
+  static const List<int> _lc = [0xFF7A1A, 0x7FE8FF, 0xFFB040, 0xB458FF, 0x3FE8FF, 0xFFE6A8, 0xFF5AA0, 0xFFB347, 0xFF7A2A, 0x5CF0FF, 0xFF3A2A, 0x8C9CFF];
+  static const List<double> _la = [0.35, 0.3, 0.32, 0.22, 0.3, 0.3, 0.22, 0.25, 0.25, 0.25, 0.25, 0.25];
 
   static Picture _record(int i) {
     final rec = PictureRecorder();
@@ -84,8 +85,10 @@ class PortraitArt {
         _kael(c);
       case 6:
         _vesper(c);
-      default:
+      case 0:
         _pyra(c);
+      default:
+        NewPortraits.paint(c, i);
     }
     _vignette(c);
     return rec.endRecording();

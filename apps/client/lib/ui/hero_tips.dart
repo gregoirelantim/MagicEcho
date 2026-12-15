@@ -62,6 +62,41 @@ class HeroTips {
       'La Nuée d\'ombre aveugle les ennemis dedans : frappe, puis disparais avant leur riposte.',
     ], [5, 0], [4, 1], 'Les tireurs et les mages fragiles tombent dans ses embuscades.',
         'Brann résiste à son burst ; les contrôles de Glacius la découvrent et l\'arrêtent.'),
+    // Hakon: trapper, farmer, late scaler
+    HeroTips([
+      'Pose tes Pièges à mâchoires près des camps : les monstres les déclenchent et subissent le double.',
+      'Chaque monstre et chaque élimination donne des Trophées : ton collier grandit à 5, 15 et 30.',
+      'Garde la Dérobade pour fuir : elle laisse un piège derrière toi.',
+    ], [4, 8], [3, 6], 'Les combattants lents comme Brann et Morga marchent droit dans ses pièges.',
+        'Umbra et Vesper le surprennent avant qu\'il ait posé ses pièges.'),
+    // Morga: hook brawler
+    HeroTips([
+      'Le Grappin attire la première cible devant toi : enchaîne aussitôt avec le Fléau.',
+      'Sur un mur, le Grappin te hisse et ne coûte que la moitié de son délai : sers-t\'en pour engager.',
+      'Lance l\'Arène de chaînes au contact : ta proie ne peut plus fuir pendant 4 s.',
+    ], [5, 9], [1, 7], 'Les tireurs fragiles comme Kael et Rikko ne s\'échappent plus une fois harponnés.',
+        'Glacius la ralentit avant le contact ; les pièges de Hakon la clouent sur place.'),
+    // Rikko: ricochet shooter
+    HeroTips([
+      'Tes carreaux rebondissent une fois sur les murs et font +30 % après le rebond : vise les angles.',
+      'La Grenade rebondissante s\'arrête sur un ennemi ou à la distance visée : bloque une sortie.',
+      'Garde le Propulseur pour fuir : il saute par-dessus les murs et repousse les ennemis au départ.',
+    ], [4, 10], [8, 3], 'Brann et Vhar foncent dans les couloirs où ses rebonds font mal.',
+        'Morga le harponne hors de son abri ; Umbra le surprend au contact.'),
+    // Vhar: blood berserker
+    HeroTips([
+      'Tes sorts coûtent des PV, pas de mana : plus tu es blessé, plus tu frappes fort et te soignes.',
+      'Le Pacte accélère et renforce trois attaques : lance-le juste avant le contact.',
+      'Garde le Refus de mourir pour le moment où tu tombes bas : 4 s sans pouvoir mourir.',
+    ], [3, 11], [1, 5], 'Il encaisse le burst d\'Umbra et rattrape Nyx, trop fragile.',
+        'Glacius et Kael le ralentissent et le tiennent à distance.'),
+    // Nyx: swap and gravity
+    HeroTips([
+      'La Transposition échange ta place avec la cible : tire-la dans ton Puits de gravité.',
+      'Le Puits de gravité attire et ralentit : enchaîne avec la Singularité pour tout aspirer.',
+      'Tes attaques de base réduisent le délai du Puits et du Pli : harcèle entre deux sorts.',
+    ], [4, 8], [3, 10], 'Elle tire Brann et Morga hors de leurs alliés et les colle dans sa Singularité.',
+        'Umbra et Vhar plongent sur elle ; elle est fragile au contact.'),
   ];
 }
 

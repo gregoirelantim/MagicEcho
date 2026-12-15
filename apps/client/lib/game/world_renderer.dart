@@ -14,6 +14,7 @@ import 'art/hero_looks.dart';
 import 'art/monster_art.dart';
 import 'art/prop_art.dart';
 import 'art/vfx.dart';
+import 'art/vfx_heroes.dart';
 import 'match_controller.dart';
 import 'palette.dart';
 import 'pings.dart';
@@ -357,6 +358,18 @@ class WorldRenderer implements EventListener, CastSink {
   };
 
   /// Remote views + the predicted local player.
+  PlayerView? _viewOf(int id) {
+    if (id == c.myId && s.alive) {
+      return PlayerView()
+        ..x = s.selfX
+        ..y = s.selfY;
+    }
+    for (final v in s.views) {
+      if (v.id == id) return v;
+    }
+    return null;
+  }
+
   List<PlayerView> _allViews() {
     final out = <PlayerView>[];
     for (final v in s.views) {
@@ -512,7 +525,11 @@ class WorldRenderer implements EventListener, CastSink {
 
     // Ice walls.
     for (final w in snap.walls) {
-      VfxArt.drawIceWall(canvas, w.x1, w.y1, w.x2, w.y2, w.remaining, time);
+      if ((w.radius - HeroMech.chainWallRadius).abs() < 0.5) {
+        HeroVfx.chainWall(canvas, w.x1, w.y1, w.x2, w.y2, w.remaining, time);
+      } else {
+        VfxArt.drawIceWall(canvas, w.x1, w.y1, w.x2, w.y2, w.remaining, time);
+      }
     }
 
     final views = _allViews()..sort((a, b) => a.y.compareTo(b.y));
@@ -578,6 +595,10 @@ class WorldRenderer implements EventListener, CastSink {
           ..strokeWidth = 2.4
           ..color = TeamColors.enemy.withOpacity(0.85);
         canvas.drawCircle(Offset(p.x, p.y), math.max(p.radius, 8) + 5, _stroke);
+      }
+      if (p.spell == Spells.grapple.index) {
+        final o = _viewOf(p.owner);
+        if (o != null) HeroVfx.hookChain(canvas, o.x, o.y, p.x, p.y, time);
       }
       VfxArt.drawProjectile(canvas, p.spell, p.x, p.y, math.atan2(p.dirY, p.dirX), time);
     }
@@ -722,7 +743,10 @@ class WorldRenderer implements EventListener, CastSink {
       ..burnStacks = v.burn
       ..chillStacks = v.chill
       ..silenced = v.has(PF.silenced)
-      ..runes = v.runes
+      ..runes = e.hero == Heroes.brann.index ? v.runes : 0
+      ..trophies = e.hero == Heroes.hakon.index ? v.trophies : 0
+      ..hpFrac = v.maxHp > 0 ? clampD(v.hp / v.maxHp, 0, 1) : 1
+      ..undying = v.undying
       ..charge = v.charge
       ..revealed = v.has(PF.revealed)
       ..dying = 0
@@ -887,6 +911,9 @@ class WorldRenderer implements EventListener, CastSink {
       ..chillStacks = 0
       ..silenced = false
       ..runes = 0
+      ..trophies = 0
+      ..hpFrac = 1
+      ..undying = false
       ..charge = 0
       ..revealed = false;
     HeroArt.paint(canvas, d.x, d.y, hv);

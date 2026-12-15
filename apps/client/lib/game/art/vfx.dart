@@ -9,6 +9,7 @@ import 'dart:ui';
 
 import 'package:game_core/data.dart';
 
+import 'vfx_heroes.dart';
 import 'art_kit.dart';
 import 'cel_kit.dart';
 import 'looks/look_kit.dart';
@@ -50,10 +51,12 @@ int _spellElem(int i) {
         out[s] = 2;
         continue;
       }
-      for (var h = 0; h < Heroes.all.length && h < 7; h++) {
+      for (var h = 0; h < Heroes.all.length; h++) {
         final hd = Heroes.all[h];
         if (hd.basic.id == id || hd.spell1.id == id || hd.spell2.id == id || hd.spell3.id == id || hd.ultimate.id == id) {
-          out[s] = h;
+          // heroes 7+ borrow the closest element look (Hakon gold, Morga /
+          // Vhar fire, Rikko rune-cyan, Nyx shadow)
+          out[s] = h < 7 ? h : const [5, 0, 4, 0, 3][(h - 7) % 5];
           break;
         }
       }
@@ -166,6 +169,7 @@ class VfxArt {
   // ---------------------------------------------------------------- projectiles
   static void drawProjectile(Canvas c, int spellIndex, double x, double y, double angle, double time) {
     final id = _sid(spellIndex);
+    if (HeroVfx.projectile(c, id, x, y, angle, time)) return;
     final ca = math.cos(angle), sa = math.sin(angle);
     final fl = math.sin(time * 31 + x * 0.1) * 0.07 + math.sin(time * 17.3) * 0.05;
     switch (id) {
@@ -873,6 +877,10 @@ class VfxArt {
       {required double delayLeft, required double remaining, required double time, required bool friendly}) {
     final id = _sid(spellIndex);
     final def = _sdef(spellIndex);
+    if (HeroVfx.area(c, id, def, x, y, radius,
+        delayLeft: delayLeft, remaining: remaining, time: time, friendly: friendly)) {
+      return;
+    }
     final ctr = Offset(x, y);
     final team = friendly ? 0x5AA8FF : (TeamColors.enemy.value & 0xFFFFFF);
     switch (id) {

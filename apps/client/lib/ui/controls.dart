@@ -1036,6 +1036,12 @@ class _ControlsPainter extends CustomPainter {
         canvas.drawCircle(q, 5 * u, _solid(i < me.runes ? const Color(0xFF5CF2E6) : const Color(0x55FFFFFF)));
       }
     }
+    if (slot == 0 && me.hero.passive.kind == PassiveKind.trophies && me.runes > 0) {
+      // Hakon's trophies (stored in runes): tooth counter above the button
+      final q = p + Offset(0, -r - 12 * u);
+      final full = me.runes >= me.hero.passive.c;
+      _text.paintCentered(canvas, '🦷 ${me.runes}', q, 11 * u, full ? const Color(0xFFFFD27A) : const Color(0xFFF4ECDC));
+    }
     if (slot == 0 && spell.chargeable && me.chargeTime > 0) {
       _ring
         ..color = const Color(0xFFFFD45C)

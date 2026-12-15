@@ -21,10 +21,10 @@ import 'cel_kit.dart';
 import 'hero_art.dart' show HeroVisual;
 
 /// How the hero holds its signature weapon (pose family).
-enum Grip { staff, hammer, bow, daggers, orb }
+enum Grip { staff, hammer, bow, daggers, orb, crossbow }
 
 /// Signature ambient FX (also a recognition cue and the death dissolve).
-enum Ambient { embers, frost, leaves, wisps, runes, stars, glass }
+enum Ambient { embers, frost, leaves, wisps, runes, stars, glass, hunt, cinders, sparks, blood, voidDust }
 
 /// Anchor frames for dangles / glow points.
 enum Anchor { body, head, weapon, back }
@@ -118,6 +118,13 @@ class HeroLook {
   final double handR;
   final List<Dangle> dangles;
   final List<GlowPt> glows;
+
+  /// Live (unbaked) detail drawn in the local frame: stage 0 right after
+  /// the body (necklaces, war paint), stage 1 after the head and glows.
+  final void Function(Canvas c, HeroVisual v, int stage)? live;
+
+  /// Extra orbiting spheres around the hero (Nyx), in the signature glow.
+  final int orbiters;
   const HeroLook({
     required this.id,
     required this.headgearSlot,
@@ -162,6 +169,8 @@ class HeroLook {
     this.handR = 1,
     this.dangles = const [],
     this.glows = const [],
+    this.live,
+    this.orbiters = 0,
   });
 }
 
@@ -423,6 +432,7 @@ class HeroRig {
         rot: math.sin(t * 1.3) * 0.035, sx: 1 + 0.2 * mv + (v.dashing ? 0.15 : 0), ky: wave);
     // ---- body
     Rig.d(c, _sp(l, _kBody, l.body), 0, 0);
+    l.live?.call(c, v, 0);
     // ---- weapon + arms per grip and pose
     _ws = 1;
     switch (l.grip) {
@@ -436,6 +446,8 @@ class HeroRig {
         _poseDaggers(c, l, ct, t, mv, w, slot, pose);
       case Grip.staff:
         _poseStaff(c, l, ct, t, slot, pose);
+      case Grip.crossbow:
+        _poseCrossbow(c, l, ct, t, mv, w, slot, pose);
     }
     // ---- pads
     if (l.pad != null) {
@@ -472,10 +484,27 @@ class HeroRig {
       final pu = 0.5 + 0.5 * math.sin(t * 3.1 + g.x * 0.3);
       Fx.glow(c, p.dx, p.dy, g.r * (1 + g.pulse * (pu - 0.5)), g.rgb, g.a);
     }
+    l.live?.call(c, v, 1);
+    if (l.orbiters > 0) _orbiters(c, l, t, ct, slot);
     _castGlow(c, l, ct, slot);
     if (slot == 0 && v.meleeBasic && v.castSlot == 0) _meleeTrail(c, l, ct);
     if (v.empowered) _empowerGlow(c, l, t);
     c.restore();
+  }
+
+  /// Spheres circling the hero (Nyx): weapon sprite, flung forward on casts.
+  static void _orbiters(Canvas c, HeroLook l, double t, double ct, int slot) {
+    final k = math.max(0.0, _k(slot, ct));
+    final sp = _sp(l, _kWeapon, l.weapon);
+    for (var i = 0; i < l.orbiters; i++) {
+      final a = t * 1.6 + i * 2 * _pi / l.orbiters;
+      final r = 24 - 6 * k;
+      final x = math.cos(a) * r + 14 * k, y = math.sin(a) * r * 0.9;
+      Fx.glow(c, x, y, 10 + 6 * k, l.glow, 0.32 + 0.3 * k);
+      Rig.d(c, sp, x, y, drop: false, sx: 0.8, sy: 0.8);
+      final tx = math.cos(a - 0.5) * r, ty = math.sin(a - 0.5) * r * 0.9;
+      Fx.glow(c, tx, ty, 3, l.glow, 0.3);
+    }
   }
 
   /// Melee basic: a crescent slash arc swept in front of the hero during the
@@ -653,6 +682,77 @@ class HeroRig {
   /// Idle weapon twirl progress (0..1), -1 when not twirling.
   static double _twirl() => _idle >= 0 && _idleKind == 0 ? _idle : -1;
 
+  // ------------------------------------------------------------ crossbow
+  // Shouldered crossbow / launcher held forward in both hands (trigger hand
+  // right, fore-grip left): recoil kick on the basic, the off hand leaves the
+  // stock to throw / set traps (push, throwFlick, crouch), raised for ults.
+  static void _poseCrossbow(Canvas c, HeroLook l, double ct, double t, double mv, double w, int slot, Pose pose) {
+    final k = _k(slot, ct), kk = math.max(0.0, k);
+    final sw = math.sin(w) * 1.0 * mv;
+    var wx = 7.0 + sw, wy = 4.5, wr = 0.0, fs = 1.0;
+    var free = 0.0; // 1 = off hand away from the fore-grip
+    var fx = 0.0, fy = 0.0;
+    final rc = slot == 0 && ct >= 0 && ct < 0.18 ? math.sin(ct / 0.18 * _pi) : 0.0;
+    wx -= rc * 4.5;
+    wr -= rc * 0.06;
+    switch (pose) {
+      case Pose.crouch:
+        // weapon tucked, off hand sets something on the ground ahead-left
+        wr = 0.55 * kk;
+        wx -= 3 * kk;
+        free = kk;
+        fx = 15 + 6 * kk;
+        fy = -12 - 2 * kk;
+      case Pose.push:
+      case Pose.throwFlick:
+        free = kk;
+        fx = 10 + 14 * k;
+        fy = -11 + 3 * kk;
+        wr = 0.25 * kk;
+      case Pose.raise:
+      case Pose.volley:
+        fs = 1 - 0.45 * kk;
+        wx -= 2 * kk;
+        wr = -0.05 * kk;
+      case Pose.charge:
+        wr = 0.7 * kk;
+        wx -= 4 * kk;
+        wy += 2 * kk;
+      case Pose.spin:
+        wr = -0.4 * kk;
+      default:
+        final tw = _twirl();
+        if (tw >= 0) {
+          // checks the bolt: the weapon tilts up and back
+          final e = math.sin(tw * _pi);
+          wr += e * 0.55;
+          fs = 1 - 0.2 * e;
+        }
+    }
+    _wx = wx;
+    _wy = wy;
+    _wr = wr;
+    _ws = fs;
+    final cr = math.cos(wr), sr = math.sin(wr);
+    // trigger grip (weapon space 1, 1.5) and fore-grip (14, -1)
+    final tx = wx + 1 * fs * cr - 1.5 * sr, ty = wy + 1 * fs * sr + 1.5 * cr;
+    final gx = wx + 14 * fs * cr + 1 * sr, gy = wy + 14 * fs * sr - 1 * cr;
+    final lhx = gx + (fx - gx) * free, lhy = gy + (fy - gy) * free;
+    Rig.d(c, _sp(l, _kWeapon, l.weapon), wx, wy, rot: wr, sx: fs);
+    final sy = l.shoulderY;
+    Rig.limb(c, 1, sy, 3, sy + 1, tx - 1, ty, l.armW, l.sleeve);
+    Rig.limb(c, 1, -sy, 9, -sy + 2, lhx - 1, lhy, l.armW, l.sleeve);
+    _hands(c, l, tx, ty, lhx, lhy);
+    if (free > 0.05 && pose != Pose.crouch) {
+      Fx.glow(c, lhx + 3, lhy, 6 + 8 * free, l.glow, 0.5 * free);
+    }
+    if (rc > 0.05) {
+      final m = _anchor(Anchor.weapon, l.castX, l.castY);
+      Fx.glow(c, m.dx + 3, m.dy, 8 + 8 * rc, l.glow, 0.55 * rc);
+      Fx.flare(c, m.dx + 4, m.dy, 6 + 6 * rc, 0xFFF4D0, 0.6 * rc, 0);
+    }
+  }
+
   // ------------------------------------------------------------ hammer
   static double _hammerRot(double ct, double rest) {
     if (ct < 0) return rest;
@@ -806,6 +906,12 @@ class HeroRig {
     _wx = hx + ox;
     _wy = hy + oy + math.sin(t * 2.2) * 0.7;
     _wr = 0;
+    if (l.orbiters > 0) {
+      // the spheres orbit the body instead (see _orbiters): a palm spark
+      Fx.glow(c, _wx, _wy, (6 + kk * 10) * os, l.glow, 0.3 + kk * 0.45);
+      Fx.glow(c, fx + 3, fy, 4 + kk * 8, l.glow, 0.25 + kk * 0.4);
+      return;
+    }
     Fx.glow(c, _wx, _wy, (12 + kk * 8) * os, l.glow, 0.35 + kk * 0.4);
     Rig.d(c, _sp(l, _kWeapon, l.weapon), _wx, _wy, drop: false, sx: os, sy: os);
     // motes orbiting the orb
@@ -1023,6 +1129,24 @@ class HeroRig {
         case Ambient.glass:
           _bit(c, _shard, px, py, spin, 1.4 + h * 0.9, ai | (i.isEven ? 0xFFD0E8 : 0xF08CC0));
           if (i % 3 == 0) Fx.flare(c, px, py, 4.4, 0xFFE6F2, a, spin);
+        case Ambient.hunt:
+          final dy = py - 8 * e + math.sin(an * 3 + e * 6) * 3;
+          _bit(c, _petal, px, dy, spin, 1.2 + h * 0.5, ai | (i.isEven ? 0xC88A40 : 0x8A5A2B));
+          if (i % 3 == 0) Fx.glow(c, px, dy, 3.2, 0xFFB347, 0.8 * a);
+        case Ambient.cinders:
+          final ry = py - 20 * e * (0.5 + h);
+          _bit(c, _shard, px, ry, spin, 1.1 + h * 0.5, ai | 0x4A4448);
+          Fx.glow(c, px, ry, 3.6, 0xFF7A2A, 0.9 * a * (1 - h * 0.4));
+        case Ambient.sparks:
+          _bit(c, _shard, px, py, spin, 1.0 + h * 0.6, ai | (i.isEven ? 0xF2C230 : 0x26242A));
+          if (i.isEven) Fx.flare(c, px, py, 4.2, 0x5CF0FF, a, spin);
+        case Ambient.blood:
+          final dy = py + 6 * e;
+          _bit(c, _petal, px, dy, spin, 1.1 + h * 0.6, ai | (i.isEven ? 0xB0202A : 0x6A0E16));
+          if (i % 3 == 0) Fx.glow(c, px, dy, 3.4, 0xFF3A2A, 0.7 * a);
+        case Ambient.voidDust:
+          Fx.soft(c, px, py - 6 * e, 5 + 10 * e, 0x0E1430, 0.6 * a);
+          if (i.isEven) Fx.flare(c, px, py - 6 * e, 4, i % 4 == 0 ? 0xE8C060 : 0x8C9CFF, a, spin);
       }
     }
   }
@@ -1114,6 +1238,51 @@ class HeroRig {
           final r = (18 + 6 * u) * sc;
           Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.6, i.isEven ? 0xF08CC0 : 0xBFEFFF,
               0.6 * math.sin(u * _pi), an * 2);
+        }
+      case Ambient.hunt:
+        // drifting amber dust motes / pollen of the hunting grounds
+        for (var i = 0; i < 4; i++) {
+          final u = (t * 0.28 + i / 4) % 1.0;
+          final an = i * 2.1 + t * 0.35;
+          final px = x + math.cos(an) * (16 + u * 8) * sc, py = y + math.sin(an) * (16 + u * 8) * sc + u * 6;
+          Fx.glow(c, px, py, 2.2, 0xFFB347, 0.55 * math.sin(u * _pi));
+        }
+      case Ambient.cinders:
+        // sparks shaken off the hot chain links
+        for (var i = 0; i < 5; i++) {
+          final u = (t * 0.55 + i / 5) % 1.0;
+          final px = x + math.sin(i * 4.7 + 0.5) * 18 * sc + math.sin(t * 2 + i) * 2;
+          final py = y + 6 - u * 26;
+          final al = math.sin(u * _pi);
+          Fx.glow(c, px, py, 2.6, 0xFF7A2A, 0.6 * al);
+          Fx.glow(c, px, py, 0.9, 0xFFE0A0, 0.9 * al);
+        }
+      case Ambient.sparks:
+        // crackling cyan arcs off the backpack tank
+        for (var i = 0; i < 3; i++) {
+          final u = (t * 1.3 + i / 3) % 1.0;
+          if (u > 0.35) continue;
+          final an = i * 2.4 + (t * 3).floorToDouble() * 1.7;
+          final r = (14 + 8 * u) * sc;
+          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 3.2, 0x5CF0FF, 0.9 * (1 - u / 0.35), an);
+        }
+      case Ambient.blood:
+        // red mist drifting low around the berserker
+        for (var i = 0; i < 4; i++) {
+          final u = (t * 0.3 + i / 4) % 1.0;
+          final an = i * 1.6 - t * 0.5;
+          final r = (14 + u * 12) * sc;
+          Fx.soft(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 5 + u * 4, 0x8A1018, 0.22 * math.sin(u * _pi));
+          Fx.glow(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 1.8, 0xFF3A2A, 0.5 * math.sin(u * _pi));
+        }
+      case Ambient.voidDust:
+        // slow starfield specks circling the robe
+        for (var i = 0; i < 5; i++) {
+          final u = (t * 0.22 + i / 5) % 1.0;
+          final an = i * 1.26 + t * 0.5;
+          final r = (20 + 5 * math.sin(u * _pi)) * sc;
+          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.4, i.isEven ? 0x8C9CFF : 0xE8C060,
+              0.55 * math.sin(u * _pi), an);
         }
     }
   }

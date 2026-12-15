@@ -63,6 +63,11 @@ class HeroVisual {
   bool meleeBasic = false; // basic is a melee swing (weapon trail arc)
   bool empowered = false; // next basic empowered by an ability (weapon glow)
   bool mirror = false; // enemy playing a hero of my team (strong team tint)
+
+  // new heroes (8-12), driven by the caller:
+  double hpFrac = 1; // 0..1 (Vhar's war paint glows brighter when low)
+  int trophies = 0; // Hakon's trophies 0..30 (tooth necklace 5 / 15 / 30)
+  bool undying = false; // Vhar's Refus de mourir
 }
 
 class _HS {
@@ -70,7 +75,7 @@ class _HS {
 }
 
 class HeroArt {
-  static const int _arts = 7; // bespoke rigs (index 6 = Vesper)
+  static const int _arts = 12; // bespoke rigs (index 6 = Vesper, 7-11 = v3-only heroes)
   static final List<_HS?> _cache = List<_HS?>.filled(_arts, null);
   static _HS? _beast;
   static Sprite? _vines, _ice, _sigilMark, _sigilSilence, _eye, _rune, _frostRim;
@@ -79,11 +84,11 @@ class HeroArt {
   static const double _res = 3;
 
   /// Per-hero render scale (Brann bigger, Umbra / Vesper slimmer).
-  static const List<double> _scale = [1.0, 1.04, 1.0, 0.92, 1.15, 1.0, 0.95];
+  static const List<double> _scale = [1.0, 1.04, 1.0, 0.92, 1.15, 1.0, 0.95, 1.0, 1.08, 0.88, 1.1, 1.0];
 
   // head centre (local x) and radius for the world-space rim highlight
-  static const List<double> _headX = [1, 0.5, 0.5, 0, 0.5, 0.5, 0.5];
-  static const List<double> _headR = [17.5, 9.2, 9.4, 9.4, 9.6, 9.6, 9.4];
+  static const List<double> _headX = [1, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 0.5];
+  static const List<double> _headR = [17.5, 9.2, 9.4, 9.4, 9.6, 9.6, 9.4, 16, 9.6, 9.4, 9.6, 9.4];
 
   static final Paint _sp = Paint()..filterQuality = FilterQuality.low;
   static final Paint _rimP = Paint()
@@ -230,6 +235,9 @@ class HeroArt {
     if (ai == 4 && v.barrier) _barrier(c, x, y, v.aim, t);
     if (ai == 4 && v.runes > 0) _runeOrbit(c, x, y, v.runes, t);
     if (v.buffed && ai == 2) _leafOrbit(c, x, y, t, beast);
+    if (v.buffed && ai == 8) _chainGuard(c, x, y, t);
+    if (v.buffed && ai == 10) _bloodPact(c, x, y, t);
+    if (v.undying) _undying(c, x, y, t);
     if (v.stunned) _stun(c, x, y, t);
     var above = 0;
     if (v.marked) _sigil(c, _markSigil(), x, y - 46, t, 0xC8406E, above++);
@@ -2749,6 +2757,66 @@ class HeroArt {
       final a = t * 1.2 + i * _pi / 2;
       c.drawArc(Rect.fromCircle(center: Offset(x, y), radius: rr), a, 0.9, false, _addS);
     }
+  }
+
+  /// Morga's Garde enchaînée: two chain rings circling her, ember links.
+  static void _chainGuard(Canvas c, double x, double y, double t) {
+    for (var ring = 0; ring < 2; ring++) {
+      final r = 34.0 + ring * 6;
+      final n = 16 + ring * 4;
+      for (var i = 0; i < n; i++) {
+        final a = (ring.isEven ? t : -t) * 1.4 + i * _pi * 2 / n;
+        final lx = x + math.cos(a) * r, ly = y + math.sin(a) * r * 0.92;
+        c.save();
+        c.translate(lx, ly);
+        c.rotate(a + _pi / 2);
+        _s
+          ..strokeWidth = 1.6
+          ..color = const Color(0xE0140C0C);
+        c.drawOval(Rect.fromCenter(center: Offset.zero, width: i.isEven ? 6 : 4, height: i.isEven ? 3 : 4), _s);
+        _s
+          ..strokeWidth = 0.9
+          ..color = Color(i % 4 == 0 ? 0xFFFF8A3A : 0xFF9A8A80);
+        c.drawOval(Rect.fromCenter(center: Offset.zero, width: i.isEven ? 6 : 4, height: i.isEven ? 3 : 4), _s);
+        c.restore();
+        if (i % 4 == 0) Fx.glow(c, lx, ly, 4, 0xFF7A2A, 0.45);
+      }
+    }
+  }
+
+  /// Vhar's Pacte: pulsing blood aura, droplets rising, red rim.
+  static void _bloodPact(Canvas c, double x, double y, double t) {
+    final p = 0.5 + 0.5 * math.sin(t * 7);
+    Fx.glow(c, x, y, 40 + p * 8, 0xFF2A1A, 0.3 + 0.15 * p);
+    for (var i = 0; i < 6; i++) {
+      final u = (t * 0.9 + i / 6) % 1.0;
+      final a = i * 1.05 + 0.3;
+      final px = x + math.cos(a) * (18 + u * 8), py = y + math.sin(a) * (18 + u * 8) - u * 18;
+      _f.color = Color.fromRGBO(176, 32, 42, math.sin(u * _pi) * 0.9);
+      c.drawOval(Rect.fromCenter(center: Offset(px, py), width: 3.2, height: 4.4), _f);
+      Fx.glow(c, px, py, 4, 0xFF3A2A, 0.4 * math.sin(u * _pi));
+    }
+  }
+
+  /// Vhar's Refus de mourir: blazing red-gold aura + spinning death rune ring.
+  static void _undying(Canvas c, double x, double y, double t) {
+    final p = 0.5 + 0.5 * math.sin(t * 10);
+    Fx.glow(c, x, y, 52 + p * 6, 0xFF3A1A, 0.35 + 0.2 * p);
+    Fx.glow(c, x, y, 26, 0xFFD27A, 0.18 + 0.1 * p);
+    _addS
+      ..strokeWidth = 2
+      ..color = Color.fromRGBO(255, 90, 50, 0.6 + 0.3 * p);
+    c.drawCircle(Offset(x, y), 38, _addS);
+    for (var i = 0; i < 6; i++) {
+      final a = t * 2.2 + i * _pi / 3;
+      final rx = x + math.cos(a) * 38, ry = y + math.sin(a) * 38;
+      Fx.flare(c, rx, ry, 6, 0xFFB060, 0.8, a);
+    }
+    _addS
+      ..strokeWidth = 1.2
+      ..color = Color.fromRGBO(255, 220, 150, 0.4 + 0.3 * p);
+    c.drawArc(Rect.fromCircle(center: Offset(x, y - 2), radius: 30), t * -3, 2.2, false, _addS);
+    c.drawArc(Rect.fromCircle(center: Offset(x, y - 2), radius: 30), t * -3 + _pi, 2.2, false, _addS);
   }
 
   static void _leafOrbit(Canvas c, double x, double y, double t, bool beast) {
