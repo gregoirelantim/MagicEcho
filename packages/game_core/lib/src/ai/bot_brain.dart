@@ -424,7 +424,12 @@ class BotBrain {
     } else if (homeD > leash) {
       // Never pull a monster past its leash (it would reset and heal).
       _moveTo(w, me, inp, m.homeX, m.homeY, dt);
-    } else if (d > (pref > 200 ? pref + 40 : me.spellFor(0).range + m.def.radius - 25)) {
+    } else if (d >
+        (pref > 200
+            // Never stop between the basic's reach (cast below 95 % of it)
+            // and pref + 40: short ranged basics (330-380) would idle there.
+            ? math.min(pref + 40, me.spellFor(0).range * me.rangeMul * 0.9)
+            : me.spellFor(0).range + m.def.radius - 25)) {
       _moveTo(w, me, inp, m.x, m.y, dt);
     } else if (d < pref - 80 && pref > 200) {
       var kx = -dx, ky = -dy;
