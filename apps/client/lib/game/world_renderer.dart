@@ -21,7 +21,8 @@ import 'portrait_cache.dart';
 import '../ui/controls.dart' show ControlsLayout;
 
 /// Visible world height in world units (same on every device: fairness).
-const double kViewHeight = 820;
+/// World units of view height (Wild Rift-like size: heroes read big).
+const double kViewHeight = 630;
 
 /// Floating combat text. The fade is baked into the colour (a few alpha
 /// steps laid out lazily), so no layer is needed to draw it.
