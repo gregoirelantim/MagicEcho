@@ -1143,6 +1143,10 @@ class SettingsTab extends StatelessWidget {
                   SizedBox(height: 6 * u),
                   FpsSelector(u: u),
                   SizedBox(height: 10 * u),
+                  SectionTitle('CIBLAGE AUTOMATIQUE', size: 10 * u),
+                  SizedBox(height: 6 * u),
+                  TargetPrioritySelector(u: u),
+                  SizedBox(height: 10 * u),
                   SectionTitle('AIDE', size: 10 * u),
                   SizedBox(height: 8 * u),
                   Row(children: [
@@ -1240,6 +1244,63 @@ class _FpsSelectorState extends State<FpsSelector> {
                 : '60 FPS : le bon équilibre fluidité / batterie.',
         style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500),
       ),
+    ]);
+  }
+}
+
+/// Who auto-aim shoots first when several enemies are in reach.
+class TargetPrioritySelector extends StatefulWidget {
+  final double u;
+  const TargetPrioritySelector({super.key, required this.u});
+
+  @override
+  State<TargetPrioritySelector> createState() => _TargetPrioritySelectorState();
+}
+
+class _TargetPrioritySelectorState extends State<TargetPrioritySelector> {
+  static const _options = [(0, 'PV LES + BAS'), (1, '% PV LE + BAS'), (2, 'LE + PROCHE')];
+  static const _help = [
+    'Vise l\'ennemi qui a le moins de PV : idéal pour achever.',
+    'Vise l\'ennemi le plus entamé en proportion de sa vie.',
+    'Vise l\'ennemi le plus proche de toi.',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    final cur = Settings.targetPriority;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        for (final (v, label) in _options) ...[
+          if (v != 0) SizedBox(width: 8 * u),
+          Expanded(
+            child: Pressable(
+              onTap: () {
+                if (v == cur) return;
+                setState(() => Settings.targetPriority = v);
+                Settings.save();
+              },
+              sound: Sfx.uiSelect,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                height: 32 * u,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: v == cur ? const Color(0x33D7B26A) : const Color(0x66090D17),
+                  borderRadius: BorderRadius.circular(6 * u),
+                  border: Border.all(color: v == cur ? MagicColors.gold : MagicColors.line, width: v == cur ? 1.4 : 1),
+                ),
+                child: Text(label,
+                    style: uiStyle(11 * u,
+                        weight: FontWeight.w700, color: v == cur ? MagicColors.goldLight : MagicColors.text)),
+              ),
+            ),
+          ),
+        ],
+      ]),
+      SizedBox(height: 5 * u),
+      Text('${_help[cur]} Maintiens et glisse le bouton d\'attaque vers un ennemi pour le verrouiller.',
+          style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
     ]);
   }
 }

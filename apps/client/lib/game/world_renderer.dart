@@ -431,6 +431,8 @@ class WorldRenderer implements EventListener, CastSink {
 
     vfx.renderTop(canvas);
 
+    // Target markers (lock / selection under the drag / auto target).
+    if (s.alive) _drawTargets(canvas);
     // Aim indicator.
     if (s.alive) _drawAim(canvas);
     _drawTutorialTarget(canvas);
@@ -947,6 +949,60 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   // ---------------------------------------------------------------- aim
+
+  void _drawTargets(Canvas canvas) {
+    final lock = c.targetPos(c.lockedId);
+    if (lock != null) _targetRing(canvas, lock, const Color(0xFFFF4D5E), locked: true);
+    final sel = c.selectingId >= 0 && c.selectingId != c.lockedId ? c.targetPos(c.selectingId) : null;
+    if (sel != null) {
+      _targetRing(canvas, sel, const Color(0xFFFFD45C), locked: false);
+      // tether from the hero to the candidate
+      _stroke
+        ..strokeWidth = 2
+        ..color = const Color(0x99FFD45C);
+      canvas.drawLine(Offset(s.selfX, s.selfY), Offset(sel.$1, sel.$2), _stroke);
+    }
+    final auto = c.autoTargetId >= 0 && c.autoTargetId != c.lockedId ? c.targetPos(c.autoTargetId) : null;
+    if (auto != null && sel == null) {
+      _stroke
+        ..strokeWidth = 2
+        ..color = const Color(0x99FF6B6B);
+      final r = auto.$3 + 14;
+      for (var k = 0; k < 4; k++) {
+        final a = time * 1.5 + k * math.pi / 2;
+        canvas.drawArc(Rect.fromCircle(center: Offset(auto.$1, auto.$2), radius: r), a, 0.7, false, _stroke);
+      }
+    }
+  }
+
+  /// Lock ring: solid ring, four inward chevrons, gentle pulse.
+  void _targetRing(Canvas canvas, (double, double, double) t, Color color, {required bool locked}) {
+    final (x, y, rad) = t;
+    final pulse = 0.5 + 0.5 * math.sin(time * 6);
+    final r = rad + 12 + pulse * 3;
+    final ctr = Offset(x, y);
+    _stroke
+      ..strokeWidth = locked ? 3 : 2.4
+      ..color = color.withOpacity(0.9);
+    canvas.drawCircle(ctr, r, _stroke);
+    _paint
+      ..style = PaintingStyle.fill
+      ..shader = null
+      ..color = color;
+    for (var k = 0; k < 4; k++) {
+      final a = k * math.pi / 2 + (locked ? time * 0.8 : 0);
+      final o = ctr + Offset(math.cos(a), math.sin(a)) * (r + 9);
+      final i = ctr + Offset(math.cos(a), math.sin(a)) * (r + 1);
+      final side = Offset(-math.sin(a), math.cos(a)) * 6;
+      canvas.drawPath(
+          Path()
+            ..moveTo(i.dx, i.dy)
+            ..lineTo(o.dx + side.dx, o.dy + side.dy)
+            ..lineTo(o.dx - side.dx, o.dy - side.dy)
+            ..close(),
+          _paint);
+    }
+  }
 
   void _drawAim(Canvas canvas) {
     final aim = c.indicatorAim;

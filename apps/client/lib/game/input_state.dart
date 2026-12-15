@@ -44,6 +44,10 @@ class InputState {
   (double, double)? look;
   bool get freeCam => look != null || panX != 0 || panY != 0;
 
+  /// Attack button released after a drag: lock [lockCandidate] (-1 clears).
+  bool lockRelease = false;
+  int lockCandidate = -1;
+
   void reset() {
     moveX = moveY = 0;
     heldSlot = -1;

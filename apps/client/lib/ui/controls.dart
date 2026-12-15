@@ -244,6 +244,11 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       return;
     }
     final slot = t.role;
+    // Attack button dragged then released: lock the enemy under the drag
+    // (or clear the lock when released over nothing).
+    if (slot == 0 && !cancelled && input.dragging && !c.me.spellFor(0).chargeable) {
+      input.lockRelease = true;
+    }
     if (!cancelled && !input.cancelHover) {
       final basic = c.me.spellFor(0);
       final quickTap = _now - t.t0 < 0.12;

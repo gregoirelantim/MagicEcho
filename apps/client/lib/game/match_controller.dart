@@ -1,3 +1,4 @@
+import '../app/settings.dart';
 import '../audio/sound.dart';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
@@ -51,6 +52,16 @@ class MatchController extends ChangeNotifier {
 
   /// Frames actually drawn per second (measured by the game view).
   int measuredFps = 0;
+
+  /// Wild Rift-style targeting. Ids: hero id, or monster id + [monsterTag].
+  /// [lockedId]: enemy locked by dragging the attack button onto it.
+  /// [selectingId]: candidate under the drag. [autoTargetId]: who an
+  /// auto-aimed attack would hit now (for the ground marker). -1 = none.
+  static const int monsterTag = 1 << 20;
+  int lockedId = -1;
+  int selectingId = -1;
+  int autoTargetId = -1;
+  double _lockLost = 0;
   double _acc = 0;
   double _pingTimer = 0;
   int pingMs = 0;
@@ -228,7 +239,21 @@ class MatchController extends ChangeNotifier {
     }
     final basic = me.spellFor(0);
 
-    if (i.heldSlot >= 0 && i.dragging && !i.cancelHover) {
+    _updateLock();
+    // Dragging the (non-charged) attack button selects a target along the
+    // drag; releasing locks it (Wild Rift). Elsewhere a drag aims manually.
+    final selecting = i.heldSlot == 0 && i.dragging && !basic.chargeable && !i.cancelHover;
+    final sel = selecting ? _selectAlong(i.dragX, i.dragY) : null;
+    selectingId = sel?.id ?? -1;
+    if (i.lockRelease) {
+      i.lockRelease = false;
+      lockedId = i.lockCandidate;
+      _lockLost = 0;
+    }
+    i.lockCandidate = selectingId;
+    autoTargetId = i.heldSlot == 0 && !selecting ? (_target(_reachFor(0) + 30)?.id ?? -1) : -1;
+
+    if (i.heldSlot >= 0 && i.dragging && !i.cancelHover && !(selecting && sel != null)) {
       final (ax, ay) = _manualAim(i.heldSlot, i.dragX, i.dragY);
       raw.aiming = true;
       raw.aimX = ax;
@@ -250,7 +275,11 @@ class MatchController extends ChangeNotifier {
         !basic.chargeable &&
         !i.cancelHover &&
         me.cooldowns[0] <= 0) {
-      final (ax, ay) = i.dragging ? _manualAim(0, i.dragX, i.dragY) : _autoAim(0);
+      final (ax, ay) = sel != null
+          ? _aimAt(0, sel)
+          : i.dragging
+              ? _manualAim(0, i.dragX, i.dragY)
+              : _autoAim(0);
       raw.cast = 0;
       raw.aimX = ax;
       raw.aimY = ay;
@@ -311,55 +340,146 @@ class MatchController extends ChangeNotifier {
     return (nx * 200, ny * 200);
   }
 
-  /// Aim vector towards the best visible target for [slot].
+  /// Aim vector towards the best target for [slot]: the locked enemy, else
+  /// the enemy hero in reach picked by the player's priority (lowest HP by
+  /// default), else a jungle monster, else straight ahead.
   (double, double) _autoAim(int slot) {
     final me = session.predicted;
     final s = spellFor(slot);
-    final mx = session.selfX, my = session.selfY;
     if (s.kind == SpellKind.heal) return (math.cos(me.aim), math.sin(me.aim));
-    if (s.kind == SpellKind.dash || (s.kind == SpellKind.blink && _nearestEnemy(spellRange(s) + 40) == null)) {
+    if (s.kind == SpellKind.dash || (s.kind == SpellKind.blink && _target(spellRange(s) + 40, heroesOnly: true) == null)) {
       final ml = math.sqrt(input.moveX * input.moveX + input.moveY * input.moveY);
       final dx = ml > 0.2 ? input.moveX / ml : math.cos(me.aim);
       final dy = ml > 0.2 ? input.moveY / ml : math.sin(me.aim);
       final d = spellRange(s);
       return (dx * d, dy * d);
     }
-    var reach = spellRange(s);
-    if (s.kind == SpellKind.melee) reach = math.max(reach + 120, 220);
-    if (s.targetsPoint) reach += s.radius * 0.5;
-    if (s.aim == AimShape.self) reach = 600;
-    final t = _nearestEnemy(reach + 30);
-    if (t != null) {
-      var dx = t.x - mx, dy = t.y - my;
-      if (s.speed > 0) {
-        // light lead on moving targets
-        final d = math.sqrt(dx * dx + dy * dy);
-        final lead = d / s.speed * 0.5;
-        final sp = Heroes.byIndex(session.entry(t.id)?.hero ?? 0).speed;
-        dx += t.moveX * sp * lead;
-        dy += t.moveY * sp * lead;
-      }
-      return (dx, dy);
-    }
+    final t = _target(_reachFor(slot) + 30);
+    if (t != null) return _aimAt(slot, t);
     final d = s.targetsPoint ? spellRange(s) : 200.0;
     return (math.cos(me.aim) * d, math.sin(me.aim) * d);
   }
 
-  PlayerView? _nearestEnemy(double reach) {
-    PlayerView? best;
-    var bd = reach * reach;
+  /// How far auto-aim looks for [slot].
+  double _reachFor(int slot) {
+    final s = spellFor(slot);
+    var reach = spellRange(s);
+    if (s.kind == SpellKind.melee) reach = math.max(reach + 120, 220);
+    if (s.targetsPoint) reach += s.radius * 0.5;
+    if (s.aim == AimShape.self) reach = 600;
+    return reach;
+  }
+
+  /// Aim vector at [t], leading moving heroes for projectiles.
+  (double, double) _aimAt(int slot, _Target t) {
+    final s = spellFor(slot);
+    var dx = t.x - session.selfX, dy = t.y - session.selfY;
+    if (s.speed > 0 && t.speed > 0) {
+      final d = math.sqrt(dx * dx + dy * dy);
+      final lead = d / s.speed * 0.5;
+      dx += t.moveX * t.speed * lead;
+      dy += t.moveY * t.speed * lead;
+    }
+    return (dx, dy);
+  }
+
+  /// Best target within [reach] (see [_autoAim]).
+  _Target? _target(double reach, {bool heroesOnly = false}) {
     final mx = session.selfX, my = session.selfY;
+    final locked = _byId(lockedId);
+    if (locked != null && dist(mx, my, locked.x, locked.y) <= reach * 1.25) return locked;
+    _Target? best;
+    var bestScore = double.infinity;
+    for (final t in _enemies(heroesOnly: heroesOnly)) {
+      final d = dist(mx, my, t.x, t.y);
+      if (d > reach) continue;
+      // Heroes first, then downed heroes, then monsters.
+      final tier = t.monster ? 2e6 : (t.downed ? 1e6 : 0.0);
+      final score = tier +
+          switch (Settings.targetPriority) {
+            1 => t.hp / math.max(1, t.maxHp) * 1000,
+            2 => d,
+            _ => t.hp,
+          };
+      if (score < bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  /// Enemy closest to the drag direction (within ~35 degrees), for the lock.
+  _Target? _selectAlong(double dx, double dy) {
+    final l = math.sqrt(dx * dx + dy * dy);
+    if (l < 1e-3) return null;
+    final ux = dx / l, uy = dy / l;
+    final mx = session.selfX, my = session.selfY;
+    final range = math.max(700.0, _reachFor(0) * 1.6);
+    _Target? best;
+    var bestCos = math.cos(35 * math.pi / 180);
+    for (final t in _enemies()) {
+      final ex = t.x - mx, ey = t.y - my;
+      final d = math.sqrt(ex * ex + ey * ey);
+      if (d > range || d < 1) continue;
+      // monsters only win when no hero is in the cone
+      final c = (ex * ux + ey * uy) / d - (t.monster ? 0.2 : 0);
+      if (c > bestCos) {
+        bestCos = c;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  List<_Target> _enemies({bool heroesOnly = false}) {
+    final out = <_Target>[];
     for (final v in session.views) {
       if (!v.has(PF.alive)) continue;
       final e = session.entry(v.id);
       if (e == null || e.team == myTeam) continue;
-      final d = dist2(mx, my, v.x, v.y);
-      if (d < bd) {
-        bd = d;
-        best = v;
+      out.add(_Target(v.id, v.x, v.y, v.hp, v.maxHp, v.moveX, v.moveY, Heroes.byIndex(e.hero).speed,
+          monster: false, downed: v.has(PF.downed)));
+    }
+    if (!heroesOnly) {
+      for (final m in session.monsters) {
+        out.add(_Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true));
       }
     }
-    return best;
+    return out;
+  }
+
+  _Target? _byId(int id) {
+    if (id < 0) return null;
+    for (final t in _enemies()) {
+      if (t.id == id) return t;
+    }
+    return null;
+  }
+
+  /// Drops the lock when the target dies, leaves vision for 1.5 s or runs far.
+  void _updateLock() {
+    if (lockedId < 0) return;
+    final t = _byId(lockedId);
+    if (t == null || dist(session.selfX, session.selfY, t.x, t.y) > 1400) {
+      _lockLost += GameConfig.dt;
+      if (_lockLost > 1.5 || t != null) lockedId = -1;
+    } else {
+      _lockLost = 0;
+    }
+  }
+
+  /// World position of a target id (renderer markers), null if gone.
+  (double, double, double)? targetPos(int id) {
+    final t = _byId(id);
+    if (t == null) return null;
+    double r = 30;
+    if (t.monster) {
+      for (final m in session.monsters) {
+        if (m.id + monsterTag == id) r = Monsters.byIndex(m.type).radius;
+      }
+    }
+    return (t.x, t.y, r);
   }
 
   /// Aim vector currently shown by the indicator for the held button.
@@ -522,4 +642,13 @@ class MatchController extends ChangeNotifier {
 
 class _Pulse extends ChangeNotifier {
   void pulse() => notifyListeners();
+}
+
+/// Something auto-aim can shoot at (enemy hero or jungle monster).
+class _Target {
+  final int id;
+  final double x, y, hp, maxHp, moveX, moveY, speed;
+  final bool monster, downed;
+  _Target(this.id, this.x, this.y, this.hp, this.maxHp, this.moveX, this.moveY, this.speed,
+      {required this.monster, this.downed = false});
 }

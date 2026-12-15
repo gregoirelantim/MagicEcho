@@ -26,6 +26,9 @@ class Settings {
   /// Shows the measured frame rate in matches.
   static bool showFps = false;
 
+  /// Auto-aim priority: 0 lowest HP, 1 lowest HP %, 2 closest.
+  static int targetPriority = 0;
+
   // Local career stats (shown in the profile).
   static int games = 0;
   static int wins = 0;
@@ -54,6 +57,7 @@ class Settings {
     sfxVolume = p?.getDouble('volSfx') ?? 0.9;
     fps = const [30, 60, 120].contains(p?.getInt('fps')) ? p!.getInt('fps')! : 60;
     showFps = p?.getBool('showFps') ?? false;
+    targetPriority = (p?.getInt('targetPriority') ?? 0).clamp(0, 2);
     games = p?.getInt('games') ?? 0;
     wins = p?.getInt('wins') ?? 0;
     top3 = p?.getInt('top3') ?? 0;
@@ -77,6 +81,7 @@ class Settings {
     await p.setDouble('volSfx', sfxVolume);
     await p.setInt('fps', fps);
     await p.setBool('showFps', showFps);
+    await p.setInt('targetPriority', targetPriority);
     await p.setInt('games', games);
     await p.setInt('wins', wins);
     await p.setInt('top3', top3);
