@@ -23,6 +23,24 @@ enum PassiveKind {
   /// Out of combat and without casting for a while: invisible. The first
   /// attack out of it deals bonus damage and slows.
   camouflage,
+
+  // ---- appended (index order is used by the client): new heroes
+
+  /// Hakon: trophies from monster and hero kills (permanent damage and HP,
+  /// stored in [Player.runes]); monsters trigger his traps.
+  trophies,
+
+  /// Morga: basics deal bonus damage to controlled / displaced targets.
+  jailer,
+
+  /// Rikko: basic bolts bounce off walls and hit harder after a bounce.
+  ricochet,
+
+  /// Vhar: damage and life steal grow with missing HP.
+  bloodrage,
+
+  /// Nyx: basic hits on heroes shorten her other spells' cooldowns.
+  voidEcho,
 }
 
 class PassiveDef {
@@ -378,7 +396,180 @@ class Heroes {
     manaRegen: 3.2,
   );
 
-  static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper];
+
+  // ================================================================ new heroes
+  static const hakon = HeroDef(
+    id: 'hakon',
+    name: 'Hakon',
+    title: 'Le Trappeur',
+    role: 'Piégeur',
+    description:
+        'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
+    maxHp: 980,
+    speed: 244,
+    vision: 460,
+    passive: PassiveDef(
+      kind: PassiveKind.trophies,
+      name: 'Trophées',
+      description:
+          'Gagne des trophées : +1 par loup ou feu follet, +2 par alpha ou golem, +6 par monstre '
+          'épique, +3 par élimination. Chaque trophée donne +1 % de dégâts et +10 PV (30 au plus). '
+          'Les monstres déclenchent ses pièges, qui leur infligent le double de dégâts.',
+      a: 0.01, // damage per trophy
+      b: 10, // max HP per trophy
+      c: 30, // cap
+    ),
+    basic: Spells.crossbow,
+    spell1: Spells.jawTrap,
+    spell2: Spells.spikeMine,
+    spell3: Spells.slipAway,
+    ultimate: Spells.greatHunt,
+    primaryColor: 0xFF8A5A2B,
+    secondaryColor: 0xFF3B2A1A,
+    accentColor: 0xFFE8C36A,
+    glowColor: 0xFFFFB347,
+    preferredRange: 430,
+    difficulty: 2,
+    maxMana: 100,
+    manaRegen: 3.2,
+  );
+
+  static const morga = HeroDef(
+    id: 'morga',
+    name: 'Morga',
+    title: 'La Geôlière',
+    role: 'Combattante',
+    description:
+        'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
+    maxHp: 1300,
+    speed: 238,
+    vision: 410,
+    passive: PassiveDef(
+      kind: PassiveKind.jailer,
+      name: 'Geôle',
+      description:
+          'Ses attaques de base infligent +25 % de dégâts aux cibles ralenties, immobilisées, '
+          'étourdies, gelées ou en train d\'être déplacées.',
+      a: 0.25,
+    ),
+    basic: Spells.flail,
+    spell1: Spells.grapple,
+    spell2: Spells.chainSweep,
+    spell3: Spells.chainGuard,
+    ultimate: Spells.chainArena,
+    primaryColor: 0xFF3A3638,
+    secondaryColor: 0xFFD8CFC0,
+    accentColor: 0xFFFF7A2A,
+    glowColor: 0xFFFF8A3A,
+    preferredRange: 100,
+    difficulty: 2,
+    maxMana: 90,
+    manaRegen: 2.8,
+  );
+
+  static const rikko = HeroDef(
+    id: 'rikko',
+    name: 'Rikko',
+    title: "L'Artificier",
+    role: 'Tireur',
+    description:
+        'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
+    maxHp: 940,
+    speed: 250,
+    vision: 440,
+    passive: PassiveDef(
+      kind: PassiveKind.ricochet,
+      name: 'Ricochet',
+      description:
+          'Ses carreaux rebondissent une fois sur les murs, les rochers et les murs de glace, '
+          'et infligent +30 % de dégâts après un rebond.',
+      a: 1, // bounces of the basic
+      b: 0.3, // bonus after a bounce
+    ),
+    basic: Spells.ricochetBolt,
+    spell1: Spells.bounceGrenade,
+    spell2: Spells.propulsor,
+    spell3: Spells.sawDisc,
+    ultimate: Spells.echoChamber,
+    primaryColor: 0xFFF2C230,
+    secondaryColor: 0xFF26242A,
+    accentColor: 0xFF4FE8FF,
+    glowColor: 0xFF5CF0FF,
+    preferredRange: 420,
+    difficulty: 2,
+    maxMana: 100,
+    manaRegen: 3.2,
+  );
+
+  static const vhar = HeroDef(
+    id: 'vhar',
+    name: 'Vhar',
+    title: 'Le Berserker de sang',
+    role: 'Combattant',
+    description:
+        'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
+    maxHp: 1300,
+    speed: 246,
+    vision: 410,
+    passive: PassiveDef(
+      kind: PassiveKind.bloodrage,
+      name: 'Rage sanguine',
+      description:
+          'Gagne +0,6 % de dégâts par 1 % de PV manquants (+36 % au plus). Vole 10 % des dégâts '
+          'infligés, jusqu\'à 25 % sous 40 % de PV. Pas de mana : ses sorts coûtent des PV.',
+      a: 0.6, // damage per missing HP fraction
+      b: 0.10, // life steal at full HP
+      c: 0.25, // life steal at 40 % HP and below
+    ),
+    basic: Spells.bloodAxes,
+    spell1: Spells.bloodLeap,
+    spell2: Spells.whirlwind,
+    spell3: Spells.bloodPact,
+    ultimate: Spells.deathDenied,
+    primaryColor: 0xFFB0202A,
+    secondaryColor: 0xFF5E5650,
+    accentColor: 0xFFEDE8E0,
+    glowColor: 0xFFFF3A2A,
+    preferredRange: 90,
+    difficulty: 2,
+    maxMana: 0,
+    manaRegen: 0,
+  );
+
+  static const nyx = HeroDef(
+    id: 'nyx',
+    name: 'Nyx',
+    title: 'Tisseuse du vide',
+    role: 'Contrôle',
+    description:
+        'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
+    maxHp: 920,
+    speed: 240,
+    vision: 450,
+    passive: PassiveDef(
+      kind: PassiveKind.voidEcho,
+      name: 'Écho du vide',
+      description:
+          'Chaque attaque de base qui touche un héros réduit de 0,5 s les temps de recharge '
+          'de Puits de gravité et de Pli.',
+      a: 0.5,
+    ),
+    basic: Spells.voidOrb,
+    spell1: Spells.transposition,
+    spell2: Spells.gravityWell,
+    spell3: Spells.fold,
+    ultimate: Spells.singularity,
+    primaryColor: 0xFF1E2A5A,
+    secondaryColor: 0xFF0E1430,
+    accentColor: 0xFFE8C060,
+    glowColor: 0xFF8C9CFF,
+    preferredRange: 450,
+    difficulty: 3,
+    maxMana: 110,
+    manaRegen: 3.3,
+  );
+
+  static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx];
 
   static HeroDef byIndex(int i) => all[i.clamp(0, all.length - 1)];
 }

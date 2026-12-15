@@ -61,6 +61,42 @@ enum AimShape { line, circle, cone, wall, self }
 /// Status applied on hit.
 enum StatusEffect { none, slow, root, freeze, mark, stun }
 
+/// Special behaviour of a new-hero spell on top of its [SpellKind] (see
+/// sim/world_heroes.dart). Append only.
+enum SpellMech {
+  none,
+
+  /// Projectile: pulls the first enemy in front of the caster; on a wall,
+  /// pulls the caster there and refunds half the cooldown (Morga).
+  hook,
+
+  /// Projectile: swaps places with the first enemy, monster or decoy hit
+  /// (Nyx), then damage reduction for [SpellDef.duration].
+  swap,
+
+  /// Projectile: bounces, stops at its range (or on an enemy) and explodes
+  /// [SpellDef.delay] seconds after the throw (Rikko).
+  grenade,
+
+  /// Dash: an airborne jump over walls; blast at the launch point (Rikko).
+  leap,
+
+  /// Blast: after the delay, a ring wall around the caster (Morga).
+  arena,
+
+  /// Buff: cannot drop below 1 HP for [SpellDef.duration] (Vhar).
+  undying,
+
+  /// Buff: immune to displacement (Morga).
+  unstoppable,
+
+  /// Dash: leaves a jaw trap at the start point (Hakon).
+  trapDrop,
+
+  /// Trap: [SpellDef.count] traps on a ring of radius [SpellDef.length].
+  trapRing,
+}
+
 class SpellDef {
   final String id;
   final String name;
@@ -162,6 +198,39 @@ class SpellDef {
   /// Mana cost when cast from slot 1 or 2.
   final double mana;
 
+  // ---- new heroes (see sim/world_heroes.dart)
+
+  /// Special behaviour (hook, swap, grenade...).
+  final SpellMech mech;
+
+  /// Health cost: fraction of the current HP paid on cast.
+  final double hpCost;
+
+  /// Pull toward the area centre (blast once, rain per tick) or the final
+  /// distance in front of the caster (hook).
+  final double pull;
+
+  /// Knockback distance (cone, leap blast).
+  final double knock;
+
+  /// Projectile bounces off walls, rocks and ice walls.
+  final int bounces;
+
+  /// Pierce: damage lost per later hit (0.25 = -25 % per target hit before).
+  final double falloff;
+
+  /// Volley: projectiles of one cast that may hit the same target.
+  final int hitCap;
+
+  /// Explosion radius (spike mine, grenade, leap launch blast).
+  final double blastRadius;
+
+  /// Damage dealt to everyone still inside when a persistent area ends.
+  final double endDamage;
+
+  /// Heal per enemy hero hit.
+  final double healPerHit;
+
   const SpellDef({
     required this.id,
     required this.name,
@@ -205,6 +274,16 @@ class SpellDef {
     this.silence = 0,
     this.lifeSteal = 0,
     this.mana = 0,
+    this.mech = SpellMech.none,
+    this.hpCost = 0,
+    this.pull = 0,
+    this.knock = 0,
+    this.bounces = 0,
+    this.falloff = 0,
+    this.hitCap = 3,
+    this.blastRadius = 0,
+    this.endDamage = 0,
+    this.healPerHit = 0,
   });
 
   /// Spells whose range is a target point on the ground.
@@ -759,6 +838,395 @@ class Spells {
     duration: 0.16,
   );
 
+  // -------------------------------------------------------------- Hakon
+  static const crossbow = SpellDef(
+    id: 'crossbow',
+    name: 'Carreau',
+    description: "Carreau d'arbalète rapide : 66 dégâts.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.6,
+    range: 620,
+    damage: 66,
+    radius: 11,
+    speed: 1200,
+  );
+  static const jawTrap = SpellDef(
+    id: 'jaw_trap',
+    name: 'Piège à mâchoires',
+    description:
+        "Pose un piège caché (3 au plus) qui s'arme en 0,8 s et dure 60 s : 85 dégâts et "
+        "immobilise 1,2 s. Visible des ennemis à moins de 120 unités ; leurs zones et coups le brisent.",
+    kind: SpellKind.trap,
+    aim: AimShape.circle,
+    cooldown: 6,
+    mana: 20,
+    range: 380,
+    radius: 52,
+    delay: 0.8,
+    duration: 60,
+    damage: 85,
+    effect: StatusEffect.root,
+    effectDuration: 1.2,
+    count: 3,
+  );
+  static const spikeMine = SpellDef(
+    id: 'spike_mine',
+    name: 'Mine à épines',
+    description:
+        "Pose une mine cachée (2 au plus). Au passage d'un ennemi, elle explose dans un rayon "
+        "de 130 : 130 dégâts et ralentit de 40 % pendant 2 s.",
+    kind: SpellKind.trap,
+    aim: AimShape.circle,
+    cooldown: 9,
+    mana: 28,
+    range: 420,
+    radius: 52,
+    delay: 0.8,
+    duration: 60,
+    damage: 130,
+    effect: StatusEffect.slow,
+    effectPower: 0.4,
+    effectDuration: 2,
+    count: 2,
+    blastRadius: 130,
+  );
+  static const slipAway = SpellDef(
+    id: 'slip_away',
+    name: 'Dérobade',
+    description:
+        "Bond de 260 unités qui laisse un piège à mâchoires au point de départ "
+        "(armé en 0,3 s, dure 12 s).",
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 11,
+    mana: 20,
+    range: 260,
+    duration: 0.2,
+    mech: SpellMech.trapDrop,
+  );
+  static const greatHunt = SpellDef(
+    id: 'great_hunt',
+    name: 'Grande battue',
+    description:
+        "Six pièges en cercle (rayon 190) autour du point visé. Armés en 0,7 s, ils durent 8 s : "
+        "90 dégâts et immobilisent 1 s chacun.",
+    kind: SpellKind.trap,
+    aim: AimShape.circle,
+    range: 520,
+    radius: 52,
+    delay: 0.7,
+    duration: 8,
+    damage: 90,
+    effect: StatusEffect.root,
+    effectDuration: 1.0,
+    count: 6,
+    length: 190,
+    mech: SpellMech.trapRing,
+  );
+
+  // -------------------------------------------------------------- Morga
+  static const flail = SpellDef(
+    id: 'flail',
+    name: 'Fléau',
+    description: 'Large coup de fléau devant elle : 92 dégâts.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.7,
+    range: 125,
+    angle: 100 * math.pi / 180,
+    damage: 92,
+  );
+  static const grapple = SpellDef(
+    id: 'grapple',
+    name: 'Grappin',
+    description:
+        "Lance un crochet (après 0,25 s) : 70 dégâts et attire le premier ennemi devant elle. "
+        "Sur un mur, c'est elle qui s'y hisse et le délai est réduit de moitié. "
+        "Les monstres, les doubles et les barrières l'arrêtent.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 12,
+    mana: 30,
+    range: 560,
+    damage: 70,
+    radius: 16,
+    speed: 1300,
+    windup: 0.25,
+    pull: 90,
+    mech: SpellMech.hook,
+  );
+  static const chainSweep = SpellDef(
+    id: 'chain_sweep',
+    name: 'Balayage',
+    description: 'Balaie un cône devant elle : 110 dégâts et repousse de 180 unités.',
+    kind: SpellKind.cone,
+    aim: AimShape.cone,
+    cooldown: 9,
+    mana: 25,
+    range: 260,
+    angle: 90 * math.pi / 180,
+    damage: 110,
+    knock: 180,
+  );
+  static const chainGuard = SpellDef(
+    id: 'chain_guard',
+    name: 'Garde enchaînée',
+    description: 'Pendant 2,5 s : -35 % de dégâts subis et insensible aux déplacements forcés.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    cooldown: 14,
+    duration: 2.5,
+    amount2: 0.35,
+    mech: SpellMech.unstoppable,
+  );
+  static const chainArena = SpellDef(
+    id: 'chain_arena',
+    name: 'Arène de chaînes',
+    description:
+        "Après 0,5 s, un cercle de chaînes (rayon 230) se dresse autour d'elle pendant 4 s. "
+        "Il bloque les déplacements et les projectiles de tous ; seuls les sauts et les "
+        "téléportations en sortent.",
+    kind: SpellKind.blast,
+    aim: AimShape.self,
+    radius: 230,
+    delay: 0.5,
+    duration: 4,
+    mech: SpellMech.arena,
+  );
+
+  // -------------------------------------------------------------- Rikko
+  static const ricochetBolt = SpellDef(
+    id: 'ricochet_bolt',
+    name: 'Carreau ricochet',
+    description: "Carreau de 68 dégâts sur 560 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.5,
+    range: 560,
+    damage: 68,
+    radius: 10,
+    speed: 1150,
+    bounces: 1,
+  );
+  static const bounceGrenade = SpellDef(
+    id: 'bounce_grenade',
+    name: 'Grenade rebondissante',
+    description:
+        "Grenade qui rebondit sur les murs et s'arrête au bout de 520 unités ou sur un ennemi. "
+        "Elle explose 1 s après le lancer : 190 dégâts dans un rayon de 130.",
+    kind: SpellKind.projectile,
+    aim: AimShape.circle,
+    cooldown: 7,
+    mana: 28,
+    range: 520,
+    damage: 190,
+    radius: 14,
+    speed: 850,
+    delay: 1.0,
+    bounces: 4,
+    blastRadius: 130,
+    mech: SpellMech.grenade,
+  );
+  static const propulsor = SpellDef(
+    id: 'propulsor',
+    name: 'Propulseur',
+    description:
+        "S'envole sur 330 unités, par-dessus les murs. Au décollage : 90 dégâts et "
+        "repousse de 150 dans un rayon de 110.",
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 12,
+    mana: 25,
+    range: 330,
+    duration: 0.45,
+    damage: 90,
+    blastRadius: 110,
+    knock: 150,
+    mech: SpellMech.leap,
+  );
+  static const sawDisc = SpellDef(
+    id: 'saw_disc',
+    name: 'Disque scie',
+    description:
+        "Disque perçant sur 900 unités qui rebondit jusqu'à 3 fois : 110 dégâts, "
+        "-25 % à chaque cible suivante.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 9,
+    mana: 30,
+    range: 900,
+    damage: 110,
+    radius: 18,
+    speed: 900,
+    pierce: true,
+    bounces: 3,
+    falloff: 0.25,
+  );
+  static const echoChamber = SpellDef(
+    id: 'echo_chamber',
+    name: "Chambre d'échos",
+    description:
+        "Tire 12 carreaux tout autour de lui (portée 700), qui rebondissent 2 fois : "
+        "70 dégâts chacun, 4 au plus par cible.",
+    kind: SpellKind.volley,
+    aim: AimShape.self,
+    range: 700,
+    angle: 2 * math.pi * 11 / 12,
+    damage: 70,
+    radius: 10,
+    speed: 1100,
+    count: 12,
+    bounces: 2,
+    hitCap: 4,
+  );
+
+  // --------------------------------------------------------------- Vhar
+  static const bloodAxes = SpellDef(
+    id: 'blood_axes',
+    name: 'Haches jumelles',
+    description: 'Coup de haches en arc large : 96 dégâts.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.6,
+    range: 110,
+    angle: 130 * math.pi / 180,
+    damage: 96,
+  );
+  static const bloodLeap = SpellDef(
+    id: 'blood_leap',
+    name: 'Bond sanglant',
+    description: 'Coûte 8 % des PV actuels. Bondit sur 320 unités : 100 dégâts et ralentit de 30 % pendant 1 s.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 7,
+    range: 320,
+    duration: 0.25,
+    radius: 44,
+    damage: 100,
+    effect: StatusEffect.slow,
+    effectPower: 0.3,
+    effectDuration: 1,
+    hpCost: 0.08,
+  );
+  static const whirlwind = SpellDef(
+    id: 'whirlwind',
+    name: 'Tourbillon',
+    description: 'Coûte 8 % des PV actuels. Tournoie (rayon 150) : 130 dégâts, et soigne 40 PV par héros touché.',
+    kind: SpellKind.cone,
+    aim: AimShape.self,
+    cooldown: 6,
+    range: 150,
+    angle: 2 * math.pi,
+    damage: 130,
+    healPerHit: 40,
+    hpCost: 0.08,
+  );
+  static const bloodPact = SpellDef(
+    id: 'blood_pact',
+    name: 'Pacte',
+    description:
+        'Sacrifie 15 % des PV actuels. Pendant 4 s : +30 % de vitesse, et ses 3 prochaines '
+        'attaques de base infligent +40 %.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    cooldown: 12,
+    duration: 4,
+    amount: 0.3,
+    empowerBasic: 0.4,
+    empowerCharges: 3,
+    hpCost: 0.15,
+  );
+  static const deathDenied = SpellDef(
+    id: 'death_denied',
+    name: 'Refus de mourir',
+    description: 'Pendant 4 s, ses PV ne peuvent pas tomber sous 1.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    duration: 4,
+    mech: SpellMech.undying,
+  );
+
+  // ---------------------------------------------------------------- Nyx
+  static const voidOrb = SpellDef(
+    id: 'void_orb',
+    name: 'Orbe du vide',
+    description: 'Orbe de vide : 70 dégâts.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 0.55,
+    range: 600,
+    damage: 70,
+    radius: 13,
+    speed: 950,
+  );
+  static const transposition = SpellDef(
+    id: 'transposition',
+    name: 'Transposition',
+    description:
+        "Lance un éclat (après 0,2 s) : 80 dégâts, et échange sa place avec le premier ennemi, "
+        "monstre ou double touché. Elle subit ensuite 25 % de dégâts en moins pendant 1,5 s.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 13,
+    mana: 30,
+    range: 650,
+    damage: 80,
+    radius: 16,
+    speed: 1100,
+    windup: 0.2,
+    duration: 1.5,
+    amount2: 0.25,
+    mech: SpellMech.swap,
+  );
+  static const gravityWell = SpellDef(
+    id: 'gravity_well',
+    name: 'Puits de gravité',
+    description:
+        'Après 0,6 s, un puits (rayon 170) attire les ennemis de 150 unités vers son centre : '
+        '110 dégâts et ralentit de 35 % pendant 1,5 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    cooldown: 10,
+    mana: 28,
+    range: 520,
+    radius: 170,
+    delay: 0.6,
+    damage: 110,
+    effect: StatusEffect.slow,
+    effectPower: 0.35,
+    effectDuration: 1.5,
+    pull: 150,
+  );
+  static const fold = SpellDef(
+    id: 'fold',
+    name: 'Pli',
+    description: "Se téléporte jusqu'à 240 unités.",
+    kind: SpellKind.blink,
+    aim: AimShape.circle,
+    cooldown: 9,
+    mana: 20,
+    range: 240,
+    radius: 30,
+  );
+  static const singularity = SpellDef(
+    id: 'singularity',
+    name: 'Singularité',
+    description:
+        'Ouvre une singularité (rayon 230) pendant 3 s. Chaque seconde, elle attire les ennemis '
+        'de 90 unités et inflige 110 dégâts ; à la fin, 180 dégâts de plus à ceux restés dedans.',
+    kind: SpellKind.rain,
+    aim: AimShape.circle,
+    range: 560,
+    radius: 230,
+    delay: 0.3,
+    duration: 3,
+    tick: 1.0,
+    damage: 110,
+    pull: 90,
+    endDamage: 180,
+  );
+
   static const List<SpellDef> all = [
     fireball,
     flameDash,
@@ -796,6 +1264,32 @@ class Spells {
     shockwave,
     bindingArrow,
     glassStep,
+    // new heroes (appended)
+    crossbow,
+    jawTrap,
+    spikeMine,
+    slipAway,
+    greatHunt,
+    flail,
+    grapple,
+    chainSweep,
+    chainGuard,
+    chainArena,
+    ricochetBolt,
+    bounceGrenade,
+    propulsor,
+    sawDisc,
+    echoChamber,
+    bloodAxes,
+    bloodLeap,
+    whirlwind,
+    bloodPact,
+    deathDenied,
+    voidOrb,
+    transposition,
+    gravityWell,
+    fold,
+    singularity,
   ];
 
   static final Map<String, int> _index = {
