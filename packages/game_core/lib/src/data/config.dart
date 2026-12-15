@@ -203,7 +203,7 @@ class GameConfig {
   /// Teammates within [assistRange] get this share of kill and epic gold.
   static const double assistGoldShare = 0.5;
   static const double assistRange = 900;
-  static const double chestGold = 30;
+  static const double chestGold = 50;
   static const int goldPileMin = 20;
   static const int goldPileMax = 40;
 

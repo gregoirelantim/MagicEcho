@@ -146,12 +146,9 @@ class World implements CastSink {
     final step = math.max(1, (spots / GameConfig.groundLootSpots).ceil());
     for (var k = rng.nextInt(step); k < spots; k += step) {
       final x = map.lootSpots[k * 2], y = map.lootSpots[k * 2 + 1];
-      if (rng.chance(0.65)) {
-        final g = GameConfig.goldPileMin + rng.nextInt(GameConfig.goldPileMax - GameConfig.goldPileMin + 1);
-        loot.add(LootDrop(nextId(), LootDrop.gold, g, x, y));
-      } else {
-        loot.add(LootDrop(nextId(), LootDrop.item, rng.weighted(Items.groundWeights), x, y));
-      }
+      // Gold piles only: no consumables in the game any more.
+      final g = GameConfig.goldPileMin + rng.nextInt(GameConfig.goldPileMax - GameConfig.goldPileMin + 1);
+      loot.add(LootDrop(nextId(), LootDrop.gold, g, x, y));
     }
   }
 
@@ -182,15 +179,8 @@ class World implements CastSink {
       return;
     }
     if (p.alive && p.combatTimer > 0) return;
-    if (code == ShopItems.buyHeal || code == ShopItems.buyShield) {
-      final cost = code == ShopItems.buyHeal ? ShopItems.healPotionCost : ShopItems.shieldPotionCost;
-      final slot = p.consumables.indexOf(-1);
-      if (p.gold < cost || slot < 0 || p.potionCount >= ShopItems.maxPotions) return;
-      p.gold -= cost;
-      p.consumables[slot] = Items.indexOf(code == ShopItems.buyHeal ? Items.healPotion : Items.shieldPotion);
-      events.add(GameEvent(EventType.itemBought, a: p.id, x: p.x, y: p.y, extra: code));
-      return;
-    }
+    // No consumables in the shop any more.
+    if (code == ShopItems.buyHeal || code == ShopItems.buyShield) return;
     final i = code - 1;
     if (!ShopItems.valid(i)) return;
     final d = ShopItems.all[i];
@@ -305,6 +295,7 @@ class World implements CastSink {
       _updateStatuses();
       _updateChannels();
       if (zoneEnabled) _updateZone();
+      _updateImmolate();
       _updatePickups();
       _updateDowned();
       this._updateProgression();
@@ -1069,12 +1060,12 @@ class World implements CastSink {
     chestOpened[id] = true;
     final ch = map.chests[id];
     events.add(GameEvent(EventType.chestOpen, x: ch.x, y: ch.y, extra: id));
-    // A gold pile and a potion.
+    // Two gold piles.
     final base = rng.angle();
-    final (gx, gy) = map.pushOut(ch.x + math.cos(base) * 55, ch.y + math.sin(base) * 55, 16);
-    loot.add(LootDrop(nextId(), LootDrop.gold, GameConfig.chestGold.round(), gx, gy));
-    final (px, py) = map.pushOut(ch.x - math.cos(base) * 55, ch.y - math.sin(base) * 55, 16);
-    loot.add(LootDrop(nextId(), LootDrop.item, rng.weighted(Items.chestWeights), px, py));
+    for (final a in [base, base + math.pi]) {
+      final (gx, gy) = map.pushOut(ch.x + math.cos(a) * 55, ch.y + math.sin(a) * 55, 16);
+      loot.add(LootDrop(nextId(), LootDrop.gold, (GameConfig.chestGold / 2).round(), gx, gy));
+    }
   }
 
   void _activateRunestone(Player p, int id) {
@@ -1524,6 +1515,25 @@ class World implements CastSink {
   }
 
   /// Applies damage. Returns the amount actually dealt.
+  /// Manteau de braise: in combat, burns enemies around (heroes and
+  /// monsters) twice a second.
+  void _updateImmolate() {
+    if (tick % 15 != 0) return;
+    for (final p in players) {
+      final f = p.items.immolate;
+      if (f <= 0 || !p.alive || p.downed || p.combatTimer <= 0) continue;
+      final dmg = p.maxHp * f * 0.5;
+      for (final e in players) {
+        if (e.team == p.team || !e.alive || dist2(e.x, e.y, p.x, p.y) > 220 * 220) continue;
+        _damage(p, e, dmg, -4, passive: true);
+      }
+      for (final m in List.of(monsters)) {
+        if (dist2(m.x, m.y, p.x, p.y) > 220 * 220) continue;
+        _hitMonster(p, m, dmg, Spells.bulwark);
+      }
+    }
+  }
+
   /// Tests: deals [amount] from [src] to [t] like a spell hit.
   double debugDamage(Player src, Player t, double amount, int spellIdx) => _damage(src, t, amount, spellIdx);
 
@@ -1546,6 +1556,8 @@ class World implements CastSink {
       // and the bonus is true damage.
       final basic = spellIdx == src.hero.basic.index ||
           (src.hero.formBasic != null && spellIdx == src.hero.formBasic!.index);
+      // Cuirasse runique: basic attacks scale with max HP (tanks hurt over time).
+      if (basic && src.items.hpOnHit > 0) amt += src.maxHp * src.items.hpOnHit * GameConfig.heroDamageScale;
       if (basic) {
         final assassin = sp.kind == PassiveKind.execute;
         final fromStealth = src.strikeWindow > 0;
@@ -1675,7 +1687,7 @@ class World implements CastSink {
       if (t.items.lowHpShield > 0 && t.itemShieldCooldown <= 0) {
         t
           ..itemShieldCooldown = ShopItems.shieldCooldown
-          ..shield = math.max(t.shield, t.items.lowHpShield);
+          ..shield = math.max(t.shield, t.maxHp * t.items.lowHpShield);
         events.add(GameEvent(EventType.heal, a: t.id, x: t.x, y: t.y, value: 0));
       }
     }

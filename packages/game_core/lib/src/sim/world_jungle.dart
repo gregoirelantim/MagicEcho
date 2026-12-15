@@ -251,6 +251,7 @@ extension _Jungle on World {
         GameConfig.damageScale *
         (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter) + src.items.monsterDamage);
     if (basic && rng.nextDouble() < src.critChance) amt *= 1 + GameConfig.critBonus;
+    if (basic) amt += src.maxHp * src.items.hpOnHit * GameConfig.damageScale;
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     m.hp -= amt;
     m.lastHitBy = src.id;
@@ -284,17 +285,8 @@ extension _Jungle on World {
     _grantGold(killer, gold, share: def.epic ? GameConfig.assistGoldShare : 0);
     events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: gold, extra: def.epic ? 2 : 0));
 
-    // Potions only (power comes from the shop).
+    // No consumables: gold is the reward.
     final drops = <int>[];
-    if (def.lootTier == 0) {
-      if (rng.chance(0.15)) drops.add(rng.weighted(Items.groundWeights));
-    } else if (def.lootTier == 1) {
-      if (rng.chance(0.5)) drops.add(rng.weighted(Items.chestWeights));
-    } else {
-      drops
-        ..add(rng.weighted(Items.chestWeights))
-        ..add(rng.weighted(Items.chestWeights));
-    }
     final base = rng.angle();
     for (var k = 0; k < drops.length; k++) {
       final a = base + k * tau / math.max(1, drops.length);

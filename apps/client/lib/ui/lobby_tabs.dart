@@ -1976,7 +1976,7 @@ final List<_GuideEntry> _guide = [
   _GuideEntry(
     'Mana',
     'Les trois sorts coûtent du mana (barre bleue, coût affiché sous le bouton). Il se régénère, '
-        'deux fois plus vite hors combat. Les potions bleues en rendent.',
+        'deux fois plus vite hors combat.',
     const Color(0xFF3D7BFF),
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
   ),

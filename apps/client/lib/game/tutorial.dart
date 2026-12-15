@@ -40,7 +40,6 @@ class TutorialDirector {
   int _chest = -1;
   int _stone = -1;
   int _goldLoot = -1;
-  double _hpStart = 0;
   bool _hadEcho = false;
   double _bushTime = 0;
 
@@ -84,11 +83,8 @@ class TutorialDirector {
         'touche-le pour l\'acheter (hors combat uniquement). Le sac ouvre la boutique complète, et tu peux '
         'modifier ton build dans le menu BUILD avant la partie.',
         highlight: TutHighlight.shop),
-    TutStep('Potions',
-        'Tu es blessé. Ramasse la potion rouge puis touche-la en bas de l\'écran pour la boire. La bleue rend du mana.',
-        highlight: TutHighlight.potions),
     TutStep('Les coffres',
-        'Approche-toi du coffre et touche OUVRIR. Un coffre contient de l\'or et une potion.',
+        'Approche-toi du coffre et touche OUVRIR. Un coffre contient deux tas d\'or.',
         highlight: TutHighlight.interact),
     TutStep('L\'or au sol',
         'Ramasse l\'or tombé du coffre. Des petits tas d\'or traînent aussi sur la carte : ils aident, '
@@ -302,20 +298,14 @@ class TutorialDirector {
         // Enough for the first component of the build.
         me.gold = math.max(me.gold, 180);
       case 9:
-        // Low enough that one potion (300 HP) visibly heals.
-        me.hp = math.max(me.maxHp * 0.3, me.maxHp * 0.7 - 280);
-        _hpStart = me.hp;
-        _drop(Items.healPotion, math.cos(me.aim) * 90, math.sin(me.aim) * 90);
-        _drop(Items.manaPotion, math.cos(me.aim + 0.6) * 110, math.sin(me.aim + 0.6) * 110);
-      case 10:
         _chest = _nearestChest();
         if (_chest >= 0) {
           targetX = w.map.chests[_chest].x;
           targetY = w.map.chests[_chest].y;
         }
-      case 11:
+      case 10:
         _goldLoot = -1;
-      case 12:
+      case 11:
         Bush? best;
         var bd = double.infinity;
         for (final b in w.map.bushes) {
@@ -330,7 +320,7 @@ class TutorialDirector {
           targetY = best.y;
         }
         _bushTime = 0;
-      case 13:
+      case 12:
         _stone = _nearestStone();
         if (_stone >= 0) {
           final o = w.map.obstacle(_stone);
@@ -345,7 +335,7 @@ class TutorialDirector {
             ..y = y
             ..hp = 650;
         }
-      case 14:
+      case 13:
         break;
     }
   }
@@ -413,15 +403,8 @@ class TutorialDirector {
       case 8:
         return me.itemCount >= 1;
       case 9:
-        if (me.consumables.contains(Items.indexOf(Items.healPotion))) {
-          targetX = targetY = null;
-        } else {
-          _targetLoot((l) => l.kind == LootDrop.item && l.index == Items.indexOf(Items.healPotion));
-        }
-        return me.hp > me.maxHp * 0.7 || me.hp > _hpStart + 200;
-      case 10:
         return _chest < 0 || w.chestOpened[_chest];
-      case 11:
+      case 10:
         if (_goldLoot < 0) {
           _targetLoot((l) => l.kind == LootDrop.gold && dist2(l.x, l.y, me.x, me.y) < 700 * 700);
           if (targetX == null) return _stepTime > 2;
@@ -437,12 +420,12 @@ class TutorialDirector {
         targetX = pile.x;
         targetY = pile.y;
         return _stepTime > 25;
-      case 12:
+      case 11:
         if (me.bushPatch >= 0) _bushTime += GameConfig.dt;
         return _bushTime > 0.8;
-      case 13:
+      case 12:
         return _stone < 0 || (w.runestoneCooldown[_stone] ?? 0) > 0;
-      case 14:
+      case 13:
         targetX = dummyB.x;
         targetY = dummyB.y;
         // The dummy wakes up once attacked.
