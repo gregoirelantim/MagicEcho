@@ -127,14 +127,23 @@ class GameConfig {
   static const double zoneInitialFraction = 0.74;
 
   static const List<ZonePhase> zonePhases = [
-    // ~11 min in total, every phase played; edge camping hurts.
-    ZonePhase(120, 60, 0.70, 15),
-    ZonePhase(100, 50, 0.48, 30),
-    ZonePhase(80, 45, 0.30, 50),
-    ZonePhase(45, 40, 0.17, 80),
-    ZonePhase(30, 30, 0.07, 120),
-    ZonePhase(20, 25, 0.0, 200),
+    // ~16 min to full closure: matches last ~11-12 min (farm first),
+    // up to ~15 min between even players. Mid game (kills pay more, first
+    // epic) at 4:30, late game at 8:15.
+    ZonePhase(180, 90, 0.70, 15),
+    ZonePhase(150, 75, 0.48, 30),
+    ZonePhase(120, 60, 0.30, 50),
+    ZonePhase(70, 55, 0.17, 80),
+    ZonePhase(45, 40, 0.07, 120),
+    ZonePhase(30, 35, 0.0, 200),
   ];
+
+  /// Start of the mid game (zone phase 1) and late game (phase 2), seconds.
+  static double get midGameStart => zonePhases[0].wait + zonePhases[0].shrink;
+  static double get lateGameStart => midGameStart + zonePhases[1].wait + zonePhases[1].shrink;
+
+  /// "4:30".
+  static String clock(double s) => '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';
 
   // Echo stones (runestones): channel to reveal nearby enemies to the team.
   static const double runestoneChannel = 1.5;
@@ -206,7 +215,7 @@ class GameConfig {
   static const double monsterScalePerMinute = 0.08;
 
   /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.
-  static const List<double> epicFirstSpawn = [180, 330];
+  static const List<double> epicFirstSpawn = [270, 495];
   static const double epicRespawn = 180;
   static const double epicBuffDuration = 90;
 

@@ -180,7 +180,7 @@ class Levels {
 
   /// Total experience required to reach level (index + 1).
   static const List<double> thresholds = [
-    0, 100, 230, 390, 580, 800, 1060, 1360, 1800, 2350, 3000,
+    0, 110, 250, 420, 630, 880, 1180, 1550, 2050, 2800, 3800,
   ];
 
   static int levelFor(double xp) {

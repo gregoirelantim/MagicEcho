@@ -67,8 +67,8 @@ class TutorialDirector {
         'Maintiens un sort sans bouger pour lire sa description.',
         highlight: TutHighlight.spell1),
     TutStep('Achever',
-        'Élimine le mannequin. Éliminer un héros rapporte de l\'or et de l\'XP, et beaucoup plus dès 3:00, '
-        'quand la zone commence à se refermer.',
+        'Élimine le mannequin. Éliminer un héros rapporte de l\'or et de l\'XP, et beaucoup plus dès '
+        '${GameConfig.clock(GameConfig.midGameStart)}, au milieu de la partie.',
         highlight: TutHighlight.attack),
     TutStep('L\'Écho',
         'Cette flamme spectrale est l\'Écho du vaincu. Ramasse-la pour lui voler son ultime.'),
@@ -129,7 +129,8 @@ class TutorialDirector {
         'Un camp vidé revient après une minute environ. Rejoins le camp signalé et élimine une créature.',
         highlight: TutHighlight.attack),
     TutStep('Les épiques',
-        'Le Colosse apparaît à 3:00 et le Wyrm à 5:30 (annoncés à l\'écran et sur la mini-carte). '
+        'Le Colosse apparaît à ${GameConfig.clock(GameConfig.epicFirstSpawn[0])} et le Wyrm à '
+        '${GameConfig.clock(GameConfig.epicFirstSpawn[1])} (annoncés à l\'écran et sur la mini-carte). '
         'Les vaincre donne beaucoup d\'or et un bonus puissant à toute ton équipe : tout le monde les convoite.',
         manual: true),
     TutStep('Objets de la carte',

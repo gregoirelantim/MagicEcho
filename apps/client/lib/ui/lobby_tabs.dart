@@ -1982,8 +1982,8 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'Farmer ou combattre ?',
-    "Les trois premières minutes, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
-        "des niveaux. Dès 3:00, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "
+    "En début de partie, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
+        "des niveaux. Dès ${GameConfig.clock(GameConfig.midGameStart)}, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "
         'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort), '
         'mais tu récupères ${(GameConfig.killHeal * 100).round()} % de tes PV.',
     Color(0xFFFF4D5E),
