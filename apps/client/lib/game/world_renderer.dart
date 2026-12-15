@@ -129,6 +129,7 @@ class WorldRenderer implements EventListener, CastSink {
   final Map<int, _Track> _tracks = {};
   final Map<int, _Track> _monTracks = {};
   final List<_FloatText> _texts = [];
+  static final bool _rangeRing = Settings.captures && Uri.base.queryParameters.containsKey('rangering');
   late final List<List<Offset>> _paths;
   double time = 0;
   double _fogR = 0;
@@ -716,6 +717,17 @@ class WorldRenderer implements EventListener, CastSink {
 
     _drawZone(canvas, view);
     _drawFog(canvas, view);
+    if (Settings.captures && _rangeRing) {
+      // ?rangering=1 (captures): basic attack range around me.
+      final me = s.predicted;
+      _paint
+        ..shader = null
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = const Color(0xFFFF3B3B);
+      canvas.drawCircle(Offset(me.x, me.y), me.hero.basic.range * me.rangeMul, _paint);
+      _paint.style = PaintingStyle.fill;
+    }
     canvas.restore();
 
     if (_hurt > 0) _drawHurt(canvas, size);
@@ -2307,6 +2319,9 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onHeal(e.x, e.y);
       case EventType.cast:
         if (e.a != my) vfx.onCast(e.extra, e.x, e.y, e.value, e.x2, e.y2);
+        if (e.a == my && e.extra >= 0 && e.extra < Spells.all.length && Spells.byIndex(e.extra).frenzyTime > 0) {
+          _float('FRÉNÉSIE', e.x, e.y - 20, const Color(0xFFFFC94A), size: 16, life: 1.1);
+        }
       case EventType.hit:
         vfx.onHit(e.extra, e.x, e.y);
       case EventType.projectileEnd:

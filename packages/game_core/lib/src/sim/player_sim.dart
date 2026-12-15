@@ -261,6 +261,12 @@ class PlayerSim {
         ..empowerCharges = spell.empowerCharges
         ..empowerSpell = spell.index;
     }
+    if (spell.frenzyTime > 0) {
+      p
+        ..empowerTimer = spell.frenzyTime
+        ..empowerCharges = 0
+        ..empowerSpell = spell.index;
+    }
     if (p.channel == Channel.potion) p.channel = Channel.none;
 
     final keepsStealth =
@@ -311,7 +317,7 @@ class PlayerSim {
         // Umbra: after a Void Kunai hit, Shadow Step lands behind the target.
         if (spell.id == Spells.shadowStep.id &&
             p.stepMarkTimer > 0 &&
-            math.sqrt((p.stepMarkX - p.x) * (p.stepMarkX - p.x) + (p.stepMarkY - p.y) * (p.stepMarkY - p.y)) <= 620) {
+            math.sqrt((p.stepMarkX - p.x) * (p.stepMarkX - p.x) + (p.stepMarkY - p.y) * (p.stepMarkY - p.y)) <= 465) {
           bx = p.stepMarkX;
           by = p.stepMarkY;
           p.aim = math.atan2(by - p.y, bx - p.x);

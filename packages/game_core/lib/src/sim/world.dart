@@ -1666,6 +1666,12 @@ class World implements CastSink {
         if (e.empowerSlow > 0) _applyEffect(src, t, StatusEffect.slow, e.empowerSlow, e.empowerSlowTime);
         events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
       }
+      if (basic && src.items.thirdHit > 0 && ++src.basicCount % 3 == 0) {
+        final bonus = amt * src.items.thirdHit;
+        amt += bonus;
+        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
+      }
+      if (basic && src.items.basicSlow > 0) _applyEffect(src, t, StatusEffect.slow, src.items.basicSlow, 1.0);
       // Glacius: +20% to frozen targets.
       if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;
       // 61: Umbra's opener is reserved for the basic attack (a Kunai does not
