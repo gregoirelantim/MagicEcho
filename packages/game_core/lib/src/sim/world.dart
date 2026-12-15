@@ -12,9 +12,11 @@ import '../util/rng.dart';
 import 'collider.dart';
 import 'entities.dart';
 import 'events.dart';
+import 'hero_mech.dart';
 import 'input.dart';
 import 'player_sim.dart';
 
+part 'world_heroes.dart';
 part 'world_jungle.dart';
 part 'world_props.dart';
 
@@ -83,6 +85,9 @@ class World implements CastSink {
   /// Wind runes: time before each player can be launched again.
   final Map<int, double> runeCooldown = {};
   final Map<int, Set<int>> _dashHits = {};
+
+  /// New heroes' world state (see world_heroes.dart).
+  final _HeroState _heroes = _HeroState();
 
   World({required this.map, required this.mode, required this.seed})
       : rng = Rng(seed ^ 0x5EED) {
@@ -222,6 +227,7 @@ class World implements CastSink {
       _updateWalls();
       _updateStatuses();
       _updateChannels();
+      this._updateHeroes();
       if (zoneEnabled) _updateZone();
       _updatePickups();
       _updateDowned();
@@ -261,6 +267,7 @@ class World implements CastSink {
         value: c.angle,
         extra: spell.index));
     final mul = p.damageMul * p.rankMul(c.slot);
+    if (this._heroCast(p, c, mul, emp)) return;
     switch (spell.kind) {
       case SpellKind.projectile:
         _spawnProjectile(p, spell, c.dirX, c.dirY, mul, c.charge, c.seq);
@@ -622,6 +629,10 @@ class World implements CastSink {
   void _updateProjectiles() {
     for (var i = projectiles.length - 1; i >= 0; i--) {
       final pr = projectiles[i];
+      if (HeroMech.special(pr.def)) {
+        if (this._stepHeroProjectile(pr)) projectiles.removeAt(i);
+        continue;
+      }
       final stepLen = pr.speed * dt;
       final n = math.max(1, (stepLen / 12).ceil());
       final sub = stepLen / n;
@@ -755,6 +766,10 @@ class World implements CastSink {
         a.delay -= dt;
         a.remaining -= dt;
         if (a.delay > 0) continue;
+        if (a.kind == AreaKind.blast && this._heroBlast(a, owner)) {
+          areas.removeAt(i);
+          continue;
+        }
         if (a.kind == AreaKind.blast) {
           events.add(GameEvent(EventType.explosion,
               x: a.x, y: a.y, value: a.radius, extra: a.spell));
@@ -776,6 +791,7 @@ class World implements CastSink {
       if (a.tickTimer <= 0) {
         switch (a.kind) {
           case AreaKind.rain:
+            if (this._heroRainTick(a, owner)) break;
             a.tickTimer += spell.tick;
             for (var k = 0; k < 3; k++) {
               final ang = rng.angle();
@@ -810,6 +826,7 @@ class World implements CastSink {
             }
           case AreaKind.trap:
             a.tickTimer = 0;
+            if (this._heroTrapTick(a, owner)) break;
             for (final t in players) {
               if (!t.active || t.team == a.team) continue;
               if (dist2(a.x, a.y, t.x, t.y) > sqr(a.radius + t.radius * 0.5)) {
@@ -828,7 +845,10 @@ class World implements CastSink {
             a.tickTimer = 99;
         }
       }
-      if (a.remaining <= 0) areas.removeAt(i);
+      if (a.remaining <= 0) {
+        this._heroAreaEnd(a, owner);
+        areas.removeAt(i);
+      }
     }
   }
 
@@ -1330,6 +1350,7 @@ class World implements CastSink {
       spell.index == src.hero.basic.index || (src.hero.formBasic != null && spell.index == src.hero.formBasic!.index);
 
   void _onSpellHit(Player src, Player t, SpellDef spell) {
+    this._heroSpellHit(src, t, spell);
     final passive = src.hero.passive;
     switch (passive.kind) {
       case PassiveKind.burn:
@@ -1485,6 +1506,7 @@ class World implements CastSink {
         if (e.empowerSlow > 0) _applyEffect(src, t, StatusEffect.slow, e.empowerSlow, e.empowerSlowTime);
         events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
       }
+      amt = this._heroDamageMod(src, t, amt, basic);
       // Glacius: +20% to frozen targets.
       if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;
       // 61: Umbra's opener is reserved for the basic attack (a Kunai does not
@@ -1554,6 +1576,7 @@ class World implements CastSink {
     events.add(GameEvent(EventType.damage,
         a: t.id, b: src?.id ?? -1, x: t.x, y: t.y, value: amt, extra: spellIdx));
 
+    this._heroAfterDamage(src, t, amt, passive);
     if (t.id == protectedId && t.hp < 1) t.hp = 1;
     if (t.hp < 1 && trainingDummies.contains(t.id)) {
       t
@@ -1659,6 +1682,7 @@ class World implements CastSink {
         orbs += math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax);
       }
       this._grantXp(killer, xp, share: true);
+      this._heroKill(killer, t);
       killer.orbs += orbs;
       if (!(t.spareLives > 0 && respawnAllowed && !ended)) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.

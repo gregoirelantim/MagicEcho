@@ -5,6 +5,7 @@ import '../data/heroes.dart';
 import '../data/items.dart';
 import '../data/monsters.dart';
 import '../data/spells.dart';
+import 'hero_mech.dart';
 
 /// Channel kinds (an action that takes time and can be interrupted).
 class Channel {
@@ -246,6 +247,10 @@ class Player {
   /// Epic monster team buffs (index = Monsters.epics), seconds left.
   final List<double> epicBuff = [0, 0];
 
+  // ---- new heroes (sim/world_heroes.dart)
+  /// Vhar's Refus de mourir: cannot drop below 1 HP while > 0.
+  double undyingTimer = 0;
+
   Player({
     required this.id,
     required this.name,
@@ -265,7 +270,8 @@ class Player {
 
   double get maxHp =>
       hero.maxHp * (1 + Levels.hpPerLevel * (level - 1)) * (lastStand ? 1 + GameConfig.spareLifeHp : 1) +
-      augValue(Items.augVitality);
+      augValue(Items.augVitality) +
+      HeroMech.bonusHp(this);
 
   /// Unspent skill points.
   int get skillPoints => level - 1 + Levels.startRanks - (ranks[0] + ranks[1] + ranks[2] + ranks[3]);
@@ -358,7 +364,8 @@ class Player {
       augValue(Items.augPower) +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
-      (lastStand ? GameConfig.spareLifeDamage : 0);
+      (lastStand ? GameConfig.spareLifeDamage : 0) +
+      HeroMech.bonusDamage(this);
 
   /// Flat cooldown reduction (seconds) on the three spells.
   double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste);
@@ -452,6 +459,7 @@ class Player {
     stepMarkTimer = o.stepMarkTimer;
     stepMarkX = o.stepMarkX;
     stepMarkY = o.stepMarkY;
+    undyingTimer = o.undyingTimer;
     x = o.x;
     y = o.y;
     aim = o.aim;
@@ -626,8 +634,8 @@ class Projectile {
   final int spell;
   double x;
   double y;
-  final double dirX;
-  final double dirY;
+  double dirX;
+  double dirY;
   final double speed;
   final double radius;
   double remaining;
@@ -635,6 +643,10 @@ class Projectile {
   final double damage;
   final int castSeq;
   final bool pierce;
+
+  /// Wall bounces left and done (new heroes, see SpellDef.bounces).
+  late int bounces = def.bounces;
+  int bounced = 0;
 
   /// Targets a piercing projectile may hit before stopping.
   final int maxHits;

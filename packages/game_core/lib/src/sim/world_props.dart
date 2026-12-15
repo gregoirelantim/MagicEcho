@@ -5,6 +5,7 @@ part of 'world.dart';
 extension WorldProps on World {
   /// Strikes every ripe prop overlapping a circle (blasts, rains...).
   void _propsCircle(Player src, double x, double y, double r) {
+    this._breakTraps(src, x, y, r);
     final props = map.props;
     for (var i = 0; i < props.length; i++) {
       final pr = props[i];
@@ -16,6 +17,7 @@ extension WorldProps on World {
 
   /// Strikes every ripe prop in a cone (melee, cones).
   void _propsCone(Player src, double angle, double arc, double range) {
+    this._breakTrapsCone(src, angle, arc, range);
     final props = map.props;
     for (var i = 0; i < props.length; i++) {
       final pr = props[i];
@@ -77,7 +79,7 @@ extension WorldProps on World {
   }
 
   void _knock(Player t, double dx, double dy, double distance, double time, {bool air = false}) {
-    if (!t.active) return;
+    if (!t.active || HeroMech.unstoppable(t)) return;
     t
       ..knockTimer = time
       ..knockDirX = dx

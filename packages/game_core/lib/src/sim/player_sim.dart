@@ -159,6 +159,7 @@ class PlayerSim {
       if (p.stealthTimer <= 0 && p.hero.passive.kind == PassiveKind.execute) p.veilArmorTimer = 1.5;
     }
     if (p.veilArmorTimer > 0) p.veilArmorTimer = math.max(0, p.veilArmorTimer - dt);
+    if (p.undyingTimer > 0) p.undyingTimer = math.max(0, p.undyingTimer - dt);
     if (p.stepMarkTimer > 0) p.stepMarkTimer = math.max(0, p.stepMarkTimer - dt);
     if (p.strikeWindow > 0) p.strikeWindow -= dt;
     if (p.hero.passive.kind == PassiveKind.camouflage && p.camo < 30) {
@@ -252,12 +253,14 @@ class PlayerSim {
       p.cooldowns[slot] = p.cooldownFor(slot, spell);
       p.mana -= manaCost;
     }
+    // Vhar: spells paid in health (a share of the current HP, never lethal).
+    if (spell.hpCost > 0 && slot != 4) p.hp -= p.hp * spell.hpCost;
     p.castAnim = 0;
     p.castSlot = slot;
     p.revealTimer = GameConfig.castRevealTime;
     if (spell.empowerBasic > 0) {
       p
-        ..empowerTimer = 3
+        ..empowerTimer = spell.kind == SpellKind.buff ? math.max(3.0, spell.duration) : 3
         ..empowerCharges = spell.empowerCharges
         ..empowerSpell = spell.index;
     }
@@ -295,6 +298,14 @@ class PlayerSim {
 
     final ox = p.x, oy = p.y;
     switch (spell.kind) {
+      case SpellKind.dash when spell.mech == SpellMech.leap:
+        // Rikko's Propulseur: airborne jump over walls (lands out of them).
+        p
+          ..knockTimer = spell.duration
+          ..knockDirX = dirX
+          ..knockDirY = dirY
+          ..knockSpeed = spell.range / spell.duration
+          ..knockAir = true;
       case SpellKind.dash:
         p.dashTimer = spell.duration;
         p.dashDirX = dirX;
@@ -334,6 +345,8 @@ class PlayerSim {
       case SpellKind.decoy:
         p.stealthTimer = spell.duration;
         p.strikeWindow = 0;
+      case SpellKind.buff when spell.mech == SpellMech.undying:
+        p.undyingTimer = spell.duration;
       case SpellKind.buff:
         p.buffTimer = spell.duration;
         p.buffSpell = spell.index;

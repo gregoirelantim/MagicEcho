@@ -252,7 +252,7 @@ extension _Jungle on World {
     m.hitFlash = 1;
     src.combatTimer = GameConfig.outOfCombatDelay;
     src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
-    final steal = src.augValue(Items.augVamp);
+    final steal = src.augValue(Items.augVamp) + HeroMech.bloodSteal(src);
     if (steal > 0 && src.active) src.hp = math.min(src.maxHp, src.hp + amt * steal);
     events.add(GameEvent(EventType.monsterHit,
         a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: spell.index));
@@ -272,6 +272,7 @@ extension _Jungle on World {
         a: m.id & 0x7FFF, b: killer.id, x: m.x, y: m.y, extra: def.index));
     _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * (def.epic ? 1 : campTier(m.camp).$2), share: true);
     _dropOrbs(m.x, m.y, def.orbs, 35);
+    this._heroMonsterKill(killer, def);
 
     final drops = <int>[];
     if (def.lootTier == 0) {
