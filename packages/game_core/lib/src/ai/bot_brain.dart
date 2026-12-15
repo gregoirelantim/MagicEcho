@@ -322,7 +322,7 @@ class BotBrain {
     }
     // Shop (out of combat): follow the hero's default build.
     if (me.combatTimer <= 0 && !me.downed && rng.chance(0.25)) {
-      final next = ShopItems.nextFor(_build ??= ShopItems.defaultBuild(me.hero.index), me.inv, me.gold);
+      final next = ShopItems.nextFor(_build ??= ShopItems.presetBuild(me.hero.index, me.id), me.inv, me.gold);
       if (next != null && ShopItems.costFor(next, me.inv) <= me.gold && ShopItems.canHold(next, me.inv)) {
         inp.buy = next.index + 1;
       }

@@ -341,6 +341,7 @@ class World implements CastSink {
         value: c.angle,
         extra: spell.index));
     final mul = p.damageMul * p.rankMul(c.slot);
+    if (p.items.spellblade > 0 && Player.isSpell(c.slot)) p.spellbladeTimer = 3;
     if (this._heroCast(p, c, mul, emp)) return;
     switch (spell.kind) {
       case SpellKind.projectile:
@@ -1033,6 +1034,9 @@ class World implements CastSink {
       if (p.wardCooldown > 0) p.wardCooldown -= dt;
       if (p.blinkCooldown > 0) p.blinkCooldown -= dt;
       if (p.itemShieldCooldown > 0) p.itemShieldCooldown -= dt;
+      if (p.openerCd > 0) p.openerCd -= dt;
+      if (p.spellbladeTimer > 0) p.spellbladeTimer -= dt;
+      if (p.tormentCd > 0) p.tormentCd -= dt;
 
       if (p.burnStacks > 0) {
         p.burnTimer -= dt;
@@ -1645,6 +1649,8 @@ class World implements CastSink {
     // Manteau du veilleur: the first hero hit taken out of combat is softened
     // and cannot silence.
     final cloaked = src != null && src != t && t.items.firstHitReduction > 0 && t.combatTimer <= 0;
+    final basicHit = src != null &&
+        (spellIdx == src.hero.basic.index || (src.hero.formBasic != null && spellIdx == src.hero.formBasic!.index));
     if (cloaked) amt *= 1 - t.items.firstHitReduction;
     if (src != null && !passive && src != t) {
       final sp = src.hero.passive;
@@ -1656,6 +1662,16 @@ class World implements CastSink {
           (src.hero.formBasic != null && spellIdx == src.hero.formBasic!.index);
       // Cuirasse runique: basic attacks scale with max HP (tanks hurt over time).
       if (basic && src.items.hpOnHit > 0) amt += src.maxHp * src.items.hpOnHit * GameConfig.heroDamageScale;
+      // Arc de la ruine: basics deal a share of the target's max HP.
+      if (basic && src.items.pctOnHit > 0) amt += t.maxHp * src.items.pctOnHit * GameConfig.heroDamageScale;
+      // Bâton du tourment: a spell hit deals a share of max HP, once a second.
+      final spellHit = !basic && spellIdx >= 0;
+      if (spellHit && src.items.spellPctHp > 0 && src.tormentCd <= 0) {
+        amt += t.maxHp * src.items.spellPctHp * GameConfig.heroDamageScale;
+        src.tormentCd = 1;
+      }
+      // Sceptre de givre: spells slow.
+      if (spellHit && src.items.spellSlow > 0) _applyEffect(src, t, StatusEffect.slow, src.items.spellSlow, 1.5);
       if (basic) {
         final assassin = sp.kind == PassiveKind.execute;
         final fromStealth = src.strikeWindow > 0;
@@ -1674,7 +1690,7 @@ class World implements CastSink {
             }
           }
         } else if (rng.nextDouble() < src.critChance) {
-          final bonus = amt * GameConfig.critBonus;
+          final bonus = amt * (GameConfig.critBonus + src.items.critDamage);
           amt += bonus;
           events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 0));
         }
@@ -1694,6 +1710,20 @@ class World implements CastSink {
         events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
       }
       if (basic && src.items.basicSlow > 0) _applyEffect(src, t, StatusEffect.slow, src.items.basicSlow, 1.0);
+      // Lame runique: the basic after a spell.
+      if (basic && src.items.spellblade > 0 && src.spellbladeTimer > 0) {
+        final bonus = amt * src.items.spellblade;
+        amt += bonus;
+        src.spellbladeTimer = 0;
+        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
+      }
+      // Croc de minuit: the opening hit on a hero.
+      if (src.items.opener > 0 && src.openerCd <= 0) {
+        final bonus = amt * src.items.opener;
+        amt += bonus;
+        src.openerCd = 8;
+        events.add(GameEvent(EventType.crit, a: t.id, b: src.id, x: t.x, y: t.y, value: bonus, extra: 3));
+      }
       // Glacius: +20% to frozen targets.
       if (sp.kind == PassiveKind.chill && t.freezeTimer > 0) amt *= src.has(Items.sigGlacius) ? 1.35 : 1.2;
       // 61: Umbra's opener is reserved for the basic attack (a Kunai does not
@@ -1719,6 +1749,11 @@ class World implements CastSink {
     if (t.barrierTimer > 0) amt *= 1 - Spells.bulwark.amount2;
     if (t.buffTimer > 0 && t.buffSpell >= 0) {
       amt *= 1 - Spells.byIndex(t.buffSpell).amount2;
+    }
+    // Égide du colosse: big hits are cut beyond 10 % of max HP.
+    if (src != null && src != t && t.items.antiBurst > 0) {
+      final th = t.maxHp * 0.1;
+      if (amt > th) amt = th + (amt - th) * (1 - t.items.antiBurst);
     }
 
     if (t.downed) {
@@ -1769,6 +1804,26 @@ class World implements CastSink {
           passive: true);
     }
 
+    if (src != null && src != t && !passive) {
+      // Cotte d'épines: basic damage sent back.
+      if (basicHit && t.items.thorns > 0 && src.alive) {
+        _damage(t, src, amt * t.items.thorns / GameConfig.heroDamageScale, -5, passive: true);
+      }
+      // Arc des rafales: the basic also hits the nearest other enemy.
+      if (basicHit && src.items.splash > 0) {
+        Player? o;
+        var best = 200.0 * 200.0;
+        for (final e in players) {
+          if (e == t || !e.alive || e.team == src.team) continue;
+          final d = dist2(e.x, e.y, t.x, t.y);
+          if (d < best) {
+            best = d;
+            o = e;
+          }
+        }
+        if (o != null) _damage(src, o, amount * src.items.splash, spellIdx, passive: true);
+      }
+    }
     this._heroAfterDamage(src, t, amt, passive);
     if (t.id == protectedId && t.hp < 1) t.hp = 1;
     if (t.hp < 1 && trainingDummies.contains(t.id)) {
@@ -1897,6 +1952,11 @@ class World implements CastSink {
       // "Écho de mort": the killer is revealed to every other team.
       for (final o in players) {
         if (o.team != killer.team) killer.teamReveal[o.team] = GameConfig.killRevealTime;
+      }
+      // Voile du traqueur: vanish after the takedown.
+      if (killer.items.stealthOnKill > 0 && killer.alive) {
+        killer.teamReveal.clear();
+        killer.stealthTimer = math.max(killer.stealthTimer, killer.items.stealthOnKill);
       }
       _triggerWard(killer, 1);
     }

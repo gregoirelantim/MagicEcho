@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:magic_echo_server/server.dart';
 
 /// Usage: dart run bin/server.dart [--port=8080] [--web=../client/build/web]
-///        [--latency=100] [--skip-verify] [--legacy=8081]
+///        [--latency=100] [--skip-verify] [--legacy=8081 | --legacy=10:8081,11:8082]
 Future<void> main(List<String> args) async {
   String? arg(String name) {
     for (final a in args) {
@@ -34,7 +34,12 @@ Future<void> main(List<String> args) async {
               latencyMs: latency,
               dataDir: data,
               skipVerify: skipVerify,
-              // --legacy=8081: older app versions are piped to that server.
-              legacyPort: int.tryParse(arg('legacy') ?? '') ?? 0))
+              // --legacy=8081: older app versions are piped to that server;
+              // --legacy=10:8081,11:8082: one server per older protocol.
+              legacyPort: int.tryParse(arg('legacy') ?? '') ?? 0,
+              legacyPorts: {
+                for (final part in (arg('legacy') ?? '').split(','))
+                  if (part.contains(':')) int.parse(part.split(':')[0]): int.parse(part.split(':')[1]),
+              }))
       .start();
 }

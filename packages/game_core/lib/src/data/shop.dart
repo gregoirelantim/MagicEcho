@@ -25,6 +25,17 @@ class ItemStats {
   double attackSpeed = 0; // basic attack cooldown divided by (1 + this)
   double thirdHit = 0; // every third basic attack: + this fraction
   double basicSlow = 0; // basic attacks slow by this for 1 s
+  double critDamage = 0; // extra crit bonus
+  double pctOnHit = 0; // basic attacks: + target max HP fraction
+  double splash = 0; // basic attacks also hit the nearest other enemy for this share
+  double opener = 0; // first hit on a hero every 8 s: + this
+  double stealthOnKill = 0; // seconds of stealth after a takedown
+  double spellblade = 0; // after a spell, next basic: + this
+  double amplify = 0; // multiplies all damage bonuses
+  double spellSlow = 0; // spells slow by this for 1.5 s
+  double spellPctHp = 0; // spells: + target max HP fraction (once a second)
+  double thorns = 0; // basic damage taken sent back
+  double antiBurst = 0; // a hit above 10 % max HP is cut by this beyond
   double firstHitReduction = 0; // first hero hit taken out of combat
   double speedOutOfCombat = 0;
   double ultCooldown = 0; // seconds
@@ -36,6 +47,7 @@ class ItemStats {
     mana = manaRegen = monsterDamage = monsterReward = execute = 0;
     regenOutOfCombat = lowHpShield = firstHitReduction = speedOutOfCombat = ultCooldown = 0;
     immolate = hpOnHit = attackSpeed = thirdHit = basicSlow = 0;
+    critDamage = pctOnHit = splash = opener = stealthOnKill = spellblade = amplify = spellSlow = spellPctHp = thorns = antiBurst = 0;
     secondWind = false;
     blink = false;
   }
@@ -61,6 +73,17 @@ class ItemStats {
     attackSpeed += d.attackSpeed;
     thirdHit += d.thirdHit;
     basicSlow += d.basicSlow;
+    critDamage += d.critDamage;
+    pctOnHit += d.pctOnHit;
+    splash += d.splash;
+    opener += d.opener;
+    stealthOnKill += d.stealthOnKill;
+    spellblade += d.spellblade;
+    amplify += d.amplify;
+    spellSlow += d.spellSlow;
+    spellPctHp += d.spellPctHp;
+    thorns += d.thorns;
+    antiBurst += d.antiBurst;
     firstHitReduction += d.firstHitReduction;
     speedOutOfCombat += d.speedOutOfCombat;
     ultCooldown += d.ultCooldown;
@@ -86,6 +109,7 @@ class ShopItemDef {
   final double mana, manaRegen, monsterDamage, monsterReward, execute;
   final double regenOutOfCombat, lowHpShield, firstHitReduction, speedOutOfCombat, ultCooldown;
   final double immolate, hpOnHit, attackSpeed, thirdHit, basicSlow;
+  final double critDamage, pctOnHit, splash, opener, stealthOnKill, spellblade, amplify, spellSlow, spellPctHp, thorns, antiBurst;
   final bool secondWind, blink;
 
   /// Icon colour (ARGB) and glyph kind for the client.
@@ -121,6 +145,17 @@ class ShopItemDef {
     this.attackSpeed = 0,
     this.thirdHit = 0,
     this.basicSlow = 0,
+    this.critDamage = 0,
+    this.pctOnHit = 0,
+    this.splash = 0,
+    this.opener = 0,
+    this.stealthOnKill = 0,
+    this.spellblade = 0,
+    this.amplify = 0,
+    this.spellSlow = 0,
+    this.spellPctHp = 0,
+    this.thorns = 0,
+    this.antiBurst = 0,
     this.secondWind = false,
     this.blink = false,
     required this.color,
@@ -128,6 +163,9 @@ class ShopItemDef {
   });
 
   bool get component => from.isEmpty;
+
+  /// Shop sections this item is listed in (ItemRole bits).
+  int get roles => ShopItems.roleOf[id] ?? ItemRole.other;
   int get index => ShopItems.indexOf(this);
 
   /// Total price (with components).
@@ -157,6 +195,18 @@ class ShopItemDef {
 }
 
 /// Glyphs drawn by the client item icons.
+/// Shop sections (bit flags: an item can sit in several).
+abstract final class ItemRole {
+  static const adc = 1, assassin = 2, mage = 4, tank = 8, other = 16;
+  static const List<(int, String)> sections = [
+    (adc, 'TIREURS'),
+    (assassin, 'ASSASSINS'),
+    (mage, 'MAGES'),
+    (tank, 'TANKS'),
+    (other, 'DIVERS'),
+  ];
+}
+
 abstract final class ItemGlyph {
   static const tome = 0, crystal = 1, boots = 2, hourglass = 3, plate = 4, fang = 5;
   static const grimoire = 6, blade = 7, lens = 8, heart = 9, cuirass = 10, cloak = 11;
@@ -337,13 +387,167 @@ class ShopItems {
       color: 0xFF9B6BFF,
       glyph: ItemGlyph.blade);
 
+  static const critGem = ShopItemDef(
+      id: 'crit_gem', name: 'Gemme acérée', cost: 160, crit: 0.08, color: 0xFFFF8A5C, glyph: ItemGlyph.shard);
+  static const manaPearl = ShopItemDef(
+      id: 'mana_pearl', name: 'Perle de mana', cost: 140, mana: 40, manaRegen: 0.25, color: 0xFF6A9BFF, glyph: ItemGlyph.crystal);
+  static const dawnEdge = ShopItemDef(
+      id: 'dawn_edge',
+      name: "Lame de l'aube",
+      unique: 'Tes coups critiques infligent +35 % de dégâts.',
+      cost: 230,
+      from: ['crit_gem', 'tome'],
+      power: 0.12,
+      crit: 0.20,
+      critDamage: 0.35,
+      color: 0xFFFFD27A,
+      glyph: ItemGlyph.blade);
+  static const ruinBow = ShopItemDef(
+      id: 'ruin_bow',
+      name: 'Arc de la ruine',
+      unique: 'Attaques de base : +3 % des PV max de la cible (40 max contre les monstres).',
+      cost: 220,
+      from: ['dagger', 'fang'],
+      attackSpeed: 0.20,
+      lifesteal: 0.08,
+      pctOnHit: 0.03,
+      color: 0xFF7FE0B0,
+      glyph: ItemGlyph.fang);
+  static const galeBow = ShopItemDef(
+      id: 'gale_bow',
+      name: 'Arc des rafales',
+      unique: "Tes attaques de base touchent aussi l'ennemi le plus proche de la cible (40 % des dégâts).",
+      cost: 210,
+      from: ['dagger', 'boots'],
+      attackSpeed: 0.22,
+      speed: 0.05,
+      splash: 0.4,
+      color: 0xFFB8F0FF,
+      glyph: ItemGlyph.wings);
+  static const nightFang = ShopItemDef(
+      id: 'night_fang',
+      name: 'Croc de minuit',
+      unique: 'Ton premier coup sur un héros inflige +30 % de dégâts (toutes les 8 s).',
+      cost: 230,
+      from: ['crit_gem', 'tome'],
+      power: 0.16,
+      crit: 0.08,
+      opener: 0.30,
+      color: 0xFF8E5CFF,
+      glyph: ItemGlyph.fang);
+  static const stalkerVeil = ShopItemDef(
+      id: 'stalker_veil',
+      name: 'Voile du traqueur',
+      unique: "Après une élimination : invisible 2 s, et l'Écho de mort ne te révèle pas.",
+      cost: 210,
+      from: ['fang', 'boots'],
+      power: 0.10,
+      speed: 0.06,
+      lifesteal: 0.04,
+      stealthOnKill: 2,
+      color: 0xFF5C6B8A,
+      glyph: ItemGlyph.cloak);
+  static const runeBlade = ShopItemDef(
+      id: 'rune_blade',
+      name: 'Lame runique',
+      unique: 'Après un sort, ta prochaine attaque de base (dans les 3 s) inflige +50 % de dégâts.',
+      cost: 220,
+      from: ['tome', 'glass'],
+      power: 0.10,
+      haste: 0.4,
+      spellblade: 0.5,
+      color: 0xFF5CE0FF,
+      glyph: ItemGlyph.blade);
+  static const archCrown = ShopItemDef(
+      id: 'arch_crown',
+      name: "Couronne de l'archimage",
+      unique: '+12 % de dégâts, multipliés par tous tes autres bonus.',
+      cost: 250,
+      from: ['tome', 'mana_pearl'],
+      power: 0.18,
+      mana: 40,
+      amplify: 0.12,
+      color: 0xFFFFB347,
+      glyph: ItemGlyph.grimoire);
+  static const frostScepter = ShopItemDef(
+      id: 'frost_scepter',
+      name: 'Sceptre de givre',
+      unique: 'Tes sorts ralentissent de 20 % pendant 1,5 s.',
+      cost: 220,
+      from: ['crystal', 'tome'],
+      power: 0.10,
+      hp: 150,
+      spellSlow: 0.2,
+      color: 0xFF9BE8FF,
+      glyph: ItemGlyph.staff);
+  static const tormentStaff = ShopItemDef(
+      id: 'torment_staff',
+      name: 'Bâton du tourment',
+      unique: 'Une fois par seconde, un sort inflige +3 % des PV max de la cible (40 max contre les monstres).',
+      cost: 220,
+      from: ['tome', 'mana_pearl'],
+      power: 0.12,
+      manaRegen: 0.25,
+      spellPctHp: 0.03,
+      color: 0xFFE0603A,
+      glyph: ItemGlyph.staff);
+  static const thornMail = ShopItemDef(
+      id: 'thorn_mail',
+      name: "Cotte d'épines",
+      unique: "Renvoie 25 % des dégâts d'attaque de base reçus à l'attaquant.",
+      cost: 220,
+      from: ['plate', 'plate'],
+      hp: 120,
+      reduction: 0.10,
+      thorns: 0.25,
+      color: 0xFF6FA86A,
+      glyph: ItemGlyph.cuirass);
+  static const colossusAegis = ShopItemDef(
+      id: 'colossus_aegis',
+      name: 'Égide du colosse',
+      unique: 'Un coup qui dépasse 10 % de tes PV max est réduit de 35 % au-delà.',
+      cost: 220,
+      from: ['plate', 'crystal'],
+      hp: 260,
+      reduction: 0.04,
+      antiBurst: 0.35,
+      color: 0xFFC9B27A,
+      glyph: ItemGlyph.heart);
+
   // New items go at the end (item indices are on the wire).
   static const List<ShopItemDef> all = [
     tome, crystal, boots, glass, plate, fang, //
     grimoire, leechBlade, lynxLens, golemHeart, runicCuirass, watcherCloak,
     stormBoots, goldenGlass, springStaff, hunterTrophy, secondWind, blinkShard,
     dagger, stormBow, twilightBlade,
+    critGem, manaPearl, dawnEdge, ruinBow, galeBow, nightFang, stalkerVeil, runeBlade, archCrown, frostScepter,
+    tormentStaff, thornMail, colossusAegis,
   ];
+
+  /// Shop sections of the completed items (default: DIVERS).
+  static const Map<String, int> roleOf = {
+    'grimoire': ItemRole.mage | ItemRole.assassin,
+    'leech_blade': ItemRole.adc | ItemRole.assassin,
+    'lynx_lens': ItemRole.adc,
+    'golem_heart': ItemRole.tank,
+    'runic_cuirass': ItemRole.tank,
+    'watcher_cloak': ItemRole.tank,
+    'golden_glass': ItemRole.mage,
+    'spring_staff': ItemRole.mage,
+    'storm_bow': ItemRole.adc,
+    'twilight_blade': ItemRole.assassin,
+    'dawn_edge': ItemRole.adc | ItemRole.assassin,
+    'ruin_bow': ItemRole.adc,
+    'gale_bow': ItemRole.adc,
+    'night_fang': ItemRole.assassin,
+    'stalker_veil': ItemRole.assassin,
+    'rune_blade': ItemRole.assassin | ItemRole.mage,
+    'arch_crown': ItemRole.mage,
+    'frost_scepter': ItemRole.mage | ItemRole.tank,
+    'torment_staff': ItemRole.mage,
+    'thorn_mail': ItemRole.tank,
+    'colossus_aegis': ItemRole.tank,
+  };
 
   static final Map<String, int> _index = {for (var i = 0; i < all.length; i++) all[i].id: i};
   static int indexOf(ShopItemDef d) => _index[d.id]!;
@@ -375,26 +579,84 @@ class ShopItems {
   static const int buyHeal = 100;
   static const int buyShield = 101;
 
-  /// Default builds by hero index (completed item ids, in order).
-  static const List<List<String>> defaultBuilds = [
-    ['spring_staff', 'grimoire', 'golden_glass', 'golem_heart', 'second_wind'], // Pyra
-    ['spring_staff', 'golden_glass', 'grimoire', 'runic_cuirass', 'second_wind'], // Glacius
-    ['hunter_trophy', 'golem_heart', 'golden_glass', 'leech_blade', 'runic_cuirass'], // Sylve
-    ['twilight_blade', 'grimoire', 'storm_boots', 'leech_blade', 'second_wind'], // Umbra
-    ['golem_heart', 'runic_cuirass', 'storm_boots', 'watcher_cloak', 'golden_glass'], // Brann
-    ['hunter_trophy', 'storm_bow', 'lynx_lens', 'leech_blade', 'blink_shard'], // Kael
-    ['hunter_trophy', 'twilight_blade', 'grimoire', 'storm_boots', 'second_wind'], // Vesper
-    ['hunter_trophy', 'storm_bow', 'lynx_lens', 'golden_glass', 'golem_heart'], // Hakon
-    ['golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots', 'second_wind'], // Morga
-    ['storm_bow', 'lynx_lens', 'hunter_trophy', 'storm_boots', 'blink_shard'], // Rikko
-    ['twilight_blade', 'grimoire', 'golem_heart', 'runic_cuirass', 'storm_boots'], // Vhar
-    ['spring_staff', 'grimoire', 'golden_glass', 'second_wind', 'blink_shard'], // Nyx
+  /// Build styles by hero index: (name, completed item ids in order). The
+  /// first one is the default; bots pick one per match.
+  static const List<List<(String, List<String>)>> presets = [
+    [ // Pyra
+      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind']),
+      ('Anti-tank', ['torment_staff', 'spring_staff', 'arch_crown', 'golem_heart', 'second_wind']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'second_wind']),
+    ],
+    [ // Glacius
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'runic_cuirass', 'second_wind']),
+      ('Explosif', ['arch_crown', 'grimoire', 'golden_glass', 'spring_staff', 'second_wind']),
+      ('Tenace', ['frost_scepter', 'colossus_aegis', 'golden_glass', 'runic_cuirass', 'torment_staff']),
+    ],
+    [ // Sylve
+      ('Hybride', ['rune_blade', 'frost_scepter', 'golem_heart', 'golden_glass', 'runic_cuirass']),
+      ('Soutien', ['spring_staff', 'golden_glass', 'frost_scepter', 'colossus_aegis', 'golem_heart']),
+      ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'golem_heart', 'runic_cuirass']),
+    ],
+    [ // Umbra
+      ('Explosif', ['night_fang', 'grimoire', 'dawn_edge', 'storm_boots', 'second_wind']),
+      ('Traque', ['twilight_blade', 'stalker_veil', 'storm_boots', 'leech_blade', 'colossus_aegis']),
+      ('Mixte', ['night_fang', 'twilight_blade', 'stalker_veil', 'storm_boots', 'second_wind']),
+    ],
+    [ // Brann
+      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'golden_glass']),
+      ('Anti-tireurs', ['thorn_mail', 'runic_cuirass', 'golem_heart', 'storm_boots', 'watcher_cloak']),
+      ('Anti-assassins', ['colossus_aegis', 'runic_cuirass', 'golem_heart', 'frost_scepter', 'storm_boots']),
+    ],
+    [ // Kael
+      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'leech_blade', 'blink_shard']),
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
+      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'hunter_trophy', 'blink_shard']),
+    ],
+    [ // Vesper
+      ('Embuscade', ['night_fang', 'grimoire', 'dawn_edge', 'storm_boots', 'second_wind']),
+      ('Traque', ['twilight_blade', 'stalker_veil', 'rune_blade', 'storm_boots', 'second_wind']),
+      ('Critique', ['dawn_edge', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind']),
+    ],
+    [ // Hakon
+      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'hunter_trophy', 'golem_heart']),
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
+      ('Rafales', ['gale_bow', 'dawn_edge', 'storm_bow', 'leech_blade', 'blink_shard']),
+    ],
+    [ // Morga
+      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind']),
+      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'frost_scepter']),
+      ('Anti-assassins', ['colossus_aegis', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots']),
+    ],
+    [ // Rikko
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'storm_boots', 'blink_shard']),
+      ('Rafales', ['gale_bow', 'storm_bow', 'leech_blade', 'storm_boots', 'second_wind']),
+      ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'golem_heart', 'second_wind']),
+    ],
+    [ // Vhar
+      ('Explosif', ['night_fang', 'grimoire', 'twilight_blade', 'storm_boots', 'second_wind']),
+      ('Combattant', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots']),
+      ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'golem_heart', 'storm_boots']),
+    ],
+    [ // Nyx
+      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard']),
+      ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind']),
+    ],
   ];
+
+  /// Preset builds of [hero] (fallback when the hero has none).
+  static List<(String, List<String>)> presetsFor(int hero) =>
+      hero >= 0 && hero < presets.length ? presets[hero] : [('Standard', fallbackBuild)];
+
+  /// Preset [k] of [hero] as item indexes.
+  static List<int> presetBuild(int hero, int k) {
+    final ps = presetsFor(hero);
+    return [for (final id in ps[k % ps.length].$2) _index[id]!];
+  }
+
   static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind'];
 
-  static List<int> defaultBuild(int hero) => [
-        for (final id in hero >= 0 && hero < defaultBuilds.length ? defaultBuilds[hero] : fallbackBuild) _index[id]!
-      ];
+  static List<int> defaultBuild(int hero) => presetBuild(hero, 0);
 
   /// Gold still needed to buy [d] given the [inv] (owned components count).
   static int costFor(ShopItemDef d, List<int> inv) {

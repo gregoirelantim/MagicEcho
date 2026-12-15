@@ -34,13 +34,18 @@ class ServerConfig {
   /// Older app versions are proxied to a server on this local port (0: off).
   final int legacyPort;
 
+  /// Older protocol version -> local port of a server speaking it (falls back
+  /// to [legacyPort]).
+  final Map<int, int> legacyPorts;
+
   const ServerConfig(
       {this.port = 8080,
       this.webDir,
       this.latencyMs = 0,
       this.dataDir = 'data',
       this.skipVerify = false,
-      this.legacyPort = 0});
+      this.legacyPort = 0,
+      this.legacyPorts = const {}});
 }
 
 enum ClientState { idle, queued, playing }
@@ -163,6 +168,7 @@ class GameServer {
         '${config.latencyMs > 0 ? '  latency: ${config.latencyMs} ms' : ''}');
     log('comptes : ${accounts.file.path}');
     if (config.legacyPort > 0) log('anciennes versions -> ws://127.0.0.1:${config.legacyPort}/ws');
+    config.legacyPorts.forEach((v, port) => log('protocole $v -> ws://127.0.0.1:$port/ws'));
     log('${accounts.count} compte(s) · email ${config.skipVerify ? 'vérification désactivée (bêta)' : mailer.configured ? 'SMTP ${mailer.host}' : 'non configuré (codes dans ce journal)'}');
     _clock.start();
     Timer.periodic(const Duration(milliseconds: 4), (_) => _loop());
@@ -267,7 +273,8 @@ class GameServer {
   void _onSocket(WebSocket ws) {
     // With a legacy server, the first message decides: older app versions
     // are piped to it untouched (e.g. a build still in App Store review).
-    ClientConn? c = config.legacyPort > 0 ? null : _newConn(ws);
+    final routed = config.legacyPort > 0 || config.legacyPorts.isNotEmpty;
+    ClientConn? c = routed ? null : _newConn(ws);
     var first = c == null;
     List<dynamic>? pending; // non-null: this socket is proxied
     WebSocket? legacy;
@@ -282,9 +289,10 @@ class GameServer {
     ws.listen((dynamic data) {
       if (first) {
         first = false;
-        if (_isLegacy(data)) {
+        final port = _legacyPort(data);
+        if (port > 0) {
           pending = [data];
-          WebSocket.connect('ws://127.0.0.1:${config.legacyPort}/ws').then((l) {
+          WebSocket.connect('ws://127.0.0.1:$port/ws').then((l) {
             legacy = l;
             for (final p in pending!) {
               l.add(p);
@@ -314,19 +322,21 @@ class GameServer {
     return c;
   }
 
-  /// First message of an older app version (account JSON or hello).
-  bool _isLegacy(dynamic data) {
+  /// Port of the server for an older app version's first message (account
+  /// JSON or hello), 0 = handled here.
+  int _legacyPort(dynamic data) {
+    int? v;
     try {
       if (data is String) {
-        final v = (jsonDecode(data) as Map<String, dynamic>)['v'];
-        return v is num && v.toInt() < protocolVersion;
-      }
-      if (data is List<int>) {
+        final j = (jsonDecode(data) as Map<String, dynamic>)['v'];
+        if (j is num) v = j.toInt();
+      } else if (data is List<int>) {
         final b = data is Uint8List ? data : Uint8List.fromList(data);
-        return Msg.typeOf(b) == Msg.hello && HelloMsg.decode(b).version < protocolVersion;
+        if (Msg.typeOf(b) == Msg.hello) v = HelloMsg.decode(b).version;
       }
     } catch (_) {}
-    return false;
+    if (v == null || v >= protocolVersion) return 0;
+    return config.legacyPorts[v] ?? config.legacyPort;
   }
 
   void _dispatch(ClientConn c, dynamic data) {

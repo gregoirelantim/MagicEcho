@@ -415,7 +415,11 @@ class _ShopPanelState extends State<ShopPanel> {
                   child: SingleChildScrollView(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       section('BUILD CONSEILLÉ (modifiable avant la partie, onglet BUILD)', [for (final i in build) tile(i)]),
-                      section('OBJETS', [for (final d in ShopItems.completed) tile(d.index)]),
+                      for (final (role, title) in ItemRole.sections)
+                        section(title, [
+                          for (final d in ShopItems.completed)
+                            if (d.roles & role != 0) tile(d.index),
+                        ]),
                       section('COMPOSANTS', [
                         for (final d in ShopItems.all)
                           if (d.component) tile(d.index),
@@ -574,12 +578,50 @@ class BuildEditor extends StatefulWidget {
 class _BuildEditorState extends State<BuildEditor> {
   int _slot = -1;
 
+  static bool _same(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// Build style chip (Explosif, Contrôle...): fills the build.
+  Widget _presetChip(int k, String name, List<int> build, double u) {
+    final pb = ShopItems.presetBuild(widget.hero, k);
+    final on = _same(pb, build);
+    return GestureDetector(
+      onTap: () {
+        Sound.I.play(Sfx.uiConfirm);
+        setState(() {
+          Settings.setBuild(widget.hero, k == 0 ? null : pb);
+          _slot = -1;
+        });
+      },
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 9 * u, vertical: 4 * u),
+        decoration: BoxDecoration(
+          color: on ? MagicColors.gold.withOpacity(0.18) : const Color(0x22000000),
+          borderRadius: BorderRadius.circular(20 * u),
+          border: Border.all(color: on ? MagicColors.gold : MagicColors.line),
+        ),
+        child: Text(name.toUpperCase(),
+            style: capsStyle(8.5 * u, color: on ? MagicColors.goldLight : MagicColors.textDim, spacing: 1)),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final u = widget.u;
     final build = List.of(Settings.buildFor(widget.hero));
     final custom = Settings.builds.containsKey(Heroes.byIndex(widget.hero).id);
+    final presets = ShopItems.presetsFor(widget.hero);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(spacing: 6 * u, runSpacing: 4 * u, children: [
+        for (var k = 0; k < presets.length; k++) _presetChip(k, presets[k].$1, build, u),
+      ]),
+      SizedBox(height: 6 * u),
       Row(children: [
         Expanded(
           child: Text(
@@ -620,9 +662,13 @@ class _BuildEditorState extends State<BuildEditor> {
       ]),
       if (_slot >= 0) ...[
         SizedBox(height: 6 * u),
-        Wrap(spacing: 5 * u, runSpacing: 5 * u, children: [
-          for (final d in ShopItems.completed)
-            ShopTile(d.index,
+        for (final (role, title) in ItemRole.sections) ...[
+          Text(title, style: capsStyle(7.5 * u, spacing: 1.2)),
+          SizedBox(height: 3 * u),
+          Wrap(spacing: 5 * u, runSpacing: 5 * u, children: [
+            for (final d in ShopItems.completed)
+              if (d.roles & role != 0)
+                ShopTile(d.index,
                 size: 30 * u,
                 dim: build.contains(d.index) && build[_slot] != d.index,
                 selected: build[_slot] == d.index,
@@ -635,7 +681,9 @@ class _BuildEditorState extends State<BuildEditor> {
                   Sound.I.play(Sfx.uiConfirm);
                   setState(() => _slot = -1);
                 }),
-        ]),
+          ]),
+          SizedBox(height: 5 * u),
+        ],
       ] else ...[
         SizedBox(height: 6 * u),
         Text(

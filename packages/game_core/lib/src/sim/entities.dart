@@ -51,6 +51,12 @@ class Player {
   double blinkCooldown = 0;
   double itemShieldCooldown = 0;
 
+  /// Item passives (server side): Croc de minuit, Lame runique, Bâton du
+  /// tourment timers.
+  double openerCd = 0;
+  double spellbladeTimer = 0;
+  double tormentCd = 0;
+
   void refreshItems() {
     items.clear();
     for (final i in inv) {
@@ -398,14 +404,15 @@ class Player {
   int basicCount = 0;
   /// Additive so bonuses do not compound into runaway snowballs.
   double get damageMul =>
-      1 +
+      (1 +
       equipValue(ItemCategory.power) +
       augValue(Items.augPower) +
       items.power +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
-      HeroMech.bonusDamage(this);
+      HeroMech.bonusDamage(this)) *
+      (1 + items.amplify);
 
   /// Flat cooldown reduction (seconds) on the three spells.
   double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste) + items.haste;

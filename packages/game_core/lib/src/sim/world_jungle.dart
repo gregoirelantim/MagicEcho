@@ -251,11 +251,20 @@ extension _Jungle on World {
         GameConfig.damageScale *
         (1 + src.augValue(Items.augHunter) + src.augValue(Items.relicHunter) + src.items.monsterDamage);
     if (basic && rng.nextDouble() < src.critChance) {
-      amt *= 1 + GameConfig.critBonus;
+      amt *= 1 + GameConfig.critBonus + src.items.critDamage;
       events.add(GameEvent(EventType.crit, a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: 4));
     }
     if (basic) amt += src.maxHp * src.items.hpOnHit * GameConfig.damageScale;
     if (basic && src.items.thirdHit > 0 && ++src.basicCount % 3 == 0) amt *= 1 + src.items.thirdHit;
+    if (basic && src.items.pctOnHit > 0) amt += math.min(40.0, m.maxHp * src.items.pctOnHit) * GameConfig.damageScale;
+    if (!basic && src.items.spellPctHp > 0 && src.tormentCd <= 0) {
+      amt += math.min(40.0, m.maxHp * src.items.spellPctHp) * GameConfig.damageScale;
+      src.tormentCd = 1;
+    }
+    if (basic && src.items.spellblade > 0 && src.spellbladeTimer > 0) {
+      amt *= 1 + src.items.spellblade;
+      src.spellbladeTimer = 0;
+    }
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     m.hp -= amt;
     m.lastHitBy = src.id;

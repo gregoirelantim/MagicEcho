@@ -1328,6 +1328,7 @@ String damageSourceName(int spell) => switch (spell) {
       -2 => 'Brûlure',
       -3 => 'Créatures / pièges',
       -4 => 'Manteau de braise',
+      -5 => "Cotte d'épines",
       _ => spell >= 0 && spell < Spells.all.length ? Spells.byIndex(spell).name : '?',
     };
 
