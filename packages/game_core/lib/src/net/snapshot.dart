@@ -7,6 +7,7 @@ import '../data/props.dart';
 import '../data/spells.dart';
 import '../sim/entities.dart';
 import '../sim/events.dart';
+import '../sim/hero_mech.dart';
 import '../sim/vision.dart';
 import '../sim/world.dart';
 import '../util/geom.dart';
@@ -74,6 +75,12 @@ class PlayerView {
   /// Preparing a telegraphed spell (flash the caster).
   bool get windingUp => flags2 & 8 != 0;
 
+  /// Vhar's Refus de mourir is running.
+  bool get undying => flags2 & HeroMech.undyingBit != 0;
+
+  /// Hakon's trophies (tiers 5 / 15 / 30 exact, see HeroMech.trophiesToWire).
+  int get trophies => HeroMech.trophiesFromWire(runes);
+
   void copyFrom(PlayerView o) {
     id = o.id;
     x = o.x;
@@ -122,7 +129,7 @@ class PlayerView {
       ..castSlot = p.castSlot
       ..burn = p.burnStacks
       ..chill = p.chillStacks
-      ..runes = p.runes
+      ..runes = HeroMech.wireRunes(p)
       ..charge = p.chargeTime > 0 && p.hero.basic.chargeTime > 0
           ? (p.chargeTime / p.hero.basic.chargeTime).clamp(0.0, 1.0)
           : (p.fullCharge ? 1.0 : 0.0)
@@ -158,7 +165,8 @@ class PlayerView {
     v.flags2 = (p.epicBuff[0] > 0 ? 1 : 0) |
         (p.epicBuff[1] > 0 ? 2 : 0) |
         (p.knockTimer > 0 && p.knockAir ? 4 : 0) |
-        (p.windupTimer > 0 ? 8 : 0);
+        (p.windupTimer > 0 ? 8 : 0) |
+        (p.undyingTimer > 0 ? HeroMech.undyingBit : 0);
     return v;
   }
 }
@@ -424,8 +432,9 @@ class SnapshotCodec {
     final areas = [
       for (final a in w.areas)
         if (a.team == team ||
-            (a.kind != AreaKind.trap &&
-                Vision.pointVisible(viewers, a.x, a.y, a.radius)))
+            (a.kind != AreaKind.trap
+                ? Vision.pointVisible(viewers, a.x, a.y, a.radius)
+                : w.trapSeenBy(a, viewers, team)))
           a
     ];
     out.u16(areas.length);
@@ -727,7 +736,7 @@ class SnapshotCodec {
     v
       ..burn = st & 3
       ..chill = (st >> 2) & 3
-      ..runes = (st >> 4) & 3
+      ..runes = (st >> 4) & 15
       ..charge = r.u8() / 255
       ..downedTimer = r.f32()
       ..reviveProgress = r.u8() / 255 * 3
