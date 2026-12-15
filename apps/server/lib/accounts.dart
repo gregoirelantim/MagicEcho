@@ -393,6 +393,18 @@ class AccountStore {
     return t;
   }
 
+  /// Removes the account and every index pointing at it (RGPD / App Store
+  /// account deletion). Backups age out within 48 h.
+  void delete(Account a) {
+    _byId.remove(a.id);
+    if (_byEmail[a.email.toLowerCase()] == a) _byEmail.remove(a.email.toLowerCase());
+    if (_byName[a.username.toLowerCase()] == a) _byName.remove(a.username.toLowerCase());
+    _byOAuth.removeWhere((_, v) => v == a);
+    _byToken.removeWhere((_, v) => v == a);
+    a.tokens.clear();
+    markDirty();
+  }
+
   void logout(Account a, String token) {
     a.tokens.remove(token);
     _byToken.remove(token);

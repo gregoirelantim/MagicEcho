@@ -126,6 +126,16 @@ void main() {
     // Back in the lobby on the same socket.
     a.send({'t': 'profile'});
     expect(((await a.wait('profile'))['profile'] as Map)['games'], 1);
+
+    // Account deletion: gone from the store, the name and email are free again.
+    a.send({'t': 'deleteAccount'});
+    await a.wait('deleted');
+    expect(server.accounts.byName('Alice'), isNull);
+    final again = await Client.connect(18093);
+    again.send({'t': 'login', 'login': 'alice', 'pass': 'secret1'});
+    await again.wait('err');
+    again.send({'t': 'register', 'email': 'alice@test.fr', 'user': 'Alice', 'pass': 'secret1'});
+    await again.wait('needVerify');
     await dir.delete(recursive: true);
   }, timeout: const Timeout(Duration(seconds: 120)));
 }

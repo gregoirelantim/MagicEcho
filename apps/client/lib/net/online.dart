@@ -338,6 +338,9 @@ class OnlineService {
         searching.value = null;
       case 'loggedOut':
         _forget();
+      case 'deleted':
+        _forget();
+        _say('Compte supprimé. Toutes tes données ont été effacées.');
       case 'party':
         party.value = PartyInfo.fromJson(m);
         if (!party.value!.searching) searching.value = null;
@@ -416,6 +419,9 @@ class OnlineService {
     send({'t': 'logout'});
     _forget();
   }
+
+  /// Permanently deletes the account on the server (App Store requirement).
+  void deleteAccount() => send({'t': 'deleteAccount'});
 
   void buy(int hero) => send({'t': 'buy', 'hero': hero});
   void requestBoard() => send({'t': 'board'});

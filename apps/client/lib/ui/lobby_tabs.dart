@@ -1177,6 +1177,26 @@ class SettingsTab extends StatelessWidget {
     required this.version,
   });
 
+  Future<void> _confirmDelete(BuildContext context, OnlineService svc) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF16112A),
+        title: const Text('Supprimer ton compte ?', style: TextStyle(color: Colors.white)),
+        content: const Text(
+            'Ton compte, ton or, tes héros et ton rang seront effacés définitivement. Cette action est irréversible.',
+            style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Supprimer', style: TextStyle(color: Color(0xFFE07070)))),
+        ],
+      ),
+    );
+    if (ok == true) svc.deleteAccount();
+  }
+
   @override
   Widget build(BuildContext context) {
     final svc = OnlineService.I;
@@ -1262,6 +1282,15 @@ class SettingsTab extends StatelessWidget {
                         : MagicButton(label: 'SE CONNECTER', glyph: Glyph.login, height: 32 * u, onTap: onLogin),
                   ]),
                 ),
+                if (prof != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: () => _confirmDelete(context, svc),
+                      child: Text('Supprimer mon compte',
+                          style: uiStyle(10.5 * u, color: const Color(0xFFE07070), weight: FontWeight.w600)),
+                    ),
+                  ),
                 SizedBox(height: 10 * u),
                 SectionTitle('COMMANDES', size: 10 * u),
                 SizedBox(height: 6 * u),

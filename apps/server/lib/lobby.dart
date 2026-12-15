@@ -145,6 +145,19 @@ extension _Lobby on GameServer {
           if (a != null) accounts.logout(a, c.token);
           _unbind(c);
           c.sendJson({'t': 'loggedOut'});
+        case 'deleteAccount':
+          final a = c.account;
+          if (a == null) throw AccountError('Connecte-toi d\'abord.');
+          if (c.state == ClientState.playing || c.draft != null) {
+            throw AccountError('Termine ta partie avant de supprimer ton compte.');
+          }
+          final p = c.lobbyParty;
+          if (p != null) _cancelSearch(p, by: c);
+          _unbind(c);
+          accounts.delete(a);
+          accounts.flush();
+          log('compte ${a.username} supprimé');
+          c.sendJson({'t': 'deleted'});
         case 'profile':
           _sendProfile(c);
         case 'buy':
