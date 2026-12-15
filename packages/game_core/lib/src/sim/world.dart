@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../data/config.dart';
 import '../data/heroes.dart';
 import '../data/items.dart';
+import '../data/shop.dart';
 import '../data/monsters.dart';
 import '../data/props.dart';
 import '../data/spells.dart';
@@ -144,12 +145,91 @@ class World implements CastSink {
     return p;
   }
 
+  /// Ground loot: gold piles and a few potions (power comes from the shop).
   void _spawnGroundLoot() {
-    for (var i = 0; i < map.lootSpots.length; i += 2) {
-      final item = rng.weighted(Items.groundWeights);
-      loot.add(LootDrop(nextId(), LootDrop.item, item, map.lootSpots[i],
-          map.lootSpots[i + 1]));
+    final spots = map.lootSpots.length ~/ 2;
+    final step = math.max(1, (spots / GameConfig.groundLootSpots).ceil());
+    for (var k = rng.nextInt(step); k < spots; k += step) {
+      final x = map.lootSpots[k * 2], y = map.lootSpots[k * 2 + 1];
+      if (rng.chance(0.65)) {
+        final g = GameConfig.goldPileMin + rng.nextInt(GameConfig.goldPileMax - GameConfig.goldPileMin + 1);
+        loot.add(LootDrop(nextId(), LootDrop.gold, g, x, y));
+      } else {
+        loot.add(LootDrop(nextId(), LootDrop.item, rng.weighted(Items.groundWeights), x, y));
+      }
     }
+  }
+
+  /// Gold to [p] (and [share] of it to teammates near [p]).
+  void _grantGold(Player p, double amount, {double share = 0}) {
+    if (amount <= 0) return;
+    p.gold += amount;
+    if (share <= 0 || mode.teamSize <= 1) return;
+    for (final o in players) {
+      if (o == p || o.team != p.team || !o.active) continue;
+      if (dist2(o.x, o.y, p.x, p.y) > sqr(GameConfig.assistRange)) continue;
+      o.gold += amount * share;
+    }
+  }
+
+  /// Shop purchase (or sale) from [PlayerInput.buy]; out of combat only.
+  void _shop(Player p, int code) {
+    // Also while waiting to respawn (the natural moment to shop).
+    if (code == 0 || !started || ended || p.downed || (!p.alive && !p.respawning)) return;
+    if (code < 0) {
+      final slot = -code - 1;
+      if (slot >= ShopItems.slots || p.inv[slot] < 0) return;
+      final d = ShopItems.byIndex(p.inv[slot]);
+      p.inv[slot] = -1;
+      p.gold += (d.total * ShopItems.sellRefund).roundToDouble();
+      p.refreshItems();
+      p.hp = math.min(p.hp, p.maxHp);
+      return;
+    }
+    if (p.alive && p.combatTimer > 0) return;
+    if (code == ShopItems.buyHeal || code == ShopItems.buyShield) {
+      final cost = code == ShopItems.buyHeal ? ShopItems.healPotionCost : ShopItems.shieldPotionCost;
+      final slot = p.consumables.indexOf(-1);
+      if (p.gold < cost || slot < 0 || p.potionCount >= ShopItems.maxPotions) return;
+      p.gold -= cost;
+      p.consumables[slot] = Items.indexOf(code == ShopItems.buyHeal ? Items.healPotion : Items.shieldPotion);
+      events.add(GameEvent(EventType.itemBought, a: p.id, x: p.x, y: p.y, extra: code));
+      return;
+    }
+    final i = code - 1;
+    if (!ShopItems.valid(i)) return;
+    final d = ShopItems.all[i];
+    final cost = ShopItems.costFor(d, p.inv);
+    if (p.gold < cost || !ShopItems.canHold(d, p.inv)) return;
+    final hpFrac = p.hp / math.max(1, p.maxHp);
+    // Consume owned components, then place the item.
+    for (final comp in d.components) {
+      final k = p.inv.indexOf(comp.index);
+      if (k >= 0) p.inv[k] = -1;
+    }
+    p.inv[p.inv.indexOf(-1)] = i;
+    p.gold -= cost;
+    final before = p.maxHp;
+    p.refreshItems();
+    // New max HP comes in full (Wild Rift): keep the missing HP.
+    p.hp = math.min(p.maxHp, p.hp + math.max(0.0, p.maxHp - before));
+    if (p.maxHp < before) p.hp = math.min(p.hp, p.maxHp * hpFrac + 1);
+    events.add(GameEvent(EventType.itemBought, a: p.id, x: p.x, y: p.y, extra: i + 1));
+  }
+
+  /// Éclat de translocation: blink toward the aim.
+  void _itemActive(Player p, double ax, double ay) {
+    if (!p.items.blink || p.blinkCooldown > 0 || !p.canAct || !started || ended) return;
+    final l = math.sqrt(ax * ax + ay * ay);
+    final nx = l > 1e-3 ? ax / l : math.cos(p.aim), ny = l > 1e-3 ? ay / l : math.sin(p.aim);
+    final d = math.min(ShopItems.blinkRange, l > 1e-3 ? math.max(80.0, l) : ShopItems.blinkRange);
+    final fx = p.x, fy = p.y;
+    final (x, y) = map.pushOut(p.x + nx * d, p.y + ny * d, p.radius);
+    p
+      ..x = x
+      ..y = y
+      ..blinkCooldown = ShopItems.blinkCooldown;
+    events.add(GameEvent(EventType.blink, a: p.id, x: fx, y: fy, x2: x, y2: y));
   }
 
   // ================================================================ tick
@@ -168,6 +248,8 @@ class World implements CastSink {
         ..probeCooldown = 0;
     }
     final pick = input.pick >= 0 && input.pick < p.augChoices.length ? p.augChoices[input.pick] : -1;
+    if (input.buy != 0) _shop(p, input.buy);
+    if (input.use == PlayerInput.itemActive) _itemActive(p, input.aimX, input.aimY);
     PlayerSim.step(p, input, collider, this, started: started && !ended);
     if (input.probe && input.cast < 0 && started && !ended) _launchProbe(p, input.aimX, input.aimY);
     if (p.pingCooldown > 0) p.pingCooldown -= dt;
@@ -881,6 +963,8 @@ class World implements CastSink {
       if (p.chillImmune > 0) p.chillImmune -= dt;
       if (p.runeGate > 0) p.runeGate -= dt;
       if (p.wardCooldown > 0) p.wardCooldown -= dt;
+      if (p.blinkCooldown > 0) p.blinkCooldown -= dt;
+      if (p.itemShieldCooldown > 0) p.itemShieldCooldown -= dt;
 
       if (p.burnStacks > 0) {
         p.burnTimer -= dt;
@@ -959,7 +1043,7 @@ class World implements CastSink {
           }
         }
         p.ult = math.min(100, p.ult + p.ultRate * dt);
-        final regen = p.augValue(Items.augRegen);
+        final regen = p.augValue(Items.augRegen) + p.items.regenOutOfCombat;
         if (regen > 0 && time - p.lastDamageTime > GameConfig.outOfCombatDelay && p.hp < p.maxHp) {
           p.hp = math.min(p.maxHp, p.hp + regen * dt);
         }
@@ -1005,18 +1089,12 @@ class World implements CastSink {
     chestOpened[id] = true;
     final ch = map.chests[id];
     events.add(GameEvent(EventType.chestOpen, x: ch.x, y: ch.y, extra: id));
-    // Two pieces of gear/potions plus augment orbs.
-    final drops = [
-      rng.weighted(Items.chestWeights),
-      rng.weighted(Items.chestWeights),
-    ];
-    this._dropOrbs(ch.x, ch.y, GameConfig.chestOrbs, 30);
+    // A gold pile and a potion.
     final base = rng.angle();
-    for (var k = 0; k < drops.length; k++) {
-      final a = base + k * tau / drops.length;
-      final (x, y) = map.pushOut(ch.x + math.cos(a) * 55, ch.y + math.sin(a) * 55, 16);
-      loot.add(LootDrop(nextId(), LootDrop.item, drops[k], x, y));
-    }
+    final (gx, gy) = map.pushOut(ch.x + math.cos(base) * 55, ch.y + math.sin(base) * 55, 16);
+    loot.add(LootDrop(nextId(), LootDrop.gold, GameConfig.chestGold.round(), gx, gy));
+    final (px, py) = map.pushOut(ch.x - math.cos(base) * 55, ch.y - math.sin(base) * 55, 16);
+    loot.add(LootDrop(nextId(), LootDrop.item, rng.weighted(Items.chestWeights), px, py));
   }
 
   void _activateRunestone(Player p, int id) {
@@ -1167,6 +1245,11 @@ class World implements CastSink {
       _heal(p, p.maxHp * Props.fruitHeal);
       p.mana = math.min(p.maxMana, p.mana + p.maxMana * Props.fruitMana);
       events.add(GameEvent(EventType.fruitPickup, a: p.id, x: l.x, y: l.y));
+      return true;
+    }
+    if (l.kind == LootDrop.gold) {
+      p.gold += l.index;
+      events.add(GameEvent(EventType.orbPickup, a: p.id, x: l.x, y: l.y, value: l.index.toDouble(), extra: 1));
       return true;
     }
     if (l.kind == LootDrop.orb) {
@@ -1462,15 +1545,24 @@ class World implements CastSink {
   }
 
   /// Applies damage. Returns the amount actually dealt.
+  /// Tests: deals [amount] from [src] to [t] like a spell hit.
+  double debugDamage(Player src, Player t, double amount, int spellIdx) => _damage(src, t, amount, spellIdx);
+
   double _damage(Player? src, Player t, double amount, int spellIdx,
       {bool passive = false, bool ignoreShield = false}) {
     if (!t.alive || amount <= 0) return 0;
     if (src != null && src != t && src.team == t.team) return 0;
-    var amt = src != null ? amount * GameConfig.damageScale : amount;
+    var amt = src != null ? amount * GameConfig.heroDamageScale : amount;
     if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
     var trueBonus = 0.0;
+    // Manteau du veilleur: the first hero hit taken out of combat is softened
+    // and cannot silence.
+    final cloaked = src != null && src != t && t.items.firstHitReduction > 0 && t.combatTimer <= 0;
+    if (cloaked) amt *= 1 - t.items.firstHitReduction;
     if (src != null && !passive && src != t) {
       final sp = src.hero.passive;
+      // Grimoire du brasier: execute bonus on heroes under 40 % HP.
+      if (src.items.execute > 0 && t.hp < t.maxHp * 0.4) amt *= 1 + src.items.execute;
       // Critical strikes (basic attacks). Umbra out of stealth: more likely,
       // and the bonus is true damage.
       final basic = spellIdx == src.hero.basic.index ||
@@ -1519,12 +1611,12 @@ class World implements CastSink {
           t.slowTimer = math.max(t.slowTimer, 1.5);
         } else {
           amt += Spells.veil.amount2 * src.damageMul;
-          t.silenceTimer = math.max(t.silenceTimer, Spells.veil.silence);
+          if (!cloaked) t.silenceTimer = math.max(t.silenceTimer, Spells.veil.silence);
         }
         src.strikeWindow = 0;
       }
     }
-    amt *= 1 - t.hero.damageReduction;
+    amt *= 1 - t.damageReduction;
     if (src != null) amt *= 1 - Levels.resistPerLevel * (t.level - 1);
     if (t.veilArmorTimer > 0) amt *= 0.65;
     if (t.epicBuff[0] > 0) amt *= 0.9;
@@ -1558,7 +1650,7 @@ class World implements CastSink {
       src.combatTimer = GameConfig.outOfCombatDelay;
       t.lastHitBy = src.id;
       t.lastHitByTime = time;
-      final steal = src.augValue(Items.augVamp);
+      final steal = src.lifesteal;
       if (steal > 0 && src.active) {
         src.hp = math.min(src.maxHp, src.hp + amt * steal * (passive ? 0.5 : 1));
       }
@@ -1575,6 +1667,12 @@ class World implements CastSink {
     }
     events.add(GameEvent(EventType.damage,
         a: t.id, b: src?.id ?? -1, x: t.x, y: t.y, value: amt, extra: spellIdx));
+    // Rempart (Brann): part of the damage taken from heroes is sent back
+    // (passive damage, so it never bounces back again).
+    if (t.barrierTimer > 0 && identical(t.hero, Heroes.brann) && src != null && src != t && !passive && src.alive) {
+      _damage(t, src, amt * GameConfig.bulwarkReflect / GameConfig.heroDamageScale, Spells.bulwark.index,
+          passive: true);
+    }
 
     this._heroAfterDamage(src, t, amt, passive);
     if (t.id == protectedId && t.hp < 1) t.hp = 1;
@@ -1584,17 +1682,25 @@ class World implements CastSink {
         ..shield = 0;
       events.add(GameEvent(EventType.respawned, a: t.id, x: t.x, y: t.y));
     }
-    if (t.hp <= 0 && !t.downed && t.has(Items.relicSecondWind) && !t.secondWindUsed) {
+    if (t.hp <= 0 && !t.downed && (t.has(Items.relicSecondWind) || t.items.secondWind) && !t.secondWindUsed) {
       t
         ..secondWindUsed = true
-        ..hp = 1
+        ..hp = t.maxHp * 0.15
+        ..shield = math.max(t.shield, 200)
         ..veilArmorTimer = 1.5;
-      events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y));
+      events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y, value: 1));
     }
     if (t.hp <= 0) {
       _onZeroHp(t, src);
     } else if (!t.downed && t.hp < t.maxHp * 0.4) {
       _triggerWard(t, 1);
+      // Cuirasse runique: emergency shield.
+      if (t.items.lowHpShield > 0 && t.itemShieldCooldown <= 0) {
+        t
+          ..itemShieldCooldown = ShopItems.shieldCooldown
+          ..shield = math.max(t.shield, t.items.lowHpShield);
+        events.add(GameEvent(EventType.heal, a: t.id, x: t.x, y: t.y, value: 0));
+      }
     }
     return amt;
   }
@@ -1668,22 +1774,30 @@ class World implements CastSink {
       killer.streak++;
       final kp = zone.phase.clamp(0, 2);
       var xp = GameConfig.killXpBaseByPhase[kp] + GameConfig.killXpPerLevelByPhase[kp] * t.level;
-      var orbs = 0;
+      var gold = GameConfig.killGoldBaseByPhase[kp] + GameConfig.killGoldPerLevelByPhase[kp] * t.level;
       // First blood pays extra (pushes early fights).
       if (!firstBloodDone) {
         firstBloodDone = true;
         firstBlood = true;
         xp += GameConfig.firstBloodXp;
-        orbs += GameConfig.firstBloodOrbs;
+        gold += GameConfig.firstBloodGold;
       }
       // Bounty: ending a kill streak (2+) pays more (comeback lever).
       if (victimStreak >= 2 && kp > 0) {
-        xp += GameConfig.streakXpByPhase[kp] * math.min(victimStreak, 5);
-        orbs += math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax);
+        final s = math.min(victimStreak, 5);
+        xp += GameConfig.streakXpByPhase[kp] * s;
+        gold += GameConfig.streakGoldByPhase[kp] * s;
+      }
+      // Final death: part of the victim's unspent gold.
+      if (!(t.spareLives > 0 && respawnAllowed && !ended)) {
+        gold += t.gold * GameConfig.killGoldSteal;
+        t.gold *= 1 - GameConfig.killGoldSteal;
       }
       this._grantXp(killer, xp, share: true);
       this._heroKill(killer, t);
-      killer.orbs += orbs;
+      gold = gold.roundToDouble();
+      _grantGold(killer, gold, share: GameConfig.assistGoldShare);
+      events.add(GameEvent(EventType.goldGain, a: killer.id, x: t.x, y: t.y, value: gold, extra: 1));
       if (!(t.spareLives > 0 && respawnAllowed && !ended)) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.
       for (final o in players) {
@@ -1705,7 +1819,7 @@ class World implements CastSink {
         extra: t.hero.index,
         value: comesBack ? 1 : 0));
     if (comesBack) {
-      // Second life: keeps level, ranks, augments and orbs; the gear is lost.
+      // Second life: keeps level, ranks, items and gold; potions drop.
       t
         ..spareLives -= 1
         ..respawnTimer = GameConfig.respawnDelay;
@@ -1732,13 +1846,7 @@ class World implements CastSink {
     for (final c in t.consumables) {
       if (c >= 0) drops.add((LootDrop.item, c, 0));
     }
-    // Orbs: the killer gets augment choices out of the victim's power.
-    if (keepPower) {
-      this._dropOrbs(t.x, t.y, 1, 40);
-    } else {
-      this._dropOrbs(t.x, t.y, zone.phase >= 2 ? 3 + t.augmentCount + t.orbs : 2 + t.augmentCount ~/ 2 + t.orbs, 40);
-      t.orbs = 0;
-    }
+    // Items and gold stay with the player (the killer was paid in gold).
     drops.add((LootDrop.echo, t.hero.ultimate.index, t.hero.index));
     final echoOwner = t.id;
     final base = rng.angle();

@@ -564,7 +564,8 @@ class Spells {
     id: 'bulwark',
     name: 'Rempart',
     description:
-        'Barrière frontale qui détruit les projectiles ennemis et réduit les dégâts de 30 %. '
+        'Pendant 3 s : barrière frontale qui détruit les projectiles ennemis, dégâts subis réduits de 30 % '
+        'et 50 % des dégâts subis renvoyés aux héros qui le frappent, mais Brann est ralenti de 20 %. '
         'Les 2 prochaines attaques de base infligent +40 % et ralentissent de 25 % pendant 1 s.',
     kind: SpellKind.barrier,
     aim: AimShape.self,

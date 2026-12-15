@@ -101,24 +101,61 @@ void main() {
           isTrue,
           reason: 'kill');
 
-      // Augment then echo.
+      // Echo.
       expect(waitStep(5, 5, () {
-        if (me.augChoices.isNotEmpty) c.input.pick = 0;
-        if (t.targetX != null) goTo(t.targetX!, t.targetY!);
-      }), isTrue, reason: 'augment');
-      expect(waitStep(6, 5, () {
         if (t.targetX != null) goTo(t.targetX!, t.targetY!);
       }), isTrue, reason: 'echo pickup');
       expect(
-          waitStep(7, 6, () {
+          waitStep(6, 6, () {
             if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(4, false, 0, 0));
           }),
           isTrue,
           reason: 'echo cast');
 
-      // Potion: pick it up, then drink.
+      // Jungle: clear the home camp.
+      tick(0.1);
+      final campX = t.targetX!, campY = t.targetY!;
+      final reach2 = math.min(160.0, me.hero.basic.range * 0.6 + 30);
+      expect(
+          waitStep(7, 90, () {
+            Monster? m;
+            for (final o in t.w.monsters) {
+              if (dist2(o.x, o.y, campX, campY) > 700 * 700) continue;
+              if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+            }
+            if (m == null) {
+              goTo(campX, campY);
+              return;
+            }
+            // Stand on the camp side so that the monster is not dragged off its leash.
+            if (dist2(m.x, m.y, m.homeX, m.homeY) > 40 * 40) {
+              me
+                ..x = m.homeX
+                ..y = m.homeY;
+            }
+            goTo(m.x, m.y, back: reach2);
+            me.hp = me.maxHp;
+            // Manual aim from the server position (teleports confuse the
+            // client prediction that auto-aim uses).
+            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, true, (m.x - me.x) / me.hero.basic.range, (m.y - me.y) / me.hero.basic.range));
+          }),
+          isTrue,
+          reason: 'jungle $log');
+      expect(me.gold, greaterThan(0), reason: 'camp gold');
+
+      // Shop: quick-buy the next item of the build, out of combat.
       expect(
           waitStep(8, 10, () {
+            final next = ShopItems.nextFor(ShopItems.defaultBuild(me.hero.index), me.inv, me.gold);
+            if (next != null && me.combatTimer <= 0) c.input.buy = next.index + 1;
+          }),
+          isTrue,
+          reason: 'shop');
+      expect(me.itemCount, 1);
+
+      // Potion: pick it up, then drink.
+      expect(
+          waitStep(9, 10, () {
             final slot = me.consumables.indexOf(Items.indexOf(Items.healPotion));
             if (slot >= 0) {
               c.input.use = slot;
@@ -129,27 +166,29 @@ void main() {
           isTrue,
           reason: 'potion');
 
-      // Chest.
+      // Chest, then its gold pile (often picked up on the way).
+      final gold0 = me.gold;
       expect(
-          waitStep(9, 6, () {
+          waitStep(10, 6, () {
             if (t.targetX == null) return;
             goTo(t.targetX!, t.targetY!, back: 60);
             c.input.interact = true;
           }),
           isTrue,
           reason: 'chest');
-      expect(waitStep(10, 16, () {
+      expect(waitStep(11, 16, () {
         if (t.targetX != null) goTo(t.targetX!, t.targetY!);
-      }), isTrue, reason: 'chest loot');
+      }), isTrue, reason: 'chest gold');
+      expect(me.gold, greaterThan(gold0 + 10), reason: 'chest gold pile');
 
       // Bush.
-      expect(waitStep(11, 3, () {
+      expect(waitStep(12, 3, () {
         if (t.targetX != null) goTo(t.targetX!, t.targetY!);
       }), isTrue, reason: 'bush');
 
       // Runestone.
       expect(
-          waitStep(12, 6, () {
+          waitStep(13, 6, () {
             if (t.targetX == null) return;
             goTo(t.targetX!, t.targetY!, back: 80);
             c.input.interact = true;
@@ -159,7 +198,7 @@ void main() {
 
       // Final fight.
       expect(
-          waitStep(13, 60, () {
+          waitStep(14, 60, () {
             goTo(t.dummyB.x, t.dummyB.y, back: reach);
             attack();
           }),
@@ -216,7 +255,7 @@ void chapterTwo() {
           isTrue,
           reason: 'upgrade');
       expect(me.rankOf(3), greaterThanOrEqualTo(1));
-      // Jungle: kill one creature of the camp.
+      // Camps: kill one creature of the camp.
       final reach = math.min(160.0, me.hero.basic.range * 0.6 + 30);
       expect(
           waitStep(2, 60, () {
@@ -228,9 +267,12 @@ void chapterTwo() {
               if (t.targetX != null) near(t.targetX!, t.targetY!, 0);
               return;
             }
+            me
+              ..x = m.homeX
+              ..y = m.homeY;
             near(m.x, m.y, reach);
             me.hp = me.maxHp;
-            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, false, 0, 0));
+            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, true, (m.x - me.x) / me.hero.basic.range, (m.y - me.y) / me.hero.basic.range));
           }),
           isTrue,
           reason: 'jungle');
@@ -286,5 +328,5 @@ void chapterTwo() {
 }
 
 class TutorialDirectorSteps {
-  static const last = 14;
+  static const last = 15;
 }

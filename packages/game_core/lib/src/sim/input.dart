@@ -15,8 +15,13 @@ class PlayerInput {
   double aimX;
   double aimY;
 
-  /// Consumable slot to use, -1 none.
+  /// Consumable slot to use, -1 none; [itemActive] = item active (blink).
   int use;
+  static const int itemActive = 9;
+
+  /// Shop: 0 none, item index + 1 buys, ShopItems.buyHeal/buyShield buy a
+  /// potion, -(slot + 1) sells.
+  int buy;
 
   /// Interact (open chest / activate echo stone).
   bool interact;
@@ -59,6 +64,7 @@ class PlayerInput {
     this.ping = 0,
     this.pingX = 0,
     this.pingY = 0,
+    this.buy = 0,
   });
 
   /// Rounds values exactly as they are transmitted, so that client

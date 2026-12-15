@@ -876,6 +876,13 @@ class SnapshotCodec {
     for (final c in p.augChoices) {
       o.u8(c);
     }
+    o
+      ..f32(p.gold)
+      ..f32(p.blinkCooldown)
+      ..f32(p.itemShieldCooldown);
+    for (final i in p.inv) {
+      o.i8(i);
+    }
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -996,6 +1003,14 @@ class SnapshotCodec {
     p.augChoices
       ..clear()
       ..addAll([for (var i = 0; i < nch; i++) r.u8()]);
+    p
+      ..gold = r.f32()
+      ..blinkCooldown = r.f32()
+      ..itemShieldCooldown = r.f32();
+    for (var i = 0; i < p.inv.length; i++) {
+      p.inv[i] = r.i8();
+    }
+    p.refreshItems();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the

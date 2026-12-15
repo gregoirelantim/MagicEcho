@@ -16,6 +16,7 @@ import 'match_stats.dart' show portraitIcon;
 import 'home_screen.dart' show SpellIcon;
 import 'play_pages.dart' show HeroCardArt, PageHeader;
 import 'splash.dart';
+import 'shop.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -462,6 +463,8 @@ class _HeroDetailViewState extends State<HeroDetailView> {
                 for (final s in _slots) ...[SizedBox(width: 6 * u), _tabButton(s, h, u)],
                 SizedBox(width: 6 * u),
                 _tipsButton(h, u),
+                SizedBox(width: 6 * u),
+                _buildButton(u),
               ]),
               SizedBox(height: 8 * u),
               Expanded(
@@ -501,6 +504,30 @@ class _HeroDetailViewState extends State<HeroDetailView> {
               child: Center(child: GlyphIcon(Glyph.sparkle, size: size * 0.5, color: Color(h.accentColor))),
             )
           : SpellIcon(spell: h.spells[slot].index, size: size, ultimate: slot == 3, selected: on),
+    );
+  }
+
+  /// Item build tab (edited here, used by quick buy in matches).
+  Widget _buildButton(double u) {
+    final on = _tab == -3;
+    final size = 34 * u;
+    return Pressable(
+      onTap: () => setState(() => _tab = -3),
+      scale: 0.92,
+      sound: Sfx.uiSelect,
+      child: Container(
+        height: size,
+        padding: EdgeInsets.symmetric(horizontal: 9 * u),
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: on ? const Color(0x33D7B26A) : const Color(0xFF070A12),
+          shape: BeveledRectangleBorder(
+            borderRadius: BorderRadius.circular(size * 0.2),
+            side: BorderSide(color: on ? MagicColors.goldLight : const Color(0x66C9B98E), width: on ? 1.6 : 1),
+          ),
+        ),
+        child: Text('BUILD', style: capsStyle(8.5 * u, color: on ? MagicColors.goldLight : MagicColors.text)),
+      ),
     );
   }
 
@@ -625,6 +652,7 @@ class _HeroDetailViewState extends State<HeroDetailView> {
 
   Widget _ability(HeroDef h, double u) {
     if (_tab == -2) return _tips(h, u);
+    if (_tab == -3) return SingleChildScrollView(child: BuildEditor(hero: h.index, u: u));
     final String name, kicker, text;
     if (_tab < 0) {
       name = h.passive.name;
@@ -1881,12 +1909,13 @@ final List<_GuideEntry> _guide = [
     art: paintZoneIcon,
   ),
   _GuideEntry(
-    'Butin & raretés',
-    "Équipement Commun, Rare et Épique : armure (bouclier), vision, visée, puissance, vitesse, délai des sorts. "
-        "Un objet par catégorie, le meilleur remplace l'ancien. 3 emplacements de potions : soin, mana, bouclier. "
-        'Looter est la clé : un joueur bien équipé est bien plus fort.',
+    'Or & boutique',
+    "Tout s'achète avec l'or : créatures de la jungle, éliminations, coffres, tas d'or et un revenu passif. "
+        "Six composants se combinent en objets complets (5 emplacements). L'objet suivant de ton build s'affiche "
+        "à gauche : touche-le pour l'acheter, hors combat. Le sac ouvre la boutique complète (achat, vente). "
+        'Prépare ton build par héros dans l\'onglet BUILD.',
     const Color(0xFFFFD45C),
-    art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.rarity == Rarity.epic)),
+    art: (c, r) => ShopIcons.paint(c, r, 6),
   ),
   _GuideEntry(
     'Les Échos',
@@ -1938,10 +1967,9 @@ final List<_GuideEntry> _guide = [
     art: (c, r) => SpellIcons.paint(c, r, Spells.mirage.index),
   ),
   _GuideEntry(
-    'Augments',
-    'Améliorations permanentes pour la partie, niveaux I à III : vol de vie, dégâts, délai des sorts, PV max, '
-        'vitesse, ultime, régénération, bouclier réactif, mana. Chaque coffre en contient un. '
-        'Élimine un joueur pour récupérer tous les siens : le ◆ au-dessus d\'un ennemi indique combien il en porte.',
+    'Augment signature',
+    'Au niveau ${GameConfig.signatureLevel}, ton héros obtient son augment signature : un bonus unique qui '
+        'renforce son style de jeu jusqu\'à la fin de la partie.',
     const Color(0xFFFFC94D),
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.augPower)),
   ),
@@ -1953,8 +1981,9 @@ final List<_GuideEntry> _guide = [
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
   ),
   _GuideEntry(
-    'Combattre ou looter ?',
-    "Foncer au combat dès le début est risqué et rapporte peu : tes adversaires n'ont encore rien. "
+    'Farmer ou combattre ?',
+    "En début de partie, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
+        "des niveaux. Dès ${GameConfig.clock(GameConfig.midGameStart)}, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "
         'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort), '
         'mais tu récupères ${(GameConfig.killHeal * 100).round()} % de tes PV.',
     Color(0xFFFF4D5E),

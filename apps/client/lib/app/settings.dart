@@ -42,8 +42,29 @@ class Settings {
   /// Shows the measured frame rate in matches.
   static bool showFps = false;
 
-  /// Auto-aim priority: 0 lowest HP, 1 lowest HP %, 2 closest.
+  /// Auto-aim priority: 0 auto (nearest, sticky), 1 lowest HP %, 2 closest.
   static int targetPriority = 0;
+
+  /// Custom item builds by hero id (ShopItems indexes, in order).
+  static final Map<String, List<int>> builds = {};
+
+  /// The build used by quick buy for [hero] (custom, else the default).
+  static List<int> buildFor(int hero) {
+    final id = Heroes.byIndex(hero).id;
+    final b = builds[id];
+    if (b != null && b.isNotEmpty && b.every(ShopItems.valid)) return b;
+    return ShopItems.defaultBuild(hero);
+  }
+
+  static void setBuild(int hero, List<int>? build) {
+    final id = Heroes.byIndex(hero).id;
+    if (build == null) {
+      builds.remove(id);
+    } else {
+      builds[id] = List.of(build);
+    }
+    save();
+  }
 
   // Controls.
   /// Size of the ability buttons (0.85..1.2).
@@ -123,6 +144,13 @@ class Settings {
     fps = const [30, 60, 120].contains(p?.getInt('fps')) ? p!.getInt('fps')! : 60;
     showFps = p?.getBool('showFps') ?? false;
     targetPriority = (p?.getInt('targetPriority') ?? 0).clamp(0, 2);
+    builds.clear();
+    for (final e in p?.getStringList('builds') ?? const <String>[]) {
+      final k = e.indexOf(':');
+      if (k <= 0) continue;
+      final items = [for (final s in e.substring(k + 1).split(',')) int.tryParse(s) ?? -1];
+      if (items.every(ShopItems.valid)) builds[e.substring(0, k)] = items;
+    }
     buttonScale = (p?.getDouble('buttonScale') ?? 1.0).clamp(0.85, 1.2);
     fixedJoystick = p?.getBool('fixedJoystick') ?? false;
     leftHanded = p?.getBool('leftHanded') ?? false;
@@ -171,6 +199,7 @@ class Settings {
     await p.setInt('fps', fps);
     await p.setBool('showFps', showFps);
     await p.setInt('targetPriority', targetPriority);
+    await p.setStringList('builds', [for (final e in builds.entries) '${e.key}:${e.value.join(',')}']);
     await p.setDouble('buttonScale', buttonScale);
     await p.setBool('fixedJoystick', fixedJoystick);
     await p.setBool('leftHanded', leftHanded);

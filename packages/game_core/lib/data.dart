@@ -7,5 +7,6 @@ export 'src/data/items.dart';
 export 'src/data/meta.dart';
 export 'src/data/monsters.dart';
 export 'src/data/props.dart';
+export 'src/data/shop.dart';
 export 'src/data/spells.dart';
 export 'src/data/styles.dart';

@@ -23,17 +23,19 @@ void main() {
     w.update();
   }
 
-  test('spells start learned and the relic choice comes at level 5', () {
+  test('spells start learned and the signature augment comes at level 6', () {
     final w = setup();
     final p = w.players[0];
     expect(p.learned(1) && p.learned(2) && p.learned(5), isTrue);
     expect(p.learned(3), isFalse);
-    p.level = 5;
+    p.xp = Levels.thresholds[4];
     tick(w);
-    expect(p.augChoices.length, 3);
-    expect(p.augChoices.every((a) => Items.augments[a].relic), isTrue);
-    tick(w, PlayerInput(pick: 2));
-    expect(p.has(Items.relicSecondWind), isTrue);
+    expect(p.has(Items.sigGlacius), isFalse);
+    p.xp = Levels.thresholds[5];
+    tick(w);
+    expect(p.level, 6);
+    expect(p.has(Items.sigGlacius), isTrue);
+    expect(p.augChoices, isEmpty);
   });
 
   test('frost lance is telegraphed (fires after its wind-up)', () {
@@ -50,17 +52,52 @@ void main() {
     expect(w.projectiles.where((pr) => pr.spell == Spells.frostLance.index), isNotEmpty);
   });
 
-  test('the signature augment shows up from the second offer', () {
+  test('shop: components, completion, out of combat only, sell', () {
     final w = setup();
-    final p = w.players[0]..relicOffered = true;
-    var seen = false;
-    for (var k = 0; k < 6 && !seen; k++) {
-      p.orbs = p.orbsNeeded;
+    final p = w.players[0];
+    final tome = ShopItems.tome.index, grim = ShopItems.grimoire.index;
+    p.gold = 1000;
+    tick(w, PlayerInput(buy: tome + 1));
+    expect(p.inv.where((i) => i == tome).length, 1);
+    expect(p.gold, closeTo(1000 - 170, 1));
+    // Completing uses the owned tome: 560 - 170.
+    expect(ShopItems.costFor(ShopItems.grimoire, p.inv), 390);
+    final before = p.damageMul;
+    tick(w, PlayerInput(buy: grim + 1));
+    expect(p.inv.contains(grim), isTrue);
+    expect(p.inv.contains(tome), isFalse);
+    expect(p.gold, closeTo(1000 - 560, 1));
+    expect(p.damageMul, closeTo(before - 0.07 + 0.22, 1e-6));
+    // No duplicate completed item.
+    p.gold = 5000;
+    tick(w, PlayerInput(buy: grim + 1));
+    expect(p.inv.where((i) => i == grim).length, 1);
+    // In combat: no purchase.
+    p.combatTimer = 3;
+    tick(w, PlayerInput(buy: ShopItems.crystal.index + 1));
+    expect(p.inv.contains(ShopItems.crystal.index), isFalse);
+    // Selling refunds 60 %.
+    final g = p.gold;
+    tick(w, PlayerInput(buy: -(p.inv.indexOf(grim) + 1)));
+    expect(p.inv.contains(grim), isFalse);
+    expect(p.gold, closeTo(g + 560 * 0.6, 1));
+    // Quick buy: next piece of the build.
+    p
+      ..gold = 200
+      ..combatTimer = 0;
+    final next = ShopItems.nextFor(ShopItems.defaultBuild(p.hero.index), p.inv, p.gold);
+    expect(next, isNotNull);
+    expect(next!.component, isTrue);
+  });
+
+  test('gold: monsters, kills by phase, passive', () {
+    final w = setup();
+    final p = w.players[0];
+    final g0 = p.gold;
+    for (var i = 0; i < 30; i++) {
       tick(w);
-      seen = p.augChoices.contains(Items.sigGlacius.aug);
-      if (p.augChoices.isNotEmpty) tick(w, PlayerInput(pick: 0));
     }
-    expect(seen, isTrue);
+    expect(p.gold - g0, closeTo(GameConfig.passiveGoldPerSecond, 0.1));
   });
 
   test('écho de ralliement: 2 s channel, once per player, enemies deny it', () {

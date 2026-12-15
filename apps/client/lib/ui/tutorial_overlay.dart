@@ -7,6 +7,7 @@ import '../net/online.dart';
 import '../game/match_controller.dart';
 import '../game/tutorial.dart';
 import 'controls.dart';
+import 'shop.dart';
 import 'theme.dart';
 
 /// Instruction card, highlighted control and completion panel.
@@ -157,6 +158,8 @@ class _HighlightPainter extends CustomPainter {
         }
       case TutHighlight.probe:
         pts.add((l.probe, l.probeR));
+      case TutHighlight.shop:
+        pts.add(ShopHud.quickBuy(size));
     }
     final t = c.time;
     final pulse = 0.5 + 0.5 * math.sin(t * 5);

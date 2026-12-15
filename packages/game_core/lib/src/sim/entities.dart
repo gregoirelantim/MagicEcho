@@ -4,6 +4,7 @@ import '../data/config.dart';
 import '../data/heroes.dart';
 import '../data/items.dart';
 import '../data/monsters.dart';
+import '../data/shop.dart';
 import '../data/spells.dart';
 import 'hero_mech.dart';
 
@@ -40,6 +41,27 @@ class Player {
 
   /// Item index per consumable slot (-1 = empty).
   final List<int> consumables = List.filled(GameConfig.consumableSlots, -1);
+
+  /// Shop: gold and inventory (ShopItems index per slot, -1 = empty).
+  double gold = 0;
+  final List<int> inv = List.filled(ShopItems.slots, -1);
+
+  /// Summed inventory stats (call [refreshItems] after changing [inv]).
+  final ItemStats items = ItemStats();
+  double blinkCooldown = 0;
+  double itemShieldCooldown = 0;
+
+  void refreshItems() {
+    items.clear();
+    for (final i in inv) {
+      if (i >= 0) items.add(ShopItems.byIndex(i));
+    }
+  }
+
+  int get itemCount => inv.where((i) => i >= 0).length;
+
+  /// Potions carried (consumable slots in use).
+  int get potionCount => consumables.where((c) => c >= 0).length;
 
   /// Cooldowns of basic, spell1, spell2 (index 3 unused: ultimate uses [ult]).
   final List<double> cooldowns = [0, 0, 0, 0, 0, 0];
@@ -271,6 +293,7 @@ class Player {
   double get maxHp =>
       hero.maxHp * (1 + Levels.hpPerLevel * (level - 1)) * (lastStand ? 1 + GameConfig.spareLifeHp : 1) +
       augValue(Items.augVitality) +
+      items.hp +
       HeroMech.bonusHp(this);
 
   /// Unspent skill points.
@@ -334,10 +357,16 @@ class Player {
     return 1;
   }
 
-  double get critChance => hero.critChance + augValue(Items.augCrit);
-  double get maxMana => hero.maxMana + augValue(Items.augMana);
+  double get critChance => hero.critChance + augValue(Items.augCrit) + items.crit;
+  double get maxMana => hero.maxMana + augValue(Items.augMana) + items.mana;
   double get manaRegen =>
-      hero.manaRegen * (1 + aug(Items.augMana) * 0.3) * (combatTimer > 0 ? 1 : 2);
+      hero.manaRegen * (1 + aug(Items.augMana) * 0.3 + items.manaRegen) * (combatTimer > 0 ? 1 : 2);
+
+  /// Damage taken reduction: hero + items, capped.
+  double get damageReduction => math.min(GameConfig.maxDamageReduction, hero.damageReduction + items.reduction);
+
+  /// Lifesteal from augments and items.
+  double get lifesteal => augValue(Items.augVamp) + items.lifesteal;
 
   double equipValue(ItemCategory c) {
     final i = equip[c.index];
@@ -356,19 +385,20 @@ class Player {
         (epicBuff[1] > 0 ? 1.3 : 1);
     return blinded ? math.min(v, GameConfig.smokeVision) : v;
   }
-  double get rangeMul => 1 + equipValue(ItemCategory.aim);
+  double get rangeMul => 1 + equipValue(ItemCategory.aim) + items.range;
   /// Additive so bonuses do not compound into runaway snowballs.
   double get damageMul =>
       1 +
       equipValue(ItemCategory.power) +
       augValue(Items.augPower) +
+      items.power +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
       HeroMech.bonusDamage(this);
 
   /// Flat cooldown reduction (seconds) on the three spells.
-  double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste);
+  double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste) + items.haste;
 
   /// Cooldown applied after casting [spell] from [slot].
   double cooldownFor(int slot, SpellDef spell) {
@@ -381,7 +411,8 @@ class Player {
   double get ultRate =>
       100 /
       math.max(30,
-          GameConfig.ultCooldown - augValue(Items.augUlt) - Levels.ultCooldownPerRank * math.max(0, ranks[2] - 1));
+          GameConfig.ultCooldown - augValue(Items.augUlt) - items.ultCooldown -
+              Levels.ultCooldownPerRank * math.max(0, ranks[2] - 1));
 
   /// Estimated seconds before the ultimate is ready (without dealing damage).
   double get ultSecondsLeft => ult >= 100 ? 0 : (100 - ult) / ultRate;
@@ -421,7 +452,12 @@ class Player {
   }
 
   double moveSpeed() {
-    var s = hero.speed * (1 + equipValue(ItemCategory.speed) + augValue(Items.augSwift));
+    var s = hero.speed *
+        (1 +
+            equipValue(ItemCategory.speed) +
+            augValue(Items.augSwift) +
+            items.speed +
+            (combatTimer <= 0 ? items.speedOutOfCombat : 0));
     if (epicBuff[1] > 0) s *= 1.15;
     if (underdogTimer > 0) s *= 1 + GameConfig.underdogSpeed;
     if (attackSlowTimer > 0) s *= GameConfig.attackMoveSlow;
@@ -437,6 +473,7 @@ class Player {
     }
     if (downed) s *= GameConfig.downedSpeedFactor;
     if (channel == Channel.potion) s *= 0.5;
+    if (barrierTimer > 0 && identical(hero, Heroes.brann)) s *= 1 - GameConfig.bulwarkSlow;
     if (chargeTime > 0) s *= 0.85;
     return s;
   }
@@ -469,6 +506,11 @@ class Player {
     shield = o.shield;
     equip.setAll(0, o.equip);
     consumables.setAll(0, o.consumables);
+    gold = o.gold;
+    inv.setAll(0, o.inv);
+    refreshItems();
+    blinkCooldown = o.blinkCooldown;
+    itemShieldCooldown = o.itemShieldCooldown;
     cooldowns.setAll(0, o.cooldowns);
     ult = o.ult;
     mana = o.mana;
@@ -774,6 +816,9 @@ class LootDrop {
 
   /// Healing fruit from a sap fruit shrub.
   static const int fruit = 3;
+
+  /// Gold pile (index = amount).
+  static const int gold = 4;
 
   final int id;
   final int kind;

@@ -16,6 +16,9 @@ class MonsterDef {
   /// Experience for the killer (shared with nearby allies).
   final double xp;
 
+  /// Gold to the killer (before the camp tier multiplier).
+  final double gold;
+
   /// Orbs dropped on death.
   final int orbs;
 
@@ -42,6 +45,7 @@ class MonsterDef {
     this.attack = MonsterAttack.melee,
     required this.xp,
     required this.orbs,
+    this.gold = 0,
     this.lootTier = 0,
     this.epic = false,
     this.specialRadius = 0,
@@ -61,9 +65,10 @@ class Monsters {
       damage: 26,
       range: 58,
       attackCooldown: 1.0,
-      speed: 235,
+      speed: 190,
       radius: 36,
       xp: 48,
+      gold: 18,
       orbs: 1);
   static const alpha = MonsterDef(
       id: 'alpha',
@@ -72,9 +77,10 @@ class Monsters {
       damage: 44,
       range: 66,
       attackCooldown: 1.2,
-      speed: 235,
+      speed: 190,
       radius: 46,
       xp: 105,
+      gold: 40,
       orbs: 2,
       lootTier: 1);
   static const golem = MonsterDef(
@@ -84,9 +90,10 @@ class Monsters {
       damage: 72,
       range: 74,
       attackCooldown: 1.8,
-      speed: 160,
+      speed: 130,
       radius: 56,
       xp: 165,
+      gold: 60,
       orbs: 3,
       lootTier: 1);
   static const wisp = MonsterDef(
@@ -96,10 +103,11 @@ class Monsters {
       damage: 30,
       range: 360,
       attackCooldown: 1.6,
-      speed: 200,
+      speed: 162,
       radius: 32,
       attack: MonsterAttack.ranged,
       xp: 45,
+      gold: 16,
       orbs: 1);
   static const colossus = MonsterDef(
       id: 'colossus',
@@ -108,9 +116,10 @@ class Monsters {
       damage: 110,
       range: 110,
       attackCooldown: 2.0,
-      speed: 150,
+      speed: 122,
       radius: 82,
       xp: 600,
+      gold: 300,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -125,10 +134,11 @@ class Monsters {
       damage: 80,
       range: 380,
       attackCooldown: 1.7,
-      speed: 170,
+      speed: 138,
       radius: 76,
       attack: MonsterAttack.ranged,
       xp: 600,
+      gold: 300,
       orbs: 10,
       lootTier: 2,
       epic: true,
@@ -170,7 +180,7 @@ class Levels {
 
   /// Total experience required to reach level (index + 1).
   static const List<double> thresholds = [
-    0, 100, 230, 390, 580, 800, 1060, 1360, 1800, 2350, 3000,
+    0, 110, 250, 420, 630, 880, 1180, 1550, 2050, 2800, 3800,
   ];
 
   static int levelFor(double xp) {
@@ -189,8 +199,11 @@ class Levels {
   }
 
   /// Max HP and damage gained per level above 1.
-  static const double hpPerLevel = 0.08;
+  static const double hpPerLevel = 0.04;
   static const double damagePerLevel = 0.05;
+
+  /// Against monsters, levels add only this much damage.
+  static const double monsterDamagePerLevel = 0.05;
 
   /// Damage from heroes reduced per level above 1 (armor-like).
   static const double resistPerLevel = 0.01;

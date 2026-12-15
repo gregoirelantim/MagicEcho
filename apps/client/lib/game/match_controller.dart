@@ -345,6 +345,7 @@ class MatchController extends ChangeNotifier {
       }
     }
     _updateRally(dt);
+    _updatePhaseNews();
     _updateBanner(dt);
     _updateAnnounce(dt);
     _trimFeed();
@@ -531,6 +532,21 @@ class MatchController extends ChangeNotifier {
       raw.pick = i.pick;
       i.pick = -1;
     }
+    if (i.buy != 0) {
+      raw.buy = i.buy;
+      i.buy = 0;
+    }
+    if (i.itemActive) {
+      // Blink toward the joystick, else where the hero faces.
+      i.itemActive = false;
+      final ml = math.sqrt(i.moveX * i.moveX + i.moveY * i.moveY);
+      final dx = ml > 0.2 ? i.moveX / ml : math.cos(me.aim);
+      final dy = ml > 0.2 ? i.moveY / ml : math.sin(me.aim);
+      raw
+        ..use = PlayerInput.itemActive
+        ..aimX = (dx * ShopItems.blinkRange).roundToDouble()
+        ..aimY = (dy * ShopItems.blinkRange).roundToDouble();
+    }
     if (i.ping > 0) {
       if (time - _pingSent >= 0.8) {
         raw
@@ -565,7 +581,7 @@ class MatchController extends ChangeNotifier {
   /// Was this lastStand event the Second souffle relic (left at 1 HP)
   /// rather than the spare life conversion?
   static bool secondWind(Player me) =>
-      me.augLevels[Items.relicSecondWind.aug] > 0 && me.hp < me.maxHp * 0.15;
+      (me.augLevels[Items.relicSecondWind.aug] > 0 || me.items.secondWind) && me.hp < me.maxHp * 0.2;
 
   /// Skill point spending order of "Améliorer automatiquement": the
   /// ultimate first, then spell 1, spell 2, spell 3 (-1: nothing to buy).
@@ -708,9 +724,11 @@ class MatchController extends ChangeNotifier {
     for (final t in _enemies(heroesOnly: heroesOnly)) {
       final d = dist(mx, my, t.x, t.y);
       if (d > reach) continue;
-      // Heroes first, then downed heroes, then monsters.
+      // Heroes first, then downed heroes, then monsters; within a tier,
+      // one in clear line of fire before one behind a wall.
       final tier = t.monster ? 2e6 : (t.downed ? 1e6 : 0.0);
       final score = tier +
+          (_lineBlocked(mx, my, t.x, t.y, t.radius) ? 600 : 0) +
           switch (Settings.targetPriority) {
             1 => t.hp / math.max(1, t.maxHp) * 1000,
             2 => d,
@@ -725,6 +743,19 @@ class MatchController extends ChangeNotifier {
       }
     }
     return best;
+  }
+
+  /// Obstacle between the player and a target (stops at its edge).
+  bool _lineBlocked(double x1, double y1, double x2, double y2, double r) {
+    final d = dist(x1, y1, x2, y2) - r - 20;
+    if (d <= 0) return false;
+    final n = (d / 24).ceil();
+    final ux = (x2 - x1) / (d + r + 20), uy = (y2 - y1) / (d + r + 20);
+    for (var i = 1; i <= n; i++) {
+      final k = d * i / n;
+      if (session.collider.blocked(x1 + ux * k, y1 + uy * k, 4)) return true;
+    }
+    return false;
   }
 
   // Enemy list, rebuilt once per sampled frame (views change on sample).
@@ -884,9 +915,11 @@ class MatchController extends ChangeNotifier {
     streaks[e.b] = ks;
     final killer = nameOf(e.b), victim = nameOf(e.a);
     final kh = session.entry(e.b)?.hero ?? -1, vh = session.entry(e.a)?.hero ?? e.extra;
-    final bounty = victimStreak >= 2
-        ? 'Prime : +${(GameConfig.streakBountyXp * victimStreak).round()} XP, '
-            '+${math.min(victimStreak - 1, GameConfig.streakBountyOrbsMax)} orbe${victimStreak > 2 ? 's' : ''}'
+    final kp = session.zone.phase.clamp(0, 2);
+    final bs = math.min(victimStreak, 5);
+    final bounty = victimStreak >= 2 && kp > 0
+        ? 'Prime : +${(GameConfig.streakXpByPhase[kp] * bs).round()} XP, '
+            '+${(GameConfig.streakGoldByPhase[kp] * bs).round()} or'
         : null;
     if (e.b == myId) {
       final now = time;
@@ -896,7 +929,7 @@ class MatchController extends ChangeNotifier {
       final t = firstBlood && _multi == 1 ? 'PREMIER SANG !' : names[math.min(_multi, 5) - 1];
       final parts = <String>[
         'Tu as éliminé $victim',
-        if (firstBlood) '+${GameConfig.firstBloodXp.round()} XP, +${GameConfig.firstBloodOrbs} orbes',
+        if (firstBlood) '+${GameConfig.firstBloodXp.round()} XP, +${GameConfig.firstBloodGold.round()} or',
         if (bounty != null) 'Fin de série · $bounty',
         if (ks == 3) 'Tu es en série !',
         if (ks == 5) 'Tu es INARRÊTABLE !',
@@ -1064,7 +1097,7 @@ class MatchController extends ChangeNotifier {
         }
       case EventType.lastStand:
         if (e.a == myId) {
-          if (secondWind(session.predicted)) {
+          if (e.value >= 1 || secondWind(session.predicted)) {
             _showBanner('SECOND SOUFFLE !', 2.2);
             _push('Second souffle : un coup mortel évité', 0xFF7FE3FF);
           } else {
@@ -1159,6 +1192,37 @@ class MatchController extends ChangeNotifier {
     if (_announceTimer <= 0) return;
     _announceTimer -= dt;
     if (_announceTimer <= 0) announce.value = null;
+  }
+
+  int _seenPhase = 0;
+  List<double> _epicSeen = const [];
+
+  /// Game tempo news: kills pay more from zone phase 1 (3:00) and 2
+  /// (5:30); epics are announced 30 s ahead.
+  void _updatePhaseNews() {
+    if (training || tutorial != null) return;
+    final ph = session.zone.phase;
+    if (ph > _seenPhase) {
+      if (_seenPhase == 0 && ph >= 1) {
+        _showBanner('Les éliminations rapportent bien plus !', 3.5);
+        _push('Milieu de partie : or et XP des éliminations augmentés', 0xFFFFD45C);
+      } else if (ph == 2) {
+        _showBanner('Fin de partie : les éliminations valent de l\'or !', 3.5);
+      }
+      _seenPhase = ph;
+    }
+    final snap = session.latest;
+    if (snap == null) return;
+    final ts = snap.epicTimers;
+    final map = session.start.map;
+    for (var i = 0; i < ts.length && i < _epicSeen.length && i < map.lairs.length; i++) {
+      if (_epicSeen[i] > 30 && ts[i] <= 30 && ts[i] > 0) {
+        final m = Monsters.epics[map.lairs[i].type % Monsters.epics.length];
+        _showBanner('${m.name} apparaît dans 30 s', 3);
+        _push('${m.name} dans 30 s : ${Monsters.epicBuffNames[map.lairs[i].type % 2]} à prendre', 0xFFFF9F43);
+      }
+    }
+    _epicSeen = List.of(ts);
   }
 
   void _showBanner(String text, double seconds) {

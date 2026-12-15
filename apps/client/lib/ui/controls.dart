@@ -11,6 +11,7 @@ import '../game/match_controller.dart';
 import '../game/palette.dart';
 import '../game/pings.dart';
 import '../game/portrait_cache.dart';
+import 'shop.dart';
 import 'text_cache.dart';
 
 /// Positions of the on-screen controls for a given screen size (button
@@ -32,6 +33,9 @@ class ControlsLayout {
   late final double spellR;
   late final List<Offset> potions;
   late final double potionR;
+
+  /// Item active (Éclat de translocation), right of the potions.
+  late final Offset itemActive;
   late final Offset interact;
   late final Offset probe;
   late final double probeR;
@@ -78,6 +82,7 @@ class ControlsLayout {
     potions = [
       for (var i = 0; i < 3; i++) m(Offset(284 * u + i * 50 * u, size.height - 32 * u))
     ];
+    itemActive = m(Offset(284 * u + 3 * 50 * u + 8 * u, size.height - 32 * u));
     interact = m(atk + Offset(-170 * b, -150 * b));
     // Echo probe: the Wild Rift ward slot, left of the ability arc.
     probe = m(atk + Offset(-196 * b, -64 * b));
@@ -234,6 +239,10 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         _touches[e.pointer] = _Touch(100 + i, p, p, _now);
         return;
       }
+    }
+    if (me.items.blink && (p - l.itemActive).distance <= l.potionR + 8 * l.unit) {
+      _touches[e.pointer] = _Touch(800, p, p, _now);
+      return;
     }
     if ((p - l.probe).distance <= l.probeR + 8 * l.bu) {
       _touches[e.pointer] = _Touch(500, p, p, _now);
@@ -436,6 +445,13 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       }
       return;
     }
+    if (t.role == 800) {
+      if (!cancelled && c.me.blinkCooldown <= 0) {
+        input.itemActive = true;
+        _haptic(true);
+      }
+      return;
+    }
     if (t.role >= 300) {
       input.upgrade = t.role - 300;
       return;
@@ -628,6 +644,24 @@ class _ControlsPainter extends CustomPainter {
               math.pi * 2 * (cd / GameConfig.healPotionCooldown).clamp(0.0, 1.0), true, fill);
           _text.paintCentered(canvas, '${cd.ceil()}', p, 12 * u, const Color(0xFFFFFFFF));
         }
+      }
+    }
+    // Item active (blink shard).
+    if (me.items.blink) {
+      final p = l.itemActive;
+      final r = l.potionR;
+      fill.color = const Color(0x99101820);
+      canvas.drawCircle(p, r, fill);
+      stroke
+        ..strokeWidth = 2 * u
+        ..color = const Color(0xCCB8F1FF);
+      canvas.drawCircle(p, r, stroke);
+      ShopIcons.paint(canvas, Rect.fromCircle(center: p, radius: r * 0.8), ShopItems.blinkShard.index);
+      final cd = me.blinkCooldown;
+      if (cd > 0) {
+        fill.color = const Color(0xA0000000);
+        canvas.drawCircle(p, r, fill);
+        _text.paintCentered(canvas, '${cd.ceil()}', p, 12 * u, const Color(0xFFFFFFFF));
       }
     }
     if (me.channel == Channel.potion) {

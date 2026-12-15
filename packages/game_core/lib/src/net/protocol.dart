@@ -6,7 +6,7 @@ import '../map/game_map.dart';
 import '../sim/input.dart';
 import 'binary.dart';
 
-const int protocolVersion = 10;
+const int protocolVersion = 11;
 
 /// Message type ids (first byte of every message).
 class Msg {
@@ -80,7 +80,8 @@ class InputCodec {
       ..i8(i.pick)
       ..u8(i.ping)
       ..i16(i.pingX.round())
-      ..i16(i.pingY.round());
+      ..i16(i.pingY.round())
+      ..i8(i.buy);
     return w.bytes();
   }
 
@@ -99,7 +100,9 @@ class InputCodec {
     final ping = r.hasMore ? r.u8() : 0;
     final pingX = r.hasMore ? r.i16().toDouble() : 0.0;
     final pingY = r.hasMore ? r.i16().toDouble() : 0.0;
+    final buy = r.hasMore ? r.i8() : 0;
     return PlayerInput(
+      buy: buy,
       upgrade: upgrade,
       pick: pick,
       seq: seq,

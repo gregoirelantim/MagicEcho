@@ -31,8 +31,16 @@ class ServerConfig {
   /// without an SMTP account).
   final bool skipVerify;
 
+  /// Older app versions are proxied to a server on this local port (0: off).
+  final int legacyPort;
+
   const ServerConfig(
-      {this.port = 8080, this.webDir, this.latencyMs = 0, this.dataDir = 'data', this.skipVerify = false});
+      {this.port = 8080,
+      this.webDir,
+      this.latencyMs = 0,
+      this.dataDir = 'data',
+      this.skipVerify = false,
+      this.legacyPort = 0});
 }
 
 enum ClientState { idle, queued, playing }
@@ -154,6 +162,7 @@ class GameServer {
         '${config.webDir != null ? '  web: ${config.webDir}' : ''}'
         '${config.latencyMs > 0 ? '  latency: ${config.latencyMs} ms' : ''}');
     log('comptes : ${accounts.file.path}');
+    if (config.legacyPort > 0) log('anciennes versions -> ws://127.0.0.1:${config.legacyPort}/ws');
     log('${accounts.count} compte(s) · email ${config.skipVerify ? 'vérification désactivée (bêta)' : mailer.configured ? 'SMTP ${mailer.host}' : 'non configuré (codes dans ce journal)'}');
     _clock.start();
     Timer.periodic(const Duration(milliseconds: 4), (_) => _loop());
@@ -256,21 +265,82 @@ class GameServer {
   // ------------------------------------------------------------- WebSocket
 
   void _onSocket(WebSocket ws) {
+    // With a legacy server, the first message decides: older app versions
+    // are piped to it untouched (e.g. a build still in App Store review).
+    ClientConn? c = config.legacyPort > 0 ? null : _newConn(ws);
+    var first = c == null;
+    List<dynamic>? pending; // non-null: this socket is proxied
+    WebSocket? legacy;
+    void done() {
+      if (pending != null) {
+        legacy?.close();
+      } else if (c != null) {
+        _onClose(c!);
+      }
+    }
+
+    ws.listen((dynamic data) {
+      if (first) {
+        first = false;
+        if (_isLegacy(data)) {
+          pending = [data];
+          WebSocket.connect('ws://127.0.0.1:${config.legacyPort}/ws').then((l) {
+            legacy = l;
+            for (final p in pending!) {
+              l.add(p);
+            }
+            l.listen(ws.add, onDone: () => ws.close(), onError: (Object _) => ws.close(), cancelOnError: true);
+          }, onError: (Object _) => ws.close());
+          return;
+        }
+        c = _newConn(ws);
+      }
+      if (pending != null) {
+        final l = legacy;
+        if (l == null) {
+          pending!.add(data);
+        } else {
+          l.add(data);
+        }
+        return;
+      }
+      _dispatch(c!, data);
+    }, onDone: done, onError: (Object _) => done(), cancelOnError: true);
+  }
+
+  ClientConn _newConn(WebSocket ws) {
     final c = ClientConn(_nextClient++, ws, this);
     _clients.add(c);
-    ws.listen((dynamic data) {
+    return c;
+  }
+
+  /// First message of an older app version (account JSON or hello).
+  bool _isLegacy(dynamic data) {
+    try {
       if (data is String) {
-        _onJson(c, data);
-      } else if (data is List<int>) {
-        final bytes = data is Uint8List ? data : Uint8List.fromList(data);
-        final lat = config.latencyMs;
-        if (lat > 0) {
-          Future<void>.delayed(Duration(milliseconds: lat), () => _onMessage(c, bytes));
-        } else {
-          _onMessage(c, bytes);
-        }
+        final v = (jsonDecode(data) as Map<String, dynamic>)['v'];
+        return v is num && v.toInt() < protocolVersion;
       }
-    }, onDone: () => _onClose(c), onError: (Object _) => _onClose(c), cancelOnError: true);
+      if (data is List<int>) {
+        final b = data is Uint8List ? data : Uint8List.fromList(data);
+        return Msg.typeOf(b) == Msg.hello && HelloMsg.decode(b).version < protocolVersion;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  void _dispatch(ClientConn c, dynamic data) {
+    if (data is String) {
+      _onJson(c, data);
+    } else if (data is List<int>) {
+      final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+      final lat = config.latencyMs;
+      if (lat > 0) {
+        Future<void>.delayed(Duration(milliseconds: lat), () => _onMessage(c, bytes));
+      } else {
+        _onMessage(c, bytes);
+      }
+    }
   }
 
   void _onMessage(ClientConn c, Uint8List m) {

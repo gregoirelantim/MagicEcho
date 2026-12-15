@@ -4,6 +4,7 @@ import '../data/config.dart';
 import '../data/heroes.dart';
 import '../data/items.dart';
 import '../data/props.dart';
+import '../data/shop.dart';
 import '../map/game_map.dart';
 import '../data/spells.dart';
 import '../sim/entities.dart';
@@ -121,9 +122,10 @@ class BotBrain {
       final myScore = _gearScore(me), theirScore = _gearScore(enemy);
       final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
       final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
-      final midGame = w.time > 150 || w.zone.phase > 0;
+      final midGame = w.zone.phase > 0;
       final outgeared = theirScore >= myScore + 3;
-      engage = ed < (midGame ? 360 : 150) ||
+      // Farm phase: fight only when hit, on an easy finish or far ahead.
+      engage = (midGame && ed < 360) ||
           easy ||
           (hitByThem && !(outgeared && hpFrac < 0.6)) ||
           (midGame && myScore >= theirScore - 1 && ed < 650) ||
@@ -316,6 +318,15 @@ class BotBrain {
             break;
           }
         }
+      }
+    }
+    // Shop (out of combat): follow the hero's default build, then potions.
+    if (me.combatTimer <= 0 && !me.downed && rng.chance(0.25)) {
+      final next = ShopItems.nextFor(_build ??= ShopItems.defaultBuild(me.hero.index), me.inv, me.gold);
+      if (next != null && ShopItems.costFor(next, me.inv) <= me.gold && ShopItems.canHold(next, me.inv)) {
+        inp.buy = next.index + 1;
+      } else if (me.potionCount < ShopItems.maxPotions && me.gold >= ShopItems.healPotionCost + 400) {
+        inp.buy = ShopItems.buyHeal;
       }
     }
     if (me.augChoices.isNotEmpty && rng.chance(0.05)) {
@@ -802,18 +813,21 @@ class BotBrain {
     return any;
   }
 
+  List<int>? _build;
+
+  /// Strength estimate: levels, item gold, signature (2 levels = outgeared).
   int _gearScore(Player p) {
-    var s = p.augmentCount;
-    for (final e in p.equip) {
-      if (e >= 0) s += Items.byIndex(e).tier;
+    var g = 0;
+    for (final i in p.inv) {
+      if (i >= 0) g += ShopItems.byIndex(i).total;
     }
-    return s;
+    return 2 * p.level + g ~/ 250 + p.augmentCount;
   }
 
   bool _wants(Player me, LootDrop l) {
     if (l.kind == LootDrop.echo) return me.echoSpell < 0;
     if (l.kind == LootDrop.fruit) return me.hp < me.maxHp * 0.92 || me.mana < me.maxMana * 0.5;
-    if (l.kind == LootDrop.orb) return true;
+    if (l.kind == LootDrop.orb || l.kind == LootDrop.gold) return true;
     final item = Items.byIndex(l.index);
     if (item.isAugment) return me.augLevels[item.aug] < Items.maxAugLevel;
     if (item.isConsumable) return me.consumables.contains(-1);
