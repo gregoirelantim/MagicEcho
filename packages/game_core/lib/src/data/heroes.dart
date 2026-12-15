@@ -140,7 +140,7 @@ class Heroes {
     role: 'Dégâts de zone',
     description:
         'Enchaîne ses sorts pour cumuler la Brûlure et faire exploser ses cibles.',
-    maxHp: 1000,
+    maxHp: 980,
     speed: 185,
     vision: 430,
     passive: PassiveDef(
@@ -174,7 +174,7 @@ class Heroes {
     role: 'Contrôle',
     description:
         'Ralentit, enferme et gèle. Le Givre cumulé finit par figer ses ennemis.',
-    maxHp: 1220,
+    maxHp: 1120,
     speed: 185,
     vision: 420,
     passive: PassiveDef(
@@ -209,7 +209,7 @@ class Heroes {
     role: 'Soutien / métamorphe',
     description:
         'Soigne, crée des buissons pour son équipe et se transforme en bête.',
-    maxHp: 1050,
+    maxHp: 1080,
     speed: 195,
     vision: 450,
     passive: PassiveDef(
@@ -243,7 +243,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 1150,
+    maxHp: 950,
     speed: 228,
     vision: 410,
     passive: PassiveDef(
@@ -278,7 +278,7 @@ class Heroes {
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
-    maxHp: 1250,
+    maxHp: 1550,
     speed: 190,
     vision: 400,
     passive: PassiveDef(
@@ -305,7 +305,7 @@ class Heroes {
     difficulty: 1,
     maxMana: 80,
     manaRegen: 3.4,
-    damageReduction: 0.10,
+    damageReduction: 0.12,
   );
 
   static const kael = HeroDef(
@@ -315,7 +315,7 @@ class Heroes {
     role: 'Tireur',
     description:
         'Charge ses flèches et punit à très longue distance. Voit plus loin que tous.',
-    maxHp: 950,
+    maxHp: 900,
     speed: 198,
     vision: 480,
     passive: PassiveDef(
@@ -339,7 +339,7 @@ class Heroes {
     difficulty: 2,
     maxMana: 95,
     manaRegen: 4.2,
-    critChance: 0.12,
+    critChance: 0.15,
   );
 
   static const vesper = HeroDef(
@@ -349,7 +349,7 @@ class Heroes {
     role: 'Infiltratrice',
     description:
         'Disparaît hors combat, piège les passages et frappe depuis l\'invisible.',
-    maxHp: 900,
+    maxHp: 920,
     speed: 215,
     vision: 430,
     passive: PassiveDef(

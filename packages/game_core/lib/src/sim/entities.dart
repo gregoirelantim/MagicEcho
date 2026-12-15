@@ -668,11 +668,16 @@ class Projectile {
   final int spell;
   double x;
   double y;
-  final double dirX;
-  final double dirY;
+  double dirX;
+  double dirY;
   final double speed;
   final double radius;
   double remaining;
+
+  /// Ranged basic attack locked on a target (Wild Rift style): hero id, or
+  /// monster id when [homingMonster]; -1 = flies straight.
+  int homing = -1;
+  bool homingMonster = false;
   double traveled = 0;
   final double damage;
   final int castSeq;

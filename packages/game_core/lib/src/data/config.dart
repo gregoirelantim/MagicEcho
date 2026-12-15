@@ -283,4 +283,7 @@ class GameConfig {
 
   // Critical strikes (basic attacks)
   static const double critBonus = 0.6;
+
+  /// Ranged basic attacks lock on an enemy within this angle of the aim.
+  static const double basicLockAngle = 0.42;
 }

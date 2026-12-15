@@ -9,6 +9,7 @@ import '../data/props.dart';
 import '../data/spells.dart';
 import '../map/game_map.dart';
 import '../util/geom.dart';
+import 'vision.dart';
 import '../util/rng.dart';
 import 'collider.dart';
 import 'entities.dart';
@@ -338,6 +339,7 @@ class World implements CastSink {
       case SpellKind.projectile:
         _spawnProjectile(p, spell, c.dirX, c.dirY, mul, c.charge, c.seq);
         if (emp >= 0) projectiles.last.empower = emp;
+        if (c.slot == 0) _lockBasic(p, projectiles.last, c.angle);
       case SpellKind.volley:
         final n = math.max(1, spell.count);
         for (var i = 0; i < n; i++) {
@@ -690,11 +692,86 @@ class World implements CastSink {
     ));
   }
 
+  /// Ranged basic attacks lock on the enemy they were aimed at (closest to
+  /// the aim line, heroes slightly preferred) and follow it: they only miss when a wall, a barrier or
+  /// another enemy gets in the way.
+  void _lockBasic(Player p, Projectile pr, double angle) {
+    final reach = pr.remaining + 40;
+    var best = -1, bestMon = false;
+    var bestScore = double.infinity;
+    for (final t in players) {
+      if (!t.alive || t.team == p.team) continue;
+      final d = dist(p.x, p.y, t.x, t.y);
+      if (d > reach + t.radius) continue;
+      final dev = wrapAngle(math.atan2(t.y - p.y, t.x - p.x) - angle).abs();
+      if (dev > GameConfig.basicLockAngle) continue;
+      if (t.stealthed && !Vision.teamSees(players, p.team, t, map)) continue;
+      final score = dev * 400 + d * 0.2 - 15;
+      if (score < bestScore) {
+        bestScore = score;
+        best = t.id;
+      }
+    }
+    {
+      for (final m in monsters) {
+        if (m.hp <= 0) continue;
+        final d = dist(p.x, p.y, m.x, m.y);
+        if (d > reach + m.radius) continue;
+        final dev = wrapAngle(math.atan2(m.y - p.y, m.x - p.x) - angle).abs();
+        if (dev > GameConfig.basicLockAngle) continue;
+        final score = dev * 400 + d * 0.2;
+        if (score < bestScore) {
+          bestScore = score;
+          best = m.id;
+          bestMon = true;
+        }
+      }
+    }
+    pr
+      ..homing = best
+      ..homingMonster = bestMon;
+  }
+
+  void _steerHoming(Projectile pr) {
+    double? tx, ty;
+    if (pr.homingMonster) {
+      for (final m in monsters) {
+        if (m.id == pr.homing && m.hp > 0) {
+          tx = m.x;
+          ty = m.y;
+          break;
+        }
+      }
+    } else {
+      final t = _byId[pr.homing];
+      if (t != null && t.alive) {
+        tx = t.x;
+        ty = t.y;
+      }
+    }
+    if (tx == null || ty == null) {
+      pr.homing = -1;
+      return;
+    }
+    final d = dist(pr.x, pr.y, tx, ty);
+    if (d < 1) return;
+    // Flashed/dashed far away: the attack is lost.
+    if (d > pr.remaining + 260) {
+      pr.homing = -1;
+      return;
+    }
+    pr
+      ..dirX = (tx - pr.x) / d
+      ..dirY = (ty - pr.y) / d
+      ..remaining = math.max(pr.remaining, d + 30);
+  }
+
   // ================================================================ systems
 
   void _updateProjectiles() {
     for (var i = projectiles.length - 1; i >= 0; i--) {
       final pr = projectiles[i];
+      if (pr.homing >= 0) _steerHoming(pr);
       final stepLen = pr.speed * dt;
       final n = math.max(1, (stepLen / 12).ceil());
       final sub = stepLen / n;
