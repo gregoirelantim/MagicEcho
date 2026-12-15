@@ -12,6 +12,7 @@ import 'package:game_core/data.dart';
 import 'art_kit.dart';
 import 'cel_kit.dart';
 import 'looks/look_kit.dart';
+import '../palette.dart';
 
 String _sid(int i) => (i >= 0 && i < Spells.all.length) ? Spells.all[i].id : '';
 
@@ -873,7 +874,7 @@ class VfxArt {
     final id = _sid(spellIndex);
     final def = _sdef(spellIndex);
     final ctr = Offset(x, y);
-    final team = friendly ? 0x5AA8FF : 0xFF4A36;
+    final team = friendly ? 0x5AA8FF : (TeamColors.enemy.value & 0xFFFFFF);
     switch (id) {
       case 'nova':
       case 'earthquake':
@@ -2294,8 +2295,12 @@ class VfxSystem {
     }
   }
 
+  /// Low graphics quality: no lingering ground effects.
+  static bool lowQuality = false;
+
   /// Decals under characters (scorch marks, cracks, frost).
   void renderGround(Canvas c) {
+    if (lowQuality) return;
     final atlas = _atlas!;
     var n = 0;
     for (var i = 0; i < _decalCap; i++) {

@@ -8,6 +8,7 @@ import '../audio/sound.dart';
 import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
+import 'match_stats.dart';
 import 'theme.dart';
 
 /// Post-match rewards: placement, gold, LP and the rank crest (with a
@@ -106,6 +107,7 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
                   child: Center(
                     child:
                         Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
+                      if (MatchStats.last != null) ...[_statsCard(u, MatchStats.last!, accent), SizedBox(width: 18 * u)],
                       _goldCard(u),
                       if (r.ranked) ...[SizedBox(width: 18 * u), _rankCard(u)],
                     ]),
@@ -113,10 +115,27 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
                 ),
                 Opacity(
                   opacity: _iv(0.55, 0.75),
-                  child: SizedBox(
-                    width: 230 * u,
-                    child: MagicButton(label: 'CONTINUER', height: 42 * u, sound: Sfx.uiConfirm, onTap: widget.onClose),
-                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(
+                      width: 200 * u,
+                      child: MagicButton(
+                          label: 'CONTINUER', height: 42 * u, secondary: true, sound: Sfx.uiConfirm, onTap: widget.onClose),
+                    ),
+                    if (OnlineService.I.isLeader) ...[
+                      SizedBox(width: 12 * u),
+                      SizedBox(
+                        width: 200 * u,
+                        child: MagicButton(
+                            label: 'REJOUER',
+                            height: 42 * u,
+                            sound: Sfx.uiConfirm,
+                            onTap: () {
+                              widget.onClose();
+                              OnlineService.I.search();
+                            }),
+                      ),
+                    ],
+                  ]),
                 ),
                 SizedBox(height: 16 * u),
               ]),
@@ -152,6 +171,38 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
           ),
         ),
       ),
+    );
+  }
+
+  /// Kills, damage and damage by spell of the match.
+  Widget _statsCard(double u, MatchStats st, Color accent) {
+    return _cardShell(
+      u,
+      270 * u,
+      190 * u,
+      accent,
+      Padding(
+        padding: EdgeInsets.fromLTRB(12 * u, 10 * u, 12 * u, 8 * u),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+              child: Column(children: [
+                Text('${st.kills}', style: titleStyle(22 * u, color: Colors.white, spacing: 1)),
+                Text('ÉLIMINATIONS', style: capsStyle(8 * u, spacing: 1.6)),
+              ]),
+            ),
+            Expanded(
+              child: Column(children: [
+                Text('${st.damage.round()}', style: titleStyle(22 * u, color: Colors.white, spacing: 1)),
+                Text('DÉGÂTS', style: capsStyle(8 * u, spacing: 1.6)),
+              ]),
+            ),
+          ]),
+          SizedBox(height: 8 * u),
+          SpellBreakdown(u: u, bySpell: st.bySpell, accent: accent, max: 4, width: 246),
+        ]),
+      ),
+      _iv(0.06, 0.25),
     );
   }
 

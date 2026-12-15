@@ -8,6 +8,8 @@ import '../app/settings.dart';
 import '../game/art/hero_art.dart';
 import '../game/art/icons.dart';
 import '../game/match_controller.dart';
+import '../game/palette.dart';
+import '../game/pings.dart';
 import '../game/portrait_cache.dart';
 import 'text_cache.dart';
 
@@ -34,7 +36,30 @@ class _HudPainter extends CustomPainter {
   static ui.Image? _miniMap;
   static int _miniSeed = -1;
 
+  // Reused paints (no per-frame allocations).
+  static final Paint _f = Paint();
+  static final Paint _s = Paint()..style = PaintingStyle.stroke;
+
+  /// Static panels (counter plates, minimap frame) recorded once per size.
+  static ui.Picture? _panels;
+  static Size _panelsSize = Size.zero;
+
+  /// Minimap fog image, refreshed a few times per second.
+  static ui.Image? _miniFog;
+  static double _miniFogAt = -1;
+
   _HudPainter(this.c) : super(repaint: c.frame);
+
+  static Paint _fill(Color col) => _f
+    ..shader = null
+    ..maskFilter = null
+    ..color = col;
+
+  static Paint _line(Color col, double width) => _s
+    ..shader = null
+    ..strokeCap = StrokeCap.butt
+    ..strokeWidth = width
+    ..color = col;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -43,9 +68,16 @@ class _HudPainter extends CustomPainter {
     if (snap == null) return;
     final u = (size.height / 400).clamp(0.75, 1.5);
 
+    if (_panels == null || _panelsSize != size) {
+      _panels?.dispose();
+      _panels = _recordPanels(size, u);
+      _panelsSize = size;
+    }
+    canvas.drawPicture(_panels!);
     _counters(canvas, u, snap);
     _zoneTimer(canvas, size, u);
     _minimap(canvas, size, u);
+    if (s.alive) _zoneArrow(canvas, size, u);
     if (Settings.showFps && c.measuredFps > 0) {
       final f = c.measuredFps;
       final col = f >= 100
@@ -88,34 +120,41 @@ class _HudPainter extends CustomPainter {
         ..cubicTo(cx - 9 * u, cy - 1 * u, cx - 5 * u, cy - 8 * u, cx, cy - 3 * u)
         ..cubicTo(cx + 5 * u, cy - 8 * u, cx + 9 * u, cy - 1 * u, cx, cy + 6 * u)
         ..close();
-      canvas.drawPath(heart, Paint()..color = full ? const Color(0xFFFF4D6A) : const Color(0x55FFFFFF));
+      canvas.drawPath(heart, _fill(full ? const Color(0xFFFF4D6A) : const Color(0x55FFFFFF)));
       canvas.drawPath(
           heart,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2 * u
-            ..color = const Color(0xAA000000));
+          _line(const Color(0xAA000000), 1.2 * u));
     }
   }
 
   void _respawnPanel(Canvas canvas, Size size, double u, Player self) {
     final center = Offset(size.width / 2, size.height * 0.42);
-    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: center, width: 300 * u, height: 92 * u), Radius.circular(14 * u));
-    canvas.drawRRect(r, Paint()..color = const Color(0xD8140B1E));
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: center, width: 340 * u, height: 100 * u), Radius.circular(14 * u));
+    canvas.drawRRect(r, _fill(const Color(0xD8140B1E)));
     canvas.drawRRect(
         r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5 * u
-          ..color = const Color(0xFFC9A24A));
+        _line(const Color(0xFFC9A24A), 1.5 * u));
     _t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900)
         .paint(canvas, center + Offset(-_t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900).width / 2, -36 * u));
-    final txt = 'Réapparition dans ${self.respawnTimer.ceil()} s · dernière vie';
+    final txt = 'Réapparition dans ${self.respawnTimer.ceil()} s avec ${(GameConfig.respawnHp * 100).round()} % de PV · dernière vie';
     final tp = _t.get(txt, 12 * u, const Color(0xFFFFFFFF), weight: FontWeight.w700);
-    tp.paint(canvas, center + Offset(-tp.width / 2, -6 * u));
-    const sub = 'Tu gardes ton niveau et tes augments, ton équipement est perdu.';
-    final sp = _t.get(sub, 9 * u, const Color(0xFFBFB4CF), weight: FontWeight.w600);
-    sp.paint(canvas, center + Offset(-sp.width / 2, 16 * u));
+    tp.paint(canvas, center + Offset(-tp.width / 2, -8 * u));
+    final r0 = c.recap;
+    final sub = r0 != null && (r0.killer >= 0 || r0.sources.isNotEmpty)
+        ? 'Par ${r0.killer >= 0 ? r0.killerName : r0.sources.first.name} · ${r0.total.round()} dégâts subis en '
+            '${MatchController.recapWindow.round()} s'
+        : 'Tu gardes ton niveau et tes augments, ton équipement est perdu.';
+    final sp = _t.get(sub, 9.5 * u, const Color(0xFFFFC7D0), weight: FontWeight.w700);
+    sp.paint(canvas, center + Offset(-sp.width / 2, 10 * u));
+    if (r0 != null && r0.killerHero >= 0) {
+      PortraitCache.medallion(canvas, center + Offset(-150 * u + 22 * u, -24 * u), 13 * u, r0.killerHero,
+          TeamColors.enemy, ringWidth: 1.8 * u);
+    }
+    const keep = 'Tu gardes ton niveau et tes augments, ton équipement est perdu.';
+    if (r0 != null) {
+      final kp = _t.get(keep, 8.5 * u, const Color(0xFFBFB4CF), weight: FontWeight.w600);
+      kp.paint(canvas, center + Offset(-kp.width / 2, 27 * u));
+    }
   }
 
   void _pill(Canvas canvas, Offset center, String text, double u, Color bg) {
@@ -123,21 +162,36 @@ class _HudPainter extends CustomPainter {
     final r = RRect.fromRectAndRadius(
         Rect.fromCenter(center: center, width: tp.width + 28 * u, height: tp.height + 12 * u),
         Radius.circular(20 * u));
-    canvas.drawRRect(r, Paint()..color = bg);
+    canvas.drawRRect(r, _fill(bg));
     tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
+  /// Panels that never change for a given screen size.
+  static ui.Picture _recordPanels(Size size, double u) {
+    final rec = ui.PictureRecorder();
+    final canvas = Canvas(rec);
+    // counter plates
+    final bg = _fill(const Color(0xB30B1118));
+    for (var k = 0; k < 2; k++) {
+      final x = 12 * u + k * 72 * u;
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, 10 * u, 64 * u, 30 * u), Radius.circular(8 * u)), bg);
+    }
+    // minimap frame shadow (the frame strokes are drawn over the map)
+    final side = 128 * u;
+    final rect = Rect.fromLTWH(size.width - side - 12 * u, 10 * u, side, side);
+    final rr = RRect.fromRectAndRadius(rect, Radius.circular(10 * u));
+    canvas.drawRRect(rr.inflate(2 * u), _fill(const Color(0xCC05070A)));
+    return rec.endRecording();
+  }
+
   void _counters(Canvas canvas, double u, Snapshot snap) {
-    final bg = Paint()..color = const Color(0xB30B1118);
     var x = 12 * u;
     final y = 10 * u;
     for (var k = 0; k < 2; k++) {
       final value = k == 0 ? snap.alive : (c.session.alive ? c.me.kills : (snap.self?.kills ?? 0));
       final w = 64 * u;
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, 30 * u), Radius.circular(8 * u)), bg);
       final ic = Offset(x + 16 * u, y + 15 * u);
-      final p = Paint()..color = const Color(0xFFE8EEF5);
+      final p = _fill(const Color(0xFFE8EEF5));
       if (k == 0) {
         canvas.drawCircle(ic + Offset(0, -5 * u), 4.2 * u, p);
         canvas.drawRRect(
@@ -145,12 +199,10 @@ class _HudPainter extends CustomPainter {
                 Radius.circular(4 * u)),
             p);
       } else {
-        final sw = Paint()
-          ..color = const Color(0xFFFFB0B0)
-          ..strokeWidth = 2.6 * u
-          ..strokeCap = StrokeCap.round;
+        final sw = _line(const Color(0xFFFFB0B0), 2.6 * u)..strokeCap = StrokeCap.round;
         canvas.drawLine(ic + Offset(-6 * u, -6 * u), ic + Offset(6 * u, 6 * u), sw);
         canvas.drawLine(ic + Offset(6 * u, -6 * u), ic + Offset(-6 * u, 6 * u), sw);
+        sw.strokeCap = StrokeCap.butt;
       }
       final tp = _t.get('$value', 16 * u, const Color(0xFFFFFFFF));
       tp.paint(canvas, Offset(x + 30 * u, y + 15 * u - tp.height / 2));
@@ -184,19 +236,13 @@ class _HudPainter extends CustomPainter {
     final r = RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset(size.width / 2, 8 * u + h / 2), width: w, height: h),
         Radius.circular(12 * u));
-    canvas.drawRRect(r, Paint()..color = const Color(0xC0120B22));
+    canvas.drawRRect(r, _fill(const Color(0xC0120B22)));
     canvas.drawRRect(
         r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5 * u
-          ..color = z.shrinking ? const Color(0xFFD08CFF) : const Color(0x66D08CFF));
+        _line(z.shrinking ? const Color(0xFFD08CFF) : const Color(0x66D08CFF), 1.5 * u));
     // swirl icon
     final ic = Offset(r.left + 22 * u, r.center.dy);
-    final sw = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4 * u
-      ..color = const Color(0xFFC77DFF);
+    final sw = _line(const Color(0xFFC77DFF), 2.4 * u);
     for (var k = 0; k < 3; k++) {
       canvas.drawArc(Rect.fromCircle(center: ic, radius: (5 + k * 4) * u),
           c.time * (2 + k) + k * 2, math.pi * 1.2, false, sw);
@@ -220,40 +266,47 @@ class _HudPainter extends CustomPainter {
       _miniSeed = map.seed;
     }
     final rr = RRect.fromRectAndRadius(rect, Radius.circular(10 * u));
-    // frame shadow
-    canvas.drawRRect(rr.inflate(2 * u), Paint()..color = const Color(0xCC05070A));
     canvas.save();
     canvas.clipRRect(rr);
-    canvas.drawImageRect(_miniMap!, const Rect.fromLTWH(0, 0, _miniRes, _miniRes), rect, Paint());
+    canvas.drawImageRect(_miniMap!, const Rect.fromLTWH(0, 0, _miniRes, _miniRes), rect, _fill(const Color(0xFFFFFFFF)));
     final k = side / map.width;
     Offset m(double x, double y) => Offset(rect.left + x * k, rect.top + y * k);
     final snap = s.latest;
 
-    // Fog of war: what the team does not see is darker.
-    final srcs = <(double, double, double)>[];
-    if (s.alive) srcs.add((s.selfX, s.selfY, c.me.visionRadius));
-    for (final v in s.views) {
-      if (v.id == c.myId || !v.has(PF.alive)) continue;
-      final e = s.entry(v.id);
-      if (e == null || e.team != c.myTeam) continue;
-      srcs.add((v.x, v.y, Heroes.byIndex(e.hero).vision));
-    }
-    if (snap != null) {
-      for (final r in snap.reveals) {
-        srcs.add((r.x, r.y, r.r));
+    // Fog of war: what the team does not see is darker (baked a few times
+    // per second into a small image: no layer every frame).
+    if (_miniFog == null || c.time - _miniFogAt > 0.2 || _miniFogAt > c.time) {
+      final srcs = <(double, double, double)>[];
+      if (s.alive) srcs.add((s.selfX, s.selfY, c.me.visionRadius));
+      for (final v in s.views) {
+        if (v.id == c.myId || !v.has(PF.alive)) continue;
+        final e = s.entry(v.id);
+        if (e == null || e.team != c.myTeam) continue;
+        srcs.add((v.x, v.y, Heroes.byIndex(e.hero).vision));
       }
+      if (snap != null) {
+        for (final r in snap.reveals) {
+          srcs.add((r.x, r.y, r.r));
+        }
+      }
+      const res = 96.0;
+      final fk = res / map.width;
+      final rec = ui.PictureRecorder();
+      final fc = Canvas(rec);
+      fc.drawRect(const Rect.fromLTWH(0, 0, res, res), _fill(const Color(0x6604070A)));
+      final hole = Paint()..blendMode = BlendMode.dstOut;
+      for (final f in srcs) {
+        final ctr = Offset(f.$1 * fk, f.$2 * fk);
+        final r = f.$3 * fk;
+        hole.shader = ui.Gradient.radial(
+            ctr, r, const [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)], const [0, 0.85, 1]);
+        fc.drawCircle(ctr, r, hole);
+      }
+      _miniFog?.dispose();
+      _miniFog = rec.endRecording().toImageSync(res.toInt(), res.toInt());
+      _miniFogAt = c.time;
     }
-    canvas.saveLayer(rect, Paint());
-    canvas.drawRect(rect, Paint()..color = const Color(0x6604070A));
-    final hole = Paint()..blendMode = BlendMode.dstOut;
-    for (final f in srcs) {
-      final ctr = m(f.$1, f.$2);
-      final r = f.$3 * k;
-      hole.shader = ui.Gradient.radial(
-          ctr, r, const [Color(0xFF000000), Color(0xFF000000), Color(0x00000000)], const [0, 0.85, 1]);
-      canvas.drawCircle(ctr, r, hole);
-    }
-    canvas.restore();
+    canvas.drawImageRect(_miniFog!, const Rect.fromLTWH(0, 0, 96, 96), rect, _fill(const Color(0xFFFFFFFF)));
 
     // Zone: outside tinted, border, next circle dashed.
     final z = s.zone;
@@ -261,19 +314,10 @@ class _HudPainter extends CustomPainter {
       ..fillType = PathFillType.evenOdd
       ..addRect(rect)
       ..addOval(Rect.fromCircle(center: m(z.x, z.y), radius: z.r * k));
-    canvas.drawPath(outside, Paint()..color = const Color(0x8C6A22B0));
-    canvas.drawCircle(
-        m(z.x, z.y),
-        z.r * k,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6 * u
-          ..color = const Color(0xFFD08CFF));
+    canvas.drawPath(outside, _fill(const Color(0x8C6A22B0)));
+    canvas.drawCircle(m(z.x, z.y), z.r * k, _line(const Color(0xFFD08CFF), 1.6 * u));
     if (z.toR > 1 && (z.toR - z.r).abs() > 2) {
-      final dash = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1 * u
-        ..color = const Color(0xE6FFFFFF);
+      final dash = _line(const Color(0xE6FFFFFF), 1.1 * u);
       final zr = Rect.fromCircle(center: m(z.toX, z.toY), radius: z.toR * k);
       const seg = 28;
       for (var i = 0; i < seg; i++) {
@@ -300,6 +344,51 @@ class _HudPainter extends CustomPainter {
       }
     }
 
+    // Loot close to me: orbs violet, items by rarity (dots).
+    if (snap != null && s.alive) {
+      final mx = s.selfX, my = s.selfY;
+      for (final l in snap.loot) {
+        // a fallen teammate's echo: always shown (pick it up to rally them)
+        if (l.kind == LootDrop.echo && l.owner >= 0 && l.owner != c.myId && s.entry(l.owner)?.team == c.myTeam) {
+          final p = m(l.x, l.y);
+          final pulse = 0.5 + 0.5 * math.sin(c.time * 5);
+          canvas.drawCircle(p, (4 + 1.5 * pulse) * u, _line(TeamColors.ally, 1.4 * u));
+          canvas.drawCircle(p, 2 * u, _fill(TeamColors.ally));
+          continue;
+        }
+        if (dist2(l.x, l.y, mx, my) > 1400 * 1400) continue;
+        final Color col;
+        switch (l.kind) {
+          case LootDrop.orb:
+            col = const Color(0xFFC88CFF);
+          case LootDrop.echo:
+            col = const Color(0xFF7FE3FF);
+          case LootDrop.item:
+            final it = l.index >= 0 && l.index < Items.all.length ? Items.byIndex(l.index) : null;
+            if (it == null) continue;
+            col = it.isAugment
+                ? const Color(0xFFFFC94D)
+                : switch (it.rarity) {
+                    Rarity.common => const Color(0xFFE8E8E8),
+                    Rarity.rare => const Color(0xFF5AB4FF),
+                    Rarity.epic => const Color(0xFFC77DFF),
+                  };
+          default:
+            continue;
+        }
+        final p = m(l.x, l.y);
+        canvas.drawCircle(p, 2.3 * u, _fill(const Color(0xE6070A0E)));
+        canvas.drawCircle(p, 1.5 * u, _fill(col));
+      }
+    }
+
+    // Team pings.
+    for (final pg in c.pings) {
+      final age = c.time - pg.t;
+      Pings.ring(canvas, m(pg.x, pg.y), 16 * u, pg.kind, age);
+      Pings.badge(canvas, m(pg.x, pg.y), 4.5 * u, pg.kind, alpha: (1 - age / Pings.life).clamp(0.0, 1.0));
+    }
+
     // Camera frame (where the screen is looking).
     if (c.camHalfW > 0) {
       canvas.drawRRect(
@@ -307,10 +396,7 @@ class _HudPainter extends CustomPainter {
               Rect.fromLTRB(rect.left + (c.camX - c.camHalfW) * k, rect.top + (c.camY - c.camHalfH) * k,
                   rect.left + (c.camX + c.camHalfW) * k, rect.top + (c.camY + c.camHalfH) * k),
               Radius.circular(2 * u)),
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.1 * u
-            ..color = c.input.freeCam ? const Color(0xFFFFFFFF) : const Color(0x73FFFFFF));
+          _line(c.input.freeCam ? const Color(0xFFFFFFFF) : const Color(0x73FFFFFF), 1.1 * u));
     }
 
     // Heroes: enemies seen by the team, allies, then self on top.
@@ -318,12 +404,12 @@ class _HudPainter extends CustomPainter {
       final e = s.entry(v.id);
       if (e == null || v.id == c.myId || !v.has(PF.alive)) continue;
       if (e.team == c.myTeam) continue;
-      PortraitCache.medallion(canvas, m(v.x, v.y), 5 * u, e.hero, const Color(0xFFFF4D5E), ringWidth: 1.4 * u);
+      PortraitCache.medallion(canvas, m(v.x, v.y), 5 * u, e.hero, TeamColors.enemy, ringWidth: 1.4 * u);
     }
     for (final v in s.views) {
       final e = s.entry(v.id);
       if (e == null || v.id == c.myId || !v.has(PF.alive) || e.team != c.myTeam) continue;
-      PortraitCache.medallion(canvas, m(v.x, v.y), 5 * u, e.hero, const Color(0xFF4DB3FF), ringWidth: 1.4 * u);
+      PortraitCache.medallion(canvas, m(v.x, v.y), 5 * u, e.hero, TeamColors.ally, ringWidth: 1.4 * u);
     }
     if (s.alive) {
       final p = m(s.selfX, s.selfY);
@@ -336,31 +422,75 @@ class _HudPainter extends CustomPainter {
         ..lineTo(p.dx + math.cos(a + 0.75) * r, p.dy + math.sin(a + 0.75) * r)
         ..lineTo(p.dx + math.cos(a - 0.75) * r, p.dy + math.sin(a - 0.75) * r)
         ..close();
-      canvas.drawPath(wedge, Paint()..color = const Color(0xFFFFFFFF));
-      PortraitCache.medallion(canvas, p, r, c.me.hero.index, const Color(0xFF5BE37D), ringWidth: 1.6 * u);
+      canvas.drawPath(wedge, _fill(const Color(0xFFFFFFFF)));
+      PortraitCache.medallion(canvas, p, r, c.me.hero.index, TeamColors.self, ringWidth: 1.6 * u);
     }
     canvas.restore();
     // frame
-    canvas.drawRRect(
-        rr,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6 * u
-          ..color = const Color(0xFFC9A24A));
-    canvas.drawRRect(
-        rr.deflate(2 * u),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8 * u
-          ..color = const Color(0x55FFE9A8));
+    canvas.drawRRect(rr, _line(const Color(0xFFC9A24A), 1.6 * u));
+    canvas.drawRRect(rr.deflate(2 * u), _line(const Color(0x55FFE9A8), 0.8 * u));
+  }
+
+  /// Outside the next safe zone: an arrow toward it at the screen edge
+  /// (or around the hero when the edge of the zone is on screen), with the
+  /// time to get there at the current speed.
+  void _zoneArrow(Canvas canvas, Size size, double u) {
+    if (c.tutorial != null) return;
+    final s = c.session;
+    final z = s.zone;
+    final next = z.toR > 1;
+    final zx = next ? z.toX : z.x, zy = next ? z.toY : z.y, zr = next ? z.toR : z.r;
+    if (zr <= 1) return;
+    final mx = s.selfX, my = s.selfY;
+    final d = dist(mx, my, zx, zy);
+    if (d <= zr) return;
+    final a = math.atan2(zy - my, zx - mx);
+    final dx = math.cos(a), dy = math.sin(a);
+    final zoom = c.viewZoom;
+    final hx = size.width / 2 + (mx - c.camX) * zoom, hy = size.height / 2 + (my - c.camY) * zoom;
+    // nearest point of the safe circle, on screen?
+    final ex = size.width / 2 + (zx - dx * zr - c.camX) * zoom, ey = size.height / 2 + (zy - dy * zr - c.camY) * zoom;
+    final screen = Rect.fromLTRB(60 * u, 70 * u, size.width - 60 * u, size.height - 60 * u);
+    Offset at;
+    if (screen.contains(Offset(ex, ey))) {
+      at = Offset(hx + dx * 86 * u, hy + dy * 86 * u);
+    } else {
+      var t = double.infinity;
+      if (dx > 1e-4) t = math.min(t, (screen.right - hx) / dx);
+      if (dx < -1e-4) t = math.min(t, (screen.left - hx) / dx);
+      if (dy > 1e-4) t = math.min(t, (screen.bottom - hy) / dy);
+      if (dy < -1e-4) t = math.min(t, (screen.top - hy) / dy);
+      if (!t.isFinite || t <= 0) return;
+      at = Offset(hx + dx * t, hy + dy * t);
+    }
+    final pulse = 0.5 + 0.5 * math.sin(c.time * 5);
+    final col = z.shrinking ? const Color(0xFFFF8AD8) : const Color(0xFFE6C8FF);
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.rotate(a);
+    final r = (14 + 2 * pulse) * u;
+    final arrow = Path()
+      ..moveTo(r, 0)
+      ..lineTo(-r * 0.7, -r * 0.75)
+      ..lineTo(-r * 0.3, 0)
+      ..lineTo(-r * 0.7, r * 0.75)
+      ..close();
+    canvas.drawPath(arrow, _fill(const Color(0xCC1A0B2A)));
+    canvas.drawPath(arrow, _line(col, 2 * u));
+    canvas.restore();
+    final speed = math.max(1.0, c.me.moveSpeed());
+    final secs = ((d - zr) / speed).ceil();
+    final tp = _t.get('ZONE · ${secs}s', 9.5 * u, col, weight: FontWeight.w900);
+    final lbl = at - Offset(dx, dy) * 26 * u;
+    tp.paint(canvas, lbl - Offset(tp.width / 2, tp.height / 2));
   }
 
   /// Camp icon: wolves = amber paw, golems = stone block, wisps = cyan spark.
   void _campIcon(Canvas canvas, Offset p, double r, int type) {
-    canvas.drawCircle(p, r + 1.3, Paint()..color = const Color(0xE6070A0E));
+    canvas.drawCircle(p, r + 1.3, _fill(const Color(0xE6070A0E)));
     switch (type) {
       case 0: // wolves: paw (pad + 3 toes)
-        final f = Paint()..color = const Color(0xFFF2B24A);
+        final f = _fill(const Color(0xFFF2B24A));
         canvas.drawCircle(p + Offset(0, r * 0.25), r * 0.5, f);
         for (final dx in const [-0.55, 0.0, 0.55]) {
           canvas.drawCircle(p + Offset(dx * r, -r * 0.45 - (dx == 0 ? r * 0.12 : 0)), r * 0.24, f);
@@ -368,7 +498,7 @@ class _HudPainter extends CustomPainter {
       case 1: // golems: stone block
         canvas.drawRRect(
             RRect.fromRectAndRadius(Rect.fromCircle(center: p, radius: r * 0.62), Radius.circular(r * 0.2)),
-            Paint()..color = const Color(0xFFD6C49A));
+            _fill(const Color(0xFFD6C49A)));
       default: // wisps: four-point spark
         final path = Path()
           ..moveTo(p.dx, p.dy - r * 0.85)
@@ -380,15 +510,15 @@ class _HudPainter extends CustomPainter {
           ..lineTo(p.dx - r * 0.85, p.dy)
           ..lineTo(p.dx - r * 0.25, p.dy - r * 0.25)
           ..close();
-        canvas.drawPath(path, Paint()..color = const Color(0xFF8CF0FF));
+        canvas.drawPath(path, _fill(const Color(0xFF8CF0FF)));
     }
   }
 
   /// Epic monster lair: horned crest, bright when the boss is up.
   void _epicIcon(Canvas canvas, Offset p, double r, bool alive, double u) {
-    canvas.drawCircle(p, r + 1.5 * u, Paint()..color = const Color(0xEE070A0E));
-    canvas.drawCircle(p, r, Paint()..color = alive ? const Color(0xFFB8402A) : const Color(0xFF3A2A22));
-    final horn = Paint()..color = alive ? const Color(0xFFFFE0B0) : const Color(0xFF8A7A6A);
+    canvas.drawCircle(p, r + 1.5 * u, _fill(const Color(0xEE070A0E)));
+    canvas.drawCircle(p, r, _fill(alive ? const Color(0xFFB8402A) : const Color(0xFF3A2A22)));
+    final horn = _fill(alive ? const Color(0xFFFFE0B0) : const Color(0xFF8A7A6A));
     for (final sgn in const [-1.0, 1.0]) {
       canvas.drawPath(
           Path()
@@ -402,10 +532,7 @@ class _HudPainter extends CustomPainter {
     canvas.drawCircle(
         p,
         r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2 * u
-          ..color = alive ? const Color(0xFFFFC58A) : const Color(0x80FFC58A));
+        _line(alive ? const Color(0xFFFFC58A) : const Color(0x80FFC58A), 1.2 * u));
   }
 
   static const double _miniRes = 512;
@@ -477,11 +604,12 @@ class _HudPainter extends CustomPainter {
   void _health(Canvas canvas, Size size, double u) {
     final me = c.me;
     final hero = me.hero;
-    final base = Offset(14 * u, size.height - 14 * u);
+    // Left-handed controls: the panel goes to the joystick side (right).
+    final base = Offset(Settings.leftHanded ? size.width - 14 * u - 246 * u : 14 * u, size.height - 14 * u);
     // portrait
     final pr = 26 * u;
     final pc = base + Offset(pr, -pr);
-    canvas.drawCircle(pc, pr + 3 * u, Paint()..color = const Color(0xE60B1118));
+    canvas.drawCircle(pc, pr + 3 * u, _fill(const Color(0xE60B1118)));
     canvas.save();
     canvas.clipPath(Path()..addOval(Rect.fromCircle(center: pc, radius: pr)));
     HeroArt.paintPortrait(canvas, Rect.fromCircle(center: pc, radius: pr), hero.index, time: c.time);
@@ -489,10 +617,7 @@ class _HudPainter extends CustomPainter {
     canvas.drawCircle(
         pc,
         pr + 1.5 * u,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5 * u
-          ..color = Color(hero.glowColor));
+        _line(Color(hero.glowColor), 2.5 * u));
     // XP ring around the portrait + level badge (Wild Rift style).
     final xpFrac = me.level >= Levels.max ? 1.0 : Levels.progress(me.xp, me.level).clamp(0.0, 1.0);
     canvas.drawArc(
@@ -506,19 +631,16 @@ class _HudPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round
           ..color = const Color(0xFFB98CFF));
     final lb = pc + Offset(pr * 0.78, pr * 0.72);
-    canvas.drawCircle(lb, 11 * u, Paint()..color = const Color(0xFF1A1226));
+    canvas.drawCircle(lb, 11 * u, _fill(const Color(0xFF1A1226)));
     canvas.drawCircle(
         lb,
         11 * u,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.8 * u
-          ..color = const Color(0xFFFFD45C));
+        _line(const Color(0xFFFFD45C), 1.8 * u));
     final lt = _t.get('${me.level}', 11 * u, const Color(0xFFFFE9A8), weight: FontWeight.w900);
     lt.paint(canvas, lb - Offset(lt.width / 2, lt.height / 2));
     if (me.skillPoints > 0) {
       final sp = pc + Offset(-pr * 0.8, -pr * 0.8);
-      canvas.drawCircle(sp, 8 * u, Paint()..color = const Color(0xFFFFD45C));
+      canvas.drawCircle(sp, 8 * u, _fill(const Color(0xFFFFD45C)));
       final st = _t.get('+${me.skillPoints}', 8.5 * u, const Color(0xFF2A1A05), weight: FontWeight.w900);
       st.paint(canvas, sp - Offset(st.width / 2, st.height / 2));
     }
@@ -548,7 +670,7 @@ class _HudPainter extends CustomPainter {
       final item = me.equip[i];
       final r = Rect.fromLTWH(x, y, 18 * u, 18 * u);
       canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * u)),
-          Paint()..color = const Color(0xB30B1118));
+          _fill(const Color(0xB30B1118)));
       if (item >= 0) ItemIcons.paint(canvas, r.deflate(1.5 * u), item);
       x += 21 * u;
     }
@@ -560,7 +682,7 @@ class _HudPainter extends CustomPainter {
       if (lvl <= 0) continue;
       final r = Rect.fromLTWH(ax, ay, 18 * u, 18 * u);
       canvas.drawRRect(RRect.fromRectAndRadius(r, Radius.circular(4 * u)),
-          Paint()..color = const Color(0xCC1A0F24));
+          _fill(const Color(0xCC1A0F24)));
       ItemIcons.paint(canvas, r.deflate(1.5 * u), Items.indexOf(Items.augments[a]));
       final tp = _t.get(const ['', 'I', 'II', 'III'][lvl.clamp(0, 3)], 7.5 * u, const Color(0xFFFFD45C),
           weight: FontWeight.w900);
@@ -581,7 +703,7 @@ class _HudPainter extends CustomPainter {
       ot.paint(canvas, Offset(right - ot.width, oy - ot.height / 2));
       final bar = Rect.fromLTRB(left, oy - 3.5 * u, right - ot.width - 8 * u, oy + 3.5 * u);
       final rr = RRect.fromRectAndRadius(bar, Radius.circular(3.5 * u));
-      canvas.drawRRect(rr, Paint()..color = const Color(0xAA1A1026));
+      canvas.drawRRect(rr, _fill(const Color(0xAA1A1026)));
       final frac = ready ? 1.0 : (me.orbs / need).clamp(0.0, 1.0);
       if (frac > 0) {
         canvas.save();
@@ -605,10 +727,7 @@ class _HudPainter extends CustomPainter {
       }
       canvas.drawRRect(
           rr,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1 * u
-            ..color = ready ? const Color(0xFFFFD45C) : const Color(0x99B98CFF));
+          _line(ready ? const Color(0xFFFFD45C) : const Color(0x99B98CFF), 1 * u));
     }
     // statuses text
     final tags = <String>[];
@@ -619,6 +738,7 @@ class _HudPainter extends CustomPainter {
     if (me.spotted > 0) tags.add('REPÉRÉ');
     if (me.freezeTimer > 0) tags.add('GELÉ');
     if (me.bushPatch >= 0) tags.add('CACHÉ');
+    if (me.underdogTimer > 0) tags.add('REVANCHE ${me.underdogTimer.ceil()}s');
     if (tags.isNotEmpty) {
       _t.get(tags.join('  ·  '), 10 * u, const Color(0xFFFFE08A))
           .paint(canvas, Offset(x + 6 * u, y + 3 * u));
@@ -628,10 +748,10 @@ class _HudPainter extends CustomPainter {
   void _bar(Canvas canvas, Rect r, double frac, Color color, String text, double u,
       {double fontSize = 10, double extra = 0, Color extraColor = const Color(0xFFFFFFFF)}) {
     final rr = RRect.fromRectAndRadius(r, Radius.circular(r.height / 2));
-    canvas.drawRRect(rr.inflate(2 * u), Paint()..color = const Color(0xE60B1118));
+    canvas.drawRRect(rr.inflate(2 * u), _fill(const Color(0xE60B1118)));
     canvas.save();
     canvas.clipRRect(rr);
-    canvas.drawRect(r, Paint()..color = const Color(0xFF1E262F));
+    canvas.drawRect(r, _fill(const Color(0xFF1E262F)));
     canvas.drawRect(
         Rect.fromLTWH(r.left, r.top, r.width * frac, r.height),
         Paint()
@@ -642,7 +762,7 @@ class _HudPainter extends CustomPainter {
           ).createShader(r));
     if (extra > 0) {
       canvas.drawRect(Rect.fromLTWH(r.left + r.width * frac, r.top, r.width * extra, r.height),
-          Paint()..color = extraColor);
+          _fill(extraColor));
     }
     canvas.restore();
     final tp = _t.get(text, fontSize * u, const Color(0xFFFFFFFF), weight: FontWeight.w700);

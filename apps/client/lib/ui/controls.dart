@@ -1,17 +1,29 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:game_core/game_core.dart';
 
+import '../app/settings.dart';
 import '../game/art/icons.dart';
 import '../game/input_state.dart';
 import '../game/match_controller.dart';
+import '../game/palette.dart';
+import '../game/pings.dart';
+import '../game/portrait_cache.dart';
 import 'text_cache.dart';
 
-/// Positions of the on-screen controls for a given screen size.
+/// Positions of the on-screen controls for a given screen size (button
+/// size and left-handed mirror from the settings).
 class ControlsLayout {
   final Size size;
+
+  /// Left-handed: joystick on the right, buttons on the left.
+  final bool mirror;
+
+  /// Screen unit, and button unit (screen unit x button scale).
   late final double unit;
+  late final double bu;
   late final Offset joyHome;
   late final double joyRadius;
   late final Offset attack;
@@ -26,52 +38,82 @@ class ControlsLayout {
   late final Offset cancel;
   late final Rect minimap;
 
-  ControlsLayout(this.size) {
+  /// Target picker: portrait slots in an arc around the attack button.
+  late final List<Offset> pickSlots;
+  late final double pickR;
+  late final double pickRing;
+
+  /// Locked enemy chip (tap to unlock).
+  late final Offset lockChip;
+  late final double lockChipR;
+
+  /// Team ping button (left of the minimap) and its wheel of 4 options.
+  late final Offset pingBtn;
+  late final double pingR;
+  late final List<Offset> pingWheel;
+
+  ControlsLayout(this.size) : mirror = Settings.leftHanded {
     unit = (size.height / 400).clamp(0.75, 1.5);
     final u = unit;
+    final b = bu = u * Settings.buttonScale;
+    Offset m(Offset p) => mirror ? Offset(size.width - p.dx, p.dy) : p;
+    Offset polar(Offset c, double deg, double r) =>
+        c + Offset(math.cos(deg * math.pi / 180), math.sin(deg * math.pi / 180)) * r;
     joyRadius = 62 * u;
-    joyHome = Offset(40 * u + joyRadius + 40 * u, size.height - 118 * u - joyRadius);
-    attackR = 46 * u;
-    attack = Offset(size.width - 34 * u - attackR, size.height - 34 * u - attackR);
-    spellR = 29 * u;
+    joyHome = m(Offset(40 * u + joyRadius + 40 * u, size.height - 118 * u - joyRadius));
+    attackR = 46 * b;
+    final atk = Offset(size.width - 34 * b - attackR, size.height - 34 * b - attackR);
+    attack = m(atk);
+    spellR = 29 * b;
     // Wild Rift-like arc around the attack button: spells 1, 2, 3 from the
     // left to the top, the ultimate right above the attack button.
     spells = [
-      attack + Offset(-122 * u, 6 * u), // spell 1
-      attack + Offset(-101 * u, -68 * u), // spell 2
-      attack + Offset(25 * u, -119 * u), // ultimate
-      attack + Offset(-205 * u, 30 * u), // echo
-      attack + Offset(-46 * u, -113 * u), // spell 3
+      m(atk + Offset(-122 * b, 6 * b)), // spell 1
+      m(atk + Offset(-101 * b, -68 * b)), // spell 2
+      m(atk + Offset(25 * b, -119 * b)), // ultimate
+      m(atk + Offset(-205 * b, 30 * b)), // echo
+      m(atk + Offset(-46 * b, -113 * b)), // spell 3
     ];
     potionR = 22 * u;
     potions = [
-      for (var i = 0; i < 3; i++)
-        Offset(284 * u + i * 50 * u, size.height - 32 * u)
+      for (var i = 0; i < 3; i++) m(Offset(284 * u + i * 50 * u, size.height - 32 * u))
     ];
-    interact = attack + Offset(-170 * u, -150 * u);
+    interact = m(atk + Offset(-170 * b, -150 * b));
     // Echo probe: the Wild Rift ward slot, left of the ability arc.
-    probe = attack + Offset(-196 * u, -64 * u);
-    probeR = 21 * u;
-    cancel = Offset(size.width - 250 * u, 70 * u);
+    probe = m(atk + Offset(-196 * b, -64 * b));
+    probeR = 21 * b;
+    cancel = m(Offset(size.width - 250 * u, 70 * u));
     final side = 128 * u; // same rect as the HUD minimap
     minimap = Rect.fromLTWH(size.width - side - 12 * u, 10 * u, side, side);
+    pickR = 13 * b;
+    pickRing = attackR + 29 * b;
+    pickSlots = [for (final a in const [190.0, 211.0, 232.0, 253.0, 274.0]) m(polar(atk, a, pickRing))];
+    lockChipR = 15 * b;
+    lockChip = m(polar(atk, -52, attackR + 31 * b));
+    pingR = 15 * u;
+    pingBtn = Offset(minimap.left - 24 * u, minimap.top + 20 * u);
+    pingWheel = [for (final a in const [178.0, 138.0, 98.0, 58.0]) polar(pingBtn, a, 66 * u)];
   }
 
-  double get maxDrag => 100 * unit;
+  /// Drag length for full manual range (aim sensitivity).
+  double get maxDrag => 100 * unit / Settings.aimSensitivity;
 
   double radiusOf(int slot) => slot == 3 ? spellR * 1.15 : spellR;
 
-  /// Skill-up "+" button of [slot].
+  /// Is [p] on the joystick half of the screen?
+  bool onJoySide(Offset p) => mirror ? p.dx >= size.width * 0.5 : p.dx < size.width * 0.5;
+
+  /// Skill-up "+" button of [slot] (on the side toward the screen centre).
   Offset upgradeOf(int slot) {
     final p = spells[slot - 1];
     final r = radiusOf(slot);
-    return p + Offset(-r * 0.78, -r * 0.78);
+    return p + Offset(mirror ? r * 0.78 : -r * 0.78, -r * 0.78);
   }
 }
 
-/// Multi-touch controls: floating joystick on the left, ability buttons on
-/// the right (tap = auto-aim, drag = manual aim with indicator, drag to the
-/// cross = cancel).
+/// Multi-touch controls: joystick on one side, ability buttons on the other
+/// (tap = auto-aim, drag = manual aim with indicator, drag to the cross =
+/// cancel). Holding the attack button opens the enemy target picker.
 class ControlsOverlay extends StatefulWidget {
   final MatchController controller;
   const ControlsOverlay({super.key, required this.controller});
@@ -82,11 +124,14 @@ class ControlsOverlay extends StatefulWidget {
 
 class _Touch {
   // -1 joystick, -2 camera drag, -3 minimap look, slot otherwise,
-  // 100+i potion, 200 interact, 300+slot skill-up
+  // 100+i potion, 200 interact, 300+slot skill-up, 500 probe, 600 lock chip
   final int role;
   final Offset origin;
   Offset pos;
   final double t0;
+
+  /// Camera drag: past the hold / distance threshold.
+  bool panning = false;
   _Touch(this.role, this.origin, this.pos, this.t0);
 }
 
@@ -100,9 +145,38 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
 
   double get _now => c.time;
 
+  void _haptic([bool strong = false]) {
+    if (!Settings.haptics) return;
+    if (strong) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  bool get _teamPings => c.mode.teamSize > 1 && c.tutorial == null;
+
   void _down(PointerDownEvent e, ControlsLayout l) {
     final p = e.localPosition;
     final me = c.me;
+    // Ping button held + minimap tap: ping that spot.
+    if (input.pingHeld && l.minimap.contains(p)) {
+      final m = l.minimap;
+      final map = c.session.map;
+      input
+        ..ping = input.pingHover > 0 ? input.pingHover : 3
+        ..pingX = (p.dx - m.left) / m.width * map.width
+        ..pingY = (p.dy - m.top) / m.height * map.height;
+      _haptic();
+      return;
+    }
+    if (_teamPings && c.session.alive && (p - l.pingBtn).distance <= l.pingR + 8 * l.unit) {
+      _touches[e.pointer] = _Touch(700, p, p, _now);
+      input
+        ..pingHeld = true
+        ..pingHover = 0;
+      return;
+    }
     // Minimap: hold and drag to look anywhere (Wild Rift).
     if (l.minimap.contains(p) && !_touches.values.any((t) => t.role == -3)) {
       _touches[e.pointer] = _Touch(-3, p, p, _now);
@@ -115,20 +189,25 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     }
     // Skill-up buttons.
     for (final slot in const [1, 2, 5, 3]) {
-      if (me.canRankUp(slot) && (p - l.upgradeOf(slot)).distance <= 15 * l.unit) {
+      if (me.canRankUp(slot) && (p - l.upgradeOf(slot)).distance <= 16 * l.bu) {
         _touches[e.pointer] = _Touch(300 + slot, p, p, _now);
         return;
       }
     }
+    // Lock chip.
+    if (c.lockedId >= 0 && (p - l.lockChip).distance <= l.lockChipR + 7 * l.bu) {
+      _touches[e.pointer] = _Touch(600, p, p, _now);
+      return;
+    }
     // Buttons first.
-    if ((p - l.attack).distance <= l.attackR + 14 * l.unit) {
+    if ((p - l.attack).distance <= l.attackR + 14 * l.bu) {
       _start(e.pointer, 0, p);
       return;
     }
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;
       if (slot == 4 && me.echoSpell < 0) continue;
-      if ((p - l.spells[i]).distance <= l.radiusOf(slot) + 8 * l.unit) {
+      if ((p - l.spells[i]).distance <= l.radiusOf(slot) + 9 * l.bu) {
         _start(e.pointer, slot, p);
         return;
       }
@@ -139,7 +218,7 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         return;
       }
     }
-    if ((p - l.probe).distance <= l.probeR + 8 * l.unit) {
+    if ((p - l.probe).distance <= l.probeR + 8 * l.bu) {
       _touches[e.pointer] = _Touch(500, p, p, _now);
       input
         ..probeHeld = true
@@ -148,15 +227,15 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         ..probeDY = 0;
       return;
     }
-    if (c.interaction != 0 && (p - l.interact).distance <= 36 * l.unit) {
+    if (c.interaction != 0 && (p - l.interact).distance <= 36 * l.bu) {
       _touches[e.pointer] = _Touch(200, p, p, _now);
       return;
     }
-    // Joystick: anywhere on the left half.
-    if (p.dx < l.size.width * 0.5 && !_touches.values.any((t) => t.role == -1)) {
+    // Joystick: anywhere on its half of the screen.
+    if (l.onJoySide(p) && !_touches.values.any((t) => t.role == -1)) {
       _touches[e.pointer] = _Touch(-1, p, p, _now);
-      _joyCenter = p;
-      _joyKnob = p;
+      _joyCenter = Settings.fixedJoystick ? l.joyHome : p;
+      _joyKnob = _joyCenter;
       _updateJoy(p, l);
       return;
     }
@@ -177,15 +256,18 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     input.look = (fx * map.width, fy * map.height);
   }
 
+  /// One held slot per finger (a spell can be pressed while attacking).
   void _start(int pointer, int slot, Offset p) {
-    if (input.heldSlot >= 0 && input.heldSlot != slot) return;
+    if (input.held.any((h) => h.slot == slot)) return;
     _touches[pointer] = _Touch(slot, p, p, _now);
-    input
-      ..heldSlot = slot
-      ..dragX = 0
-      ..dragY = 0
-      ..dragging = false
-      ..cancelHover = false;
+    input.held.add(HeldButton(pointer, slot, _now));
+  }
+
+  HeldButton? _held(int pointer) {
+    for (final h in input.held) {
+      if (h.pointer == pointer) return h;
+    }
+    return null;
   }
 
   void _move(PointerMoveEvent e, ControlsLayout l) {
@@ -195,10 +277,14 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     if (t.role == -1) {
       _updateJoy(t.pos, l);
     } else if (t.role == -2) {
-      // small dead zone so that a stray tap does not jolt the camera
+      // A missed tap must not jolt the camera: pan after a short hold or a
+      // clear drag only.
       final d = t.pos - t.origin;
+      if (!t.panning) {
+        t.panning = d.distance > 24 || (_now - t.t0 >= 0.15 && d.distance > 6);
+      }
       final dz = 10 * l.unit;
-      if (d.distance > dz) {
+      if (t.panning && d.distance > dz) {
         final k = (d.distance - dz) / d.distance;
         input
           ..panX = d.dx * k
@@ -206,26 +292,65 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       }
     } else if (t.role == -3) {
       _lookAt(t.pos, l);
+    } else if (t.role == 700) {
+      var hover = 0;
+      var best = 24 * l.unit;
+      for (var k = 0; k < l.pingWheel.length; k++) {
+        final d = (t.pos - l.pingWheel[k]).distance;
+        if (d < best) {
+          best = d;
+          hover = k + 1;
+        }
+      }
+      if (hover != input.pingHover && hover > 0) _haptic();
+      input.pingHover = hover;
     } else if (t.role == 500) {
       final d = t.pos - t.origin;
       input
         ..probeDragging = input.probeDragging || d.distance > 16 * l.unit
         ..probeDX = d.dx
         ..probeDY = d.dy
-        ..cancelHover = (t.pos - l.cancel).distance < 46 * l.unit;
+        ..probeCancel = (t.pos - l.cancel).distance < 46 * l.unit;
     } else if (t.role >= 0 && t.role < 10) {
+      final h = _held(e.pointer);
+      if (h == null) return;
       final d = t.pos - t.origin;
       final dragged = d.distance > 16 * l.unit;
-      input
-        ..dragging = input.dragging || dragged
-        ..dragX = (d.dx / l.maxDrag).clamp(-1.5, 1.5)
-        ..dragY = (d.dy / l.maxDrag).clamp(-1.5, 1.5)
-        ..cancelHover = t.role != 0 && (t.pos - l.cancel).distance < 46 * l.unit;
-      final m = math.sqrt(input.dragX * input.dragX + input.dragY * input.dragY);
+      var dx = d.dx / l.maxDrag, dy = d.dy / l.maxDrag;
+      final m = math.sqrt(dx * dx + dy * dy);
       if (m > 1) {
-        input
-          ..dragX /= m
-          ..dragY /= m;
+        dx /= m;
+        dy /= m;
+      }
+      h
+        ..dragX = dx
+        ..dragY = dy;
+      if (h.slot == 0) {
+        final ids = c.pickerIds;
+        final n = math.min(l.pickSlots.length, ids.length + (c.lockedId >= 0 ? 1 : 0));
+        final picking = h.pickOpen && n > 0;
+        var hover = -1;
+        if (picking) {
+          var best = l.pickR + 10 * l.bu;
+          for (var k = 0; k < n; k++) {
+            final dd = (t.pos - l.pickSlots[k]).distance;
+            if (dd < best) {
+              best = dd;
+              hover = k < ids.length ? ids[k] : InputState.pickUnlock;
+            }
+          }
+        }
+        if (hover != h.pickHover && hover != -1) _haptic();
+        h.pickHover = hover;
+        // With the picker open, the ring of portraits is for picking: manual
+        // aim starts beyond it. Otherwise any drag aims manually.
+        h.dragging = picking
+            ? dragged && hover == -1 && (t.pos - l.attack).distance > l.pickRing + l.pickR + 4 * l.bu
+            : h.dragging || dragged;
+      } else {
+        h
+          ..dragging = h.dragging || dragged
+          ..cancelHover = (t.pos - l.cancel).distance < 46 * l.unit;
       }
     }
   }
@@ -261,38 +386,59 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       return;
     }
     if (t.role == 500) {
-      if (!cancelled && !input.cancelHover && c.me.probeCooldown <= 0) {
+      if (!cancelled && !input.probeCancel && c.me.probeCooldown <= 0) {
         input
           ..probeFire = true
           ..probeManual = input.probeDragging;
       }
       input
         ..probeHeld = false
-        ..cancelHover = false;
+        ..probeCancel = false;
+      return;
+    }
+    if (t.role == 700) {
+      final k = input.pingHover;
+      if (!cancelled && k > 0) {
+        final (x, y) = c.pingSpot(k);
+        input
+          ..ping = k
+          ..pingX = x
+          ..pingY = y;
+      }
+      input
+        ..pingHeld = false
+        ..pingHover = 0;
+      return;
+    }
+    if (t.role == 600) {
+      if (!cancelled && (t.pos - l.lockChip).distance < l.lockChipR + 16 * l.bu) {
+        input.unlock = true;
+        _haptic();
+      }
       return;
     }
     if (t.role >= 300) {
       input.upgrade = t.role - 300;
       return;
     }
+    final h = _held(pointer);
+    if (h == null) return;
+    input.held.remove(h);
     final slot = t.role;
-    // Attack button dragged then released: lock the enemy under the drag
-    // (or clear the lock when released over nothing).
-    if (slot == 0 && !cancelled && input.dragging && !c.me.spellFor(0).chargeable) {
-      input.lockRelease = true;
+    final picked = slot == 0 && h.pickOpen && h.pickHover != -1;
+    // Attack released on a portrait: lock that enemy (the cross unlocks).
+    if (picked && !cancelled) {
+      input
+        ..lockRelease = true
+        ..lockCandidate = h.pickHover == InputState.pickUnlock ? -1 : h.pickHover;
+      _haptic(true);
     }
-    if (!cancelled && !input.cancelHover) {
+    if (!cancelled && !h.cancelHover) {
       final basic = c.me.spellFor(0);
       final quickTap = _now - t.t0 < 0.12;
       if (slot != 0 || basic.chargeable || quickTap) {
-        input.casts.add(QueuedCast(slot, input.dragging, input.dragX, input.dragY));
+        input.casts.add(QueuedCast(slot, h.dragging && !picked, h.dragX, h.dragY));
       }
-    }
-    if (input.heldSlot == slot) {
-      input
-        ..heldSlot = -1
-        ..dragging = false
-        ..cancelHover = false;
     }
   }
 
@@ -332,56 +478,98 @@ class _ControlsPainter extends CustomPainter {
   final (Offset?, Offset?) Function() joy;
   static final TextCache _text = TextCache();
 
+  // Reused every frame (no per-frame allocations).
+  static final Paint _fill = Paint();
+  static final Paint _stroke = Paint()..style = PaintingStyle.stroke;
+  static final Paint _fade = Paint()..color = const Color(0x66000000);
+  static final List<Offset> _enemyPts = [];
+
   _ControlsPainter(this.c, this.l, this.joy) : super(repaint: c.frame);
+
+  /// An enemy hero is drawn under the button at [p]: fade it.
+  bool _covers(Offset p, double r) {
+    final rr = r + 22 * l.unit;
+    for (final q in _enemyPts) {
+      if ((q - p).distanceSquared < rr * rr) return true;
+    }
+    return false;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!c.session.alive) return;
     final me = c.me;
     final u = l.unit;
-    final fill = Paint();
-    final stroke = Paint()..style = PaintingStyle.stroke;
+    final bu = l.bu;
+    final fill = _fill
+      ..shader = null
+      ..color = const Color(0xFFFFFFFF);
+    final stroke = _stroke
+      ..strokeCap = StrokeCap.butt
+      ..strokeWidth = 1;
 
-    // Joystick.
+    // Enemy heroes on screen (bodies), to fade the buttons above them.
+    _enemyPts.clear();
+    final z = c.viewZoom;
+    for (final v in c.session.views) {
+      if (!v.has(PF.alive)) continue;
+      final e = c.session.entry(v.id);
+      if (e == null || e.team == c.myTeam) continue;
+      _enemyPts.add(Offset(size.width / 2 + (v.x - c.camX) * z, size.height / 2 + (v.y - 24 - c.camY) * z));
+    }
+
+    // Joystick (faint at rest).
     final (jc, jk) = joy();
+    final idle = jc == null;
     final center = jc ?? l.joyHome;
     final knob = jk ?? l.joyHome;
-    fill.color = Color.fromRGBO(10, 16, 24, jc == null ? 0.28 : 0.4);
+    fill.color = Color.fromRGBO(10, 16, 24, idle ? 0.10 : 0.4);
     canvas.drawCircle(center, l.joyRadius, fill);
     stroke
       ..strokeWidth = 2.5 * u
-      ..color = const Color(0x55C9E7FF);
+      ..color = idle ? const Color(0x40C9E7FF) : const Color(0x55C9E7FF);
     canvas.drawCircle(center, l.joyRadius, stroke);
-    fill.shader = RadialGradient(colors: const [Color(0xFFEAF4FF), Color(0xFF9DB4CC)])
+    fill.shader = RadialGradient(
+            colors: idle ? const [Color(0x40EAF4FF), Color(0x409DB4CC)] : const [Color(0xFFEAF4FF), Color(0xFF9DB4CC)])
         .createShader(Rect.fromCircle(center: knob, radius: 26 * u));
     canvas.drawCircle(knob, 26 * u, fill);
     fill.shader = null;
 
-    // Ability buttons.
-    _button(canvas, l.attack, l.attackR, 0, me);
+    // Ability buttons (faded when an enemy stands under them).
+    void button(Offset p, double r, int slot) {
+      final faded = _covers(p, r);
+      if (faded) canvas.saveLayer(Rect.fromCircle(center: p, radius: r + 22 * bu), _fade);
+      _button(canvas, p, r, slot, me);
+      if (faded) canvas.restore();
+    }
+
+    button(l.attack, l.attackR, 0);
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;
       if (slot == 4 && me.echoSpell < 0) continue;
-      _button(canvas, l.spells[i], l.radiusOf(slot), slot, me);
+      button(l.spells[i], l.radiusOf(slot), slot);
     }
-    // Skill-up buttons (Wild Rift style "+").
+    // Skill-up buttons (Wild Rift style "+"), pulsing with a halo.
     for (final slot in const [1, 2, 5, 3]) {
       if (!me.canRankUp(slot)) continue;
       final q = l.upgradeOf(slot);
-      final pulse = 1 + 0.08 * math.sin(c.time * 6 + slot);
+      final pulse = 1 + 0.14 * math.sin(c.time * 6 + slot);
+      final ph = (c.time * 1.4 + slot * 0.3) % 1.0;
+      stroke
+        ..strokeWidth = 2 * bu
+        ..color = Color.fromRGBO(255, 222, 130, 0.7 * (1 - ph));
+      canvas.drawCircle(q, 11 * bu * (1 + ph * 0.8), stroke);
       fill.shader = const RadialGradient(colors: [Color(0xFFFFE9A8), Color(0xFFC8902E)])
-          .createShader(Rect.fromCircle(center: q, radius: 11 * u));
-      canvas.drawCircle(q, 11 * u * pulse, fill);
+          .createShader(Rect.fromCircle(center: q, radius: 11 * bu));
+      canvas.drawCircle(q, 11 * bu * pulse, fill);
       fill.shader = null;
       stroke
-        ..strokeWidth = 1.5 * u
+        ..strokeWidth = 1.5 * bu
         ..color = const Color(0xFF3A2508);
-      canvas.drawCircle(q, 11 * u * pulse, stroke);
-      stroke
-        ..strokeWidth = 2.6 * u
-        ..color = const Color(0xFF3A2508);
-      canvas.drawLine(q + Offset(-5 * u, 0), q + Offset(5 * u, 0), stroke);
-      canvas.drawLine(q + Offset(0, -5 * u), q + Offset(0, 5 * u), stroke);
+      canvas.drawCircle(q, 11 * bu * pulse, stroke);
+      stroke.strokeWidth = 2.6 * bu;
+      canvas.drawLine(q + Offset(-5 * bu, 0), q + Offset(5 * bu, 0), stroke);
+      canvas.drawLine(q + Offset(0, -5 * bu), q + Offset(0, 5 * bu), stroke);
     }
 
     // Potions.
@@ -396,6 +584,16 @@ class _ControlsPainter extends CustomPainter {
       canvas.drawCircle(p, l.potionR, stroke);
       if (item >= 0) {
         ItemIcons.paint(canvas, Rect.fromCircle(center: p, radius: l.potionR * 0.8), item);
+        // Healing potions share a cooldown.
+        final cd = me.healPotionCooldown;
+        if (cd > 0 && item < Items.all.length && Items.byIndex(item).effect == ConsumableEffect.heal) {
+          fill.color = const Color(0xA0000000);
+          canvas.drawCircle(p, l.potionR, fill);
+          fill.color = const Color(0x66000000);
+          canvas.drawArc(Rect.fromCircle(center: p, radius: l.potionR), -math.pi / 2,
+              math.pi * 2 * (cd / GameConfig.healPotionCooldown).clamp(0.0, 1.0), true, fill);
+          _text.paintCentered(canvas, '${cd.ceil()}', p, 12 * u, const Color(0xFFFFFFFF));
+        }
       }
     }
     if (me.channel == Channel.potion) {
@@ -416,15 +614,15 @@ class _ControlsPainter extends CustomPainter {
       fill.color = ready ? const Color(0xE6123A44) : const Color(0xCC0E161E);
       canvas.drawCircle(p, r * (held ? 1.08 : 1), fill);
       stroke
-        ..strokeWidth = 2 * u
+        ..strokeWidth = 2 * bu
         ..color = ready ? const Color(0xFF7FE6FF) : const Color(0x557FE6FF);
       canvas.drawCircle(p, r * (held ? 1.08 : 1), stroke);
       // radar: dot + two arcs facing right
       final g = ready ? const Color(0xFFBDF8FF) : const Color(0x66BDF8FF);
       fill.color = g;
-      canvas.drawCircle(p + Offset(-r * 0.32, 0), 2.6 * u, fill);
+      canvas.drawCircle(p + Offset(-r * 0.32, 0), 2.6 * bu, fill);
       stroke
-        ..strokeWidth = 2.2 * u
+        ..strokeWidth = 2.2 * bu
         ..strokeCap = StrokeCap.round
         ..color = g;
       for (final k in const [0.45, 0.8]) {
@@ -435,7 +633,7 @@ class _ControlsPainter extends CustomPainter {
         final frac = (me.probeCooldown / GameConfig.probeCooldown).clamp(0.0, 1.0);
         fill.color = const Color(0x99000000);
         canvas.drawArc(Rect.fromCircle(center: p, radius: r), -math.pi / 2, math.pi * 2 * frac, true, fill);
-        final tp = _text.get('${me.probeCooldown.ceil()}', 11 * u, const Color(0xFFE6F7FF), weight: FontWeight.w800);
+        final tp = _text.get('${me.probeCooldown.ceil()}', 11 * bu, const Color(0xFFE6F7FF), weight: FontWeight.w800);
         tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
       }
     }
@@ -446,16 +644,20 @@ class _ControlsPainter extends CustomPainter {
       final p = l.interact;
       final pulse = 1 + 0.06 * math.sin(c.time * 6);
       fill.color = inter == 1 ? const Color(0xE6B8862B) : const Color(0xE61C8F96);
-      canvas.drawCircle(p, 32 * u * pulse, fill);
+      canvas.drawCircle(p, 32 * bu * pulse, fill);
       stroke
-        ..strokeWidth = 2.5 * u
+        ..strokeWidth = 2.5 * bu
         ..color = const Color(0xFFFFF2C4);
-      canvas.drawCircle(p, 32 * u * pulse, stroke);
-      _text.paintCentered(canvas, inter == 1 ? 'OUVRIR' : 'ÉCHO', p, 12 * u, const Color(0xFFFFFFFF));
+      canvas.drawCircle(p, 32 * bu * pulse, stroke);
+      _text.paintCentered(canvas, inter == 1 ? 'OUVRIR' : 'ÉCHO', p, 12 * bu, const Color(0xFFFFFFFF));
     }
 
-    // Cancel zone while aiming a spell.
-    if (c.input.heldSlot > 0) {
+    _lockChip(canvas);
+    _picker(canvas);
+    if (c.mode.teamSize > 1 && c.tutorial == null) _pingButton(canvas);
+
+    // Cancel zone while aiming a spell or the probe.
+    if (c.input.heldSlot > 0 || c.input.probeHeld) {
       final hover = c.input.cancelHover;
       fill.color = hover ? const Color(0xEEFF4D5E) : const Color(0xAA101820);
       canvas.drawCircle(l.cancel, (hover ? 40 : 34) * u, fill);
@@ -470,10 +672,170 @@ class _ControlsPainter extends CustomPainter {
     }
   }
 
+  /// Team ping button; held, the wheel of the four pings (tap the minimap
+  /// meanwhile to ping a spot).
+  void _pingButton(Canvas canvas) {
+    final u = l.unit;
+    final held = c.input.pingHeld;
+    final p = l.pingBtn;
+    _fill.color = held ? const Color(0xF01A1226) : const Color(0xB30B1118);
+    canvas.drawCircle(p, l.pingR, _fill);
+    _stroke
+      ..strokeWidth = 1.6 * u
+      ..color = held ? const Color(0xFFFFD45C) : const Color(0x99C9A24A);
+    canvas.drawCircle(p, l.pingR, _stroke);
+    // flag glyph
+    _stroke
+      ..strokeWidth = 1.8 * u
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xFFF3DFA6);
+    canvas.drawLine(p + Offset(-4 * u, 7 * u), p + Offset(-4 * u, -7 * u), _stroke);
+    _stroke.strokeCap = StrokeCap.butt;
+    _fill.color = const Color(0xFFF3DFA6);
+    canvas.drawPath(
+        Path()
+          ..moveTo(p.dx - 3.2 * u, p.dy - 7 * u)
+          ..lineTo(p.dx + 6 * u, p.dy - 4 * u)
+          ..lineTo(p.dx - 3.2 * u, p.dy - 0.5 * u)
+          ..close(),
+        _fill);
+    if (!held) return;
+    for (var k = 0; k < l.pingWheel.length; k++) {
+      final kind = k + 1;
+      final q = l.pingWheel[k];
+      final hov = c.input.pingHover == kind;
+      Pings.badge(canvas, q, (hov ? 17 : 14) * u, kind);
+      final tp = _text.get(Pings.short[kind], 8 * u, Pings.colors[kind], weight: FontWeight.w900);
+      tp.paint(canvas, q + Offset(-tp.width / 2, (hov ? 19 : 16) * u));
+    }
+    final hint = _text.get('Touche la mini-carte pour viser un lieu', 8.5 * u, const Color(0xFFE3DCCB),
+        weight: FontWeight.w700);
+    hint.paint(canvas, Offset(l.minimap.center.dx - hint.width / 2, l.minimap.bottom + 44 * u));
+  }
+
+  /// Locked enemy: portrait chip next to the attack button (tap: unlock).
+  void _lockChip(Canvas canvas) {
+    final id = c.lockedId;
+    if (id < 0 || id >= MatchController.monsterTag) return;
+    final e = c.session.entry(id);
+    if (e == null) return;
+    final bu = l.bu;
+    final p = l.lockChip;
+    final r = l.lockChipR;
+    final seen = c.targetVisible(id);
+    final pulse = 0.5 + 0.5 * math.sin(c.time * 5);
+    _stroke
+      ..strokeWidth = 2 * bu
+      ..color = TeamColors.enemy.withOpacity(0.35 + 0.35 * pulse);
+    canvas.drawCircle(p, r + 4 * bu, _stroke);
+    PortraitCache.medallion(canvas, p, r, e.hero, TeamColors.enemy, ringWidth: 2.4 * bu);
+    if (!seen) {
+      _fill.color = const Color(0x99000000);
+      canvas.drawCircle(p, r, _fill);
+    }
+    // small cross badge
+    final q = p + Offset(r * 0.72, -r * 0.72);
+    _fill.color = const Color(0xF0140A10);
+    canvas.drawCircle(q, 6 * bu, _fill);
+    _stroke
+      ..strokeWidth = 1.8 * bu
+      ..color = const Color(0xFFFFFFFF);
+    final d = 2.6 * bu;
+    canvas.drawLine(q + Offset(-d, -d), q + Offset(d, d), _stroke);
+    canvas.drawLine(q + Offset(d, -d), q + Offset(-d, d), _stroke);
+  }
+
+  /// Wild Rift target picker: while the attack button is held still, the
+  /// nearby enemies appear as portraits around it; slide onto one and
+  /// release to lock it, or onto the cross to unlock.
+  void _picker(Canvas canvas) {
+    final att = c.input.attack;
+    if (att == null || !att.pickOpen) return;
+    final ids = c.pickerIds;
+    final locked = c.lockedId >= 0;
+    final n = math.min(l.pickSlots.length, ids.length + (locked ? 1 : 0));
+    if (n == 0) return;
+    final bu = l.bu;
+    final grow = ((c.time - att.t0 - 0.18) / 0.12).clamp(0.0, 1.0);
+    // track behind the slots
+    final a0 = math.atan2(l.pickSlots[0].dy - l.attack.dy, l.pickSlots[0].dx - l.attack.dx);
+    final a1 = math.atan2(l.pickSlots[n - 1].dy - l.attack.dy, l.pickSlots[n - 1].dx - l.attack.dx);
+    var sweep = a1 - a0;
+    if (sweep > math.pi) sweep -= math.pi * 2;
+    if (sweep < -math.pi) sweep += math.pi * 2;
+    _stroke
+      ..strokeWidth = l.pickR * 2 + 8 * bu
+      ..strokeCap = StrokeCap.round
+      ..color = Color.fromRGBO(8, 10, 16, 0.55 * grow);
+    canvas.drawArc(Rect.fromCircle(center: l.attack, radius: l.pickRing), a0, sweep, false, _stroke);
+    _stroke.strokeCap = StrokeCap.butt;
+    String? hoverName;
+    Offset? hoverAt;
+    for (var k = 0; k < n; k++) {
+      final p = l.pickSlots[k];
+      if (k >= ids.length) {
+        // unlock cross
+        final hov = att.pickHover == InputState.pickUnlock;
+        final r = l.pickR * grow * (hov ? 1.25 : 1);
+        _fill.color = hov ? const Color(0xF0FF4D5E) : const Color(0xE6141820);
+        canvas.drawCircle(p, r, _fill);
+        _stroke
+          ..strokeWidth = 1.8 * bu
+          ..color = TeamColors.enemy;
+        canvas.drawCircle(p, r, _stroke);
+        _stroke
+          ..strokeWidth = 2.2 * bu
+          ..color = const Color(0xFFFFFFFF);
+        final d = r * 0.42;
+        canvas.drawLine(p + Offset(-d, -d), p + Offset(d, d), _stroke);
+        canvas.drawLine(p + Offset(d, -d), p + Offset(-d, d), _stroke);
+        if (hov) {
+          hoverName = 'DÉVERROUILLER';
+          hoverAt = p;
+        }
+        continue;
+      }
+      final id = ids[k];
+      final e = c.session.entry(id);
+      if (e == null) continue;
+      final hov = att.pickHover == id;
+      final isLocked = c.lockedId == id;
+      final r = l.pickR * grow * (hov ? 1.3 : 1);
+      PortraitCache.medallion(canvas, p, r, e.hero,
+          hov ? const Color(0xFFFFD45C) : (isLocked ? TeamColors.enemy : const Color(0xCCFFFFFF)),
+          ringWidth: (hov ? 2.6 : 1.8) * bu);
+      if (!c.targetVisible(id)) {
+        _fill.color = const Color(0xA0000000);
+        canvas.drawCircle(p, r, _fill);
+      }
+      if (hov) {
+        hoverName = e.name;
+        hoverAt = p;
+      }
+    }
+    if (hoverName != null && hoverAt != null) {
+      // name on a pill over the attack button (the thumb hides the slot)
+      final tp = _text.get(hoverName, 10 * bu, const Color(0xFFFFE9A8), weight: FontWeight.w900);
+      final at = l.attack - Offset(0, l.attackR * 0.5);
+      final pill = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: at, width: tp.width + 14 * bu, height: tp.height + 6 * bu), Radius.circular(8 * bu));
+      _fill.color = const Color(0xE6100A14);
+      canvas.drawRRect(pill, _fill);
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+  }
+
+  static final Paint _ring = Paint()..style = PaintingStyle.stroke;
+  static final Paint _glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+
+  Paint _solid(Color c) => _fill
+    ..shader = null
+    ..color = c;
+
   void _button(Canvas canvas, Offset p, double r, int slot, Player me) {
     final spell = me.spellFor(slot);
-    final u = l.unit;
-    final held = c.input.heldSlot == slot;
+    final u = l.bu;
+    final held = c.input.held.any((h) => h.slot == slot);
     final recast = me.recastSlot == slot && me.recastTimer > 0;
     final hasCd = slot < 3 || slot == 5;
     final cd = hasCd ? me.cooldowns[slot] : 0.0;
@@ -483,8 +845,7 @@ class _ControlsPainter extends CustomPainter {
     final cost = me.manaCost(slot);
     final noMana = !recast && cost > 0 && me.mana < cost;
 
-    final shadow = Paint()..color = const Color(0x66000000);
-    canvas.drawCircle(p + Offset(0, 3 * u), r + 3 * u, shadow);
+    canvas.drawCircle(p + Offset(0, 3 * u), r + 3 * u, _solid(const Color(0x66000000)));
     final rect = Rect.fromCircle(center: p, radius: r * (held ? 1.06 : 1));
     if (slot == 4) {
       SpellIcons.paintEcho(canvas, rect, spell.index);
@@ -494,19 +855,16 @@ class _ControlsPainter extends CustomPainter {
 
     if (!me.learned(slot)) {
       // Not learned yet: dark, padlock, rank pips.
-      canvas.drawCircle(p, r, Paint()..color = const Color(0xD0080A10));
-      final lp = Paint()..color = const Color(0xFFB8B0A0);
+      canvas.drawCircle(p, r, _solid(const Color(0xD0080A10)));
       final body = Rect.fromCenter(center: p + Offset(0, 3 * u), width: 14 * u, height: 11 * u);
-      canvas.drawRRect(RRect.fromRectAndRadius(body, Radius.circular(2 * u)), lp);
-      canvas.drawArc(Rect.fromCenter(center: p + Offset(0, -2 * u), width: 9 * u, height: 11 * u), math.pi, math.pi,
-          false, Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2 * u
-            ..color = const Color(0xFFB8B0A0));
-      canvas.drawCircle(p, r, Paint()
-        ..style = PaintingStyle.stroke
+      canvas.drawRRect(RRect.fromRectAndRadius(body, Radius.circular(2 * u)), _solid(const Color(0xFFB8B0A0)));
+      _ring
         ..strokeWidth = 2 * u
-        ..color = const Color(0x44FFFFFF));
+        ..color = const Color(0xFFB8B0A0);
+      canvas.drawArc(Rect.fromCenter(center: p + Offset(0, -2 * u), width: 9 * u, height: 11 * u), math.pi, math.pi,
+          false, _ring);
+      _ring.color = const Color(0x44FFFFFF);
+      canvas.drawCircle(p, r, _ring);
       if (slot == 3) {
         _text.paintCentered(canvas, 'NIV. ${Levels.ultRankLevel(1)}', p + Offset(0, r + 9 * u), 9 * u,
             const Color(0xFFB8B0A0));
@@ -515,25 +873,22 @@ class _ControlsPainter extends CustomPainter {
       return;
     }
     if (ready && noMana) {
-      canvas.drawCircle(p, r, Paint()..color = const Color(0x990A1E5C));
+      canvas.drawCircle(p, r, _solid(const Color(0x990A1E5C)));
     }
     if (!ready && slot != 3) {
       final frac = total > 0 ? (cd / total).clamp(0.0, 1.0) : 1.0;
-      final dim = Paint()..color = const Color(0xB0081018);
-      canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * frac, true, dim);
-      canvas.drawCircle(p, r, Paint()..color = const Color(0x33000000));
+      canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * frac, true, _solid(const Color(0xB0081018)));
+      canvas.drawCircle(p, r, _solid(const Color(0x33000000)));
       if (cd > 0.05) {
         _text.paintCentered(canvas, cd >= 1 ? cd.ceil().toString() : cd.toStringAsFixed(1), p,
             (slot == 0 ? 18 : 16) * u, const Color(0xFFFFFFFF));
       }
     }
-    final ring = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3 * u;
+    final ring = _ring..strokeWidth = 3 * u;
     if (slot == 3) {
       final charge = (me.ult / 100).clamp(0.0, 1.0);
       if (charge < 1) {
-        canvas.drawCircle(p, r, Paint()..color = const Color(0x99081018));
+        canvas.drawCircle(p, r, _solid(const Color(0x99081018)));
         final secs = me.ultSecondsLeft.ceil();
         final txt = secs >= 60 ? '${secs ~/ 60}:${(secs % 60).toString().padLeft(2, '0')}' : '$secs';
         _text.paintCentered(canvas, txt, p, 15 * u, const Color(0xFFFFFFFF));
@@ -544,10 +899,8 @@ class _ControlsPainter extends CustomPainter {
       canvas.drawArc(Rect.fromCircle(center: p, radius: r + 3 * u), -math.pi / 2,
           math.pi * 2 * charge, false, ring);
       if (charge >= 1) {
-        final glow = Paint()
-          ..color = Color.fromRGBO(255, 212, 92, 0.25 + 0.2 * math.sin(c.time * 5))
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-        canvas.drawCircle(p, r + 6 * u, glow);
+        _glow.color = Color.fromRGBO(255, 212, 92, 0.25 + 0.2 * math.sin(c.time * 5));
+        canvas.drawCircle(p, r + 6 * u, _glow);
       }
     } else {
       ring.color = ready ? const Color(0xCCFFFFFF) : const Color(0x55FFFFFF);
@@ -557,21 +910,19 @@ class _ControlsPainter extends CustomPainter {
       // mana cost pill
       final pc = p + Offset(0, r + 1 * u);
       final pill = RRect.fromRectAndRadius(Rect.fromCenter(center: pc, width: 24 * u, height: 12 * u), Radius.circular(6 * u));
-      canvas.drawRRect(pill, Paint()..color = noMana ? const Color(0xEE5C1020) : const Color(0xEE13285E));
-      canvas.drawRRect(
-          pill,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1
-            ..color = const Color(0xFF6FA0FF));
+      canvas.drawRRect(pill, _solid(noMana ? const Color(0xEE5C1020) : const Color(0xEE13285E)));
+      _ring
+        ..strokeWidth = 1
+        ..color = const Color(0xFF6FA0FF);
+      canvas.drawRRect(pill, _ring);
       _text.paintCentered(canvas, cost.round().toString(), pc, 8.5 * u, const Color(0xFFDDE8FF));
     }
     if (recast) {
-      ring
+      _ring
         ..color = const Color(0xFF5CF2E6)
         ..strokeWidth = 4 * u;
       canvas.drawArc(Rect.fromCircle(center: p, radius: r + 5 * u), -math.pi / 2,
-          math.pi * 2 * (me.recastTimer / spell.recast).clamp(0, 1), false, ring);
+          math.pi * 2 * (me.recastTimer / spell.recast).clamp(0, 1), false, _ring);
       _text.paintCentered(canvas, 'RELANCER', p + Offset(0, r + 12 * u), 10 * u, const Color(0xFF5CF2E6));
     }
     _rankPips(canvas, p, r, slot, me);
@@ -579,29 +930,28 @@ class _ControlsPainter extends CustomPainter {
       for (var i = 0; i < 3; i++) {
         final a = -math.pi / 2 + (i - 1) * 0.45;
         final q = p + Offset(math.cos(a), math.sin(a)) * (r + 10 * u);
-        canvas.drawCircle(q, 5 * u,
-            Paint()..color = i < me.runes ? const Color(0xFF5CF2E6) : const Color(0x55FFFFFF));
+        canvas.drawCircle(q, 5 * u, _solid(i < me.runes ? const Color(0xFF5CF2E6) : const Color(0x55FFFFFF)));
       }
     }
     if (slot == 0 && spell.chargeable && me.chargeTime > 0) {
-      ring
+      _ring
         ..color = const Color(0xFFFFD45C)
         ..strokeWidth = 5 * u;
       canvas.drawArc(Rect.fromCircle(center: p, radius: r + 6 * u), -math.pi / 2,
-          math.pi * 2 * (me.chargeTime / spell.chargeTime).clamp(0, 1), false, ring);
+          math.pi * 2 * (me.chargeTime / spell.chargeTime).clamp(0, 1), false, _ring);
     }
   }
 
   void _rankPips(Canvas canvas, Offset p, double r, int slot, Player me) {
     if (Player.rankIndex(slot) < 0) return;
-    final u = l.unit;
+    final u = l.bu;
     final max = slot == 3 ? Levels.maxUltRank : Levels.maxSpellRank;
     final rank = me.rankOf(slot);
     for (var k = 0; k < max; k++) {
       final a = -math.pi / 2 + (k - (max - 1) / 2) * 0.32;
       final q = p + Offset(math.cos(a), math.sin(a)) * (r + 6 * u);
-      canvas.drawCircle(q, 3 * u, Paint()..color = const Color(0xCC000000));
-      canvas.drawCircle(q, 2.2 * u, Paint()..color = k < rank ? const Color(0xFFFFD45C) : const Color(0x55FFFFFF));
+      canvas.drawCircle(q, 3 * u, _solid(const Color(0xCC000000)));
+      canvas.drawCircle(q, 2.2 * u, _solid(k < rank ? const Color(0xFFFFD45C) : const Color(0x55FFFFFF)));
     }
   }
 

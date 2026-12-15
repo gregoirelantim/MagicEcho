@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+
+import '../app/settings.dart';
 import 'package:game_core/data.dart';
 
 import '../audio/sound.dart';
@@ -43,10 +45,20 @@ class PageHeader extends StatelessWidget {
 
 String modeBlurb(GameMode m) => switch (m) {
       GameMode.solo => '${GameMode.solo.maxPlayers} joueurs · chacun pour soi',
-      GameMode.duos => '${GameMode.duos.teamCount} équipes de 2',
+      GameMode.duos => '${GameMode.duos.teamCount} équipes de ${GameMode.duos.teamSize}',
       GameMode.squads => '${GameMode.squads.teamCount} escouades de ${GameMode.squads.teamSize}',
-      GameMode.quick => '6 joueurs · environ 5 min',
+      GameMode.quick => '${GameMode.quick.maxPlayers} joueurs · environ 5 min',
     };
+
+/// Expected matchmaking wait (s): the local average when known, else a
+/// guess per mode; pushed back once [elapsed] goes past it.
+int queueEstimate(GameMode m, int elapsed) {
+  var est = Settings.queueAvg > 0
+      ? Settings.queueAvg.round()
+      : switch (m) { GameMode.solo => 40, GameMode.duos => 50, GameMode.squads => 60, GameMode.quick => 25 };
+  if (elapsed >= est) est = ((elapsed + 15) / 5).ceil() * 5;
+  return est;
+}
 
 Glyph modeGlyph(GameMode m) => switch (m) {
       GameMode.solo => Glyph.user,
@@ -599,7 +611,7 @@ class PartyPage extends StatelessWidget {
     final cap = math.max(mode.teamSize, math.max(1, members.length));
     String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
     final (label, sub) = searching != null
-        ? ('ANNULER', 'RECHERCHE EN COURS · ${fmt(searching)}')
+        ? ('ANNULER', 'RECHERCHE EN COURS · ${fmt(searching)} · ESTIMÉ ~${fmt(queueEstimate(mode, searching))}')
         : leader
             ? ('TROUVER UNE PARTIE', '${ranked ? 'CLASSÉE' : 'NORMALE'} · ${mode.label.toUpperCase()}')
             : ('EN ATTENTE', 'LE CHEF ${p?.leader.toUpperCase() ?? ''} LANCE LA RECHERCHE');

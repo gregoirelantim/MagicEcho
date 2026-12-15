@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:game_core/game_core.dart';
 
+import '../app/settings.dart';
 import '../audio/sound.dart';
 import '../game/match_controller.dart';
 import '../net/online.dart';
@@ -21,6 +22,12 @@ void installOnlineFlow() {
   final svc = OnlineService.I;
 
   svc.onDraft = (_) {
+    // Matchmaking wait, for the queue time estimate.
+    final waited = svc.searching.value;
+    if (waited != null && waited > 0) {
+      Settings.queueAvg = Settings.queueAvg <= 0 ? waited.toDouble() : Settings.queueAvg * 0.7 + waited * 0.3;
+      Settings.save();
+    }
     final nav = navKey.currentState;
     if (nav == null) return;
     Sound.I.play(Sfx.uiMatchFound);

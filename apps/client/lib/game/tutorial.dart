@@ -7,7 +7,7 @@ import '../net/connection.dart';
 import 'match_controller.dart';
 
 /// Control to highlight on screen for a tutorial step.
-enum TutHighlight { none, joystick, attack, spell1, spell2, echo, potions, interact }
+enum TutHighlight { none, joystick, attack, spell1, spell2, echo, potions, interact, upgrade, probe }
 
 class TutStep {
   final String title;
@@ -41,7 +41,13 @@ class TutorialDirector {
   bool _hadEcho = false;
   double _bushTime = 0;
 
-  static const steps = [
+  /// Chapter 1 (basics) or 2 (advanced).
+  final int chapter;
+
+  /// Steps of this chapter.
+  List<TutStep> get list => chapter == 2 ? advancedSteps : steps;
+
+  static final steps = [
     TutStep('Bienvenue dans Magic Echo',
         'Ce tutoriel t\'apprend les bases en deux minutes : se déplacer, combattre, looter et survivre.',
         manual: true),
@@ -49,10 +55,11 @@ class TutorialDirector {
         'Pose le pouce sur la moitié gauche de l\'écran et glisse pour te déplacer. Rejoins le cercle lumineux.',
         highlight: TutHighlight.joystick),
     TutStep('Attaquer',
-        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls l\'ennemi le plus proche.',
+        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls un ennemi à portée '
+        '(le moins de PV d\'abord, réglable). Fais-le glisser pour viser toi-même.',
         highlight: TutHighlight.attack),
     TutStep('Lancer un sort',
-        'Fais glisser le bouton du sort pour viser, relâche pour lancer. Chaque sort coûte du mana (barre bleue) et a un délai en secondes.',
+        'Fais glisser le bouton du sort pour viser, relâche pour lancer. Tes trois sorts coûtent du mana (barre bleue) et ont un délai en secondes.',
         highlight: TutHighlight.spell1),
     TutStep('Achever',
         'Élimine le mannequin. Un joueur éliminé lâche TOUT ce qu\'il porte.',
@@ -77,14 +84,59 @@ class TutorialDirector {
         'Approche-toi de la pierre d\'écho et active-la (bouton ÉCHO, 1,5 s). Elle révèle les ennemis proches à ton équipe.',
         highlight: TutHighlight.interact),
     TutStep('Combat',
-        'Un ennemi est révélé ! Élimine-le. Attention : après une élimination, tu es visible par tous pendant 4 s.',
+        'Un ennemi est révélé ! Élimine-le. Attention : après une élimination, tu es visible par tous pendant '
+        '${_secs(GameConfig.killRevealTime)}.',
         highlight: TutHighlight.attack),
     TutStep('Prêt pour l\'arène',
-        'En vraie partie, la zone se referme : reste dans le cercle. Loote d\'abord, choisis tes combats ensuite. Bonne chance !',
+        'En vraie partie, la zone se referme : reste dans le cercle. Loote d\'abord, choisis tes combats ensuite. '
+        'Le chapitre 2 (Tutoriel avancé, dans le Grimoire) t\'attend. Bonne chance !',
         manual: true),
   ];
 
-  TutorialDirector(this.c) {
+  /// "2,5 s", "10 s".
+  static String _secs(double s) => '${s == s.roundToDouble() ? s.round() : s.toString().replaceAll('.', ',')} s';
+
+  /// Chapter 2: levels, jungle, map props, probe, target lock, lives.
+  static final advancedSteps = [
+    TutStep('Chapitre 2 : avancé',
+        'Niveaux et améliorations, jungle, objets de la carte, sonde d\'écho, verrouillage de cible et vies. '
+        'Environ trois minutes.',
+        manual: true),
+    TutStep('Niveaux et points',
+        'Tu gagnes de l\'XP en combattant, en chassant et avec le temps. Chaque niveau donne un point : touche le + doré '
+        'd\'un sort pour le monter (rangs 2 et 3). L\'ultime se débloque au niveau ${Levels.ultRankLevel(1)}. '
+        'Dépense un point. En partie, « Améliorer automatiquement » peut s\'en charger.',
+        highlight: TutHighlight.upgrade),
+    TutStep('La jungle',
+        'Les camps de créatures donnent beaucoup d\'XP et des orbes. Rejoins le camp signalé et élimine une créature.',
+        highlight: TutHighlight.attack),
+    TutStep('Les épiques',
+        'Le Colosse et le Wyrm apparaissent en cours de partie (annoncés à l\'écran et sur la mini-carte). '
+        'Les vaincre donne un bonus puissant à toute ton équipe : tout le monde les convoite.',
+        manual: true),
+    TutStep('Objets de la carte',
+        'Frappe ce bulbe explosif (attaque ou sort) : il projette tout ce qui l\'entoure, même par-dessus les murs. '
+        'Les runes du vent, au sol, te propulsent quand tu marches dessus.'),
+    TutStep('La sonde d\'écho',
+        'Le bouton radar lance une onde qui parcourt 2200 unités et révèle les ennemis sur son passage. '
+        'Touche-le, ou fais-le glisser pour viser.',
+        highlight: TutHighlight.probe),
+    TutStep('Verrouiller une cible',
+        'Maintiens le bouton d\'attaque sans bouger : les portraits des ennemis proches apparaissent autour. '
+        'Glisse sur l\'un d\'eux et relâche pour le verrouiller (anneau rouge). Touche sa pastille pour le libérer.',
+        highlight: TutHighlight.attack),
+    TutStep('Deux vies',
+        'Pendant la première phase de zone, tomber n\'est pas la fin : tu réapparais après '
+        '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau et augments '
+        'conservés, équipement perdu). Ensuite, ta vie restante devient Dernier souffle, un petit bonus permanent.',
+        manual: true),
+    TutStep('Attaques chargées',
+        'Certaines attaques de base se chargent : Kael maintient le bouton d\'attaque pour un tir plus long et plus '
+        'puissant, puis relâche pour tirer. Tu connais maintenant tous les secrets de l\'arène !',
+        manual: true),
+  ];
+
+  TutorialDirector(this.c, {this.chapter = 1}) {
     final conn = c.connection as LocalConnection;
     room = conn.host.room;
     w = room.world;
@@ -96,8 +148,8 @@ class TutorialDirector {
       ..jungleEnabled = false
       ..endless = true
       ..protectedId = me.id;
-    // Tutorial: every ability is already learned.
-    me.ranks.fillRange(0, 4, 1);
+    // Basics: every ability is already learned (chapter 2 teaches ranks).
+    if (chapter == 1) me.ranks.fillRange(0, 4, 1);
     for (final m in room.members) {
       if (m.isBot) m.idle = true;
     }
@@ -105,8 +157,8 @@ class TutorialDirector {
     _park(dummyB, 0.88);
   }
 
-  bool get finished => step.value >= steps.length;
-  TutStep? get current => step.value >= 0 && step.value < steps.length ? steps[step.value] : null;
+  bool get finished => step.value >= list.length;
+  TutStep? get current => step.value >= 0 && step.value < list.length ? list[step.value] : null;
 
   void _park(Player p, double f) {
     final (x, y) = w.map.pushOut(w.map.width * f, w.map.height * (1 - f), p.radius);
@@ -156,10 +208,10 @@ class TutorialDirector {
     if (current?.manual ?? false) _go(step.value + 1);
   }
 
-  void skip() => _go(steps.length);
+  void skip() => _go(list.length);
 
   /// Jumps to step [i] (screenshots / debugging).
-  void jumpTo(int i) => _go(i.clamp(0, steps.length));
+  void jumpTo(int i) => _go(i.clamp(0, list.length));
 
   void _go(int i) {
     step.value = i;
@@ -182,6 +234,10 @@ class TutorialDirector {
   }
 
   void _enter(int i) {
+    if (chapter == 2) {
+      _enter2(i);
+      return;
+    }
     switch (i) {
       case 1:
         final a = math.atan2(w.map.centerY - me.y, w.map.centerX - me.x);
@@ -244,6 +300,7 @@ class TutorialDirector {
   }
 
   bool _check(int i) {
+    if (chapter == 2) return _check2(i);
     switch (i) {
       case 0:
         return false;
@@ -294,6 +351,93 @@ class TutorialDirector {
             ..brain = BotBrain(dummyB.id, 99, skill: 0.25);
         }
         return !dummyB.alive;
+      default:
+        return false;
+    }
+  }
+
+  // ------------------------------------------------------------ chapter 2
+
+  int? _points;
+  int _camp = -1;
+  int _campMax = 0;
+  int _prop = -1;
+
+  void _enter2(int i) {
+    switch (i) {
+      case 1:
+        // Straight to the level where the ultimate opens.
+        me.xp = math.max(me.xp, Levels.thresholds[Levels.ultRankLevel(1) - 1] + 1);
+        _points = null;
+      case 2:
+        w.jungleEnabled = true;
+        for (var k = 0; k < w.epicTimers.length; k++) {
+          w.epicTimers[k] = 99999;
+        }
+        _camp = -1;
+        var bd = double.infinity;
+        for (var k = 0; k < w.map.camps.length; k++) {
+          final cp = w.map.camps[k];
+          final d = dist2(me.x, me.y, cp.x, cp.y);
+          if (d < bd) {
+            bd = d;
+            _camp = k;
+          }
+        }
+        _campMax = 0;
+        if (_camp >= 0) {
+          targetX = w.map.camps[_camp].x;
+          targetY = w.map.camps[_camp].y;
+        }
+      case 4:
+        _prop = -1;
+        var bd = double.infinity;
+        for (var k = 0; k < w.map.props.length; k++) {
+          final pr = w.map.props[k];
+          if (pr.type != PropType.blastBulb.index) continue;
+          final d = dist2(me.x, me.y, pr.x, pr.y);
+          if (d < bd) {
+            bd = d;
+            _prop = k;
+          }
+        }
+        if (_prop >= 0) {
+          w.propTimers[_prop] = 0;
+          targetX = w.map.props[_prop].x;
+          targetY = w.map.props[_prop].y;
+        }
+      case 5:
+        me.probeCooldown = 0;
+      case 6:
+        _placeNear(dummyA, 340);
+        _placeNear(dummyB, 420, angleOffset: 0.9);
+      default:
+        break;
+    }
+  }
+
+  bool _check2(int i) {
+    switch (i) {
+      case 1:
+        if (me.level < Levels.ultRankLevel(1)) return false;
+        final p = _points ??= me.skillPoints;
+        return me.skillPoints < p;
+      case 2:
+        if (_camp < 0) return true;
+        var n = 0;
+        for (final m in w.monsters) {
+          if (m.camp == _camp) n++;
+        }
+        if (n > _campMax) _campMax = n;
+        return _campMax > 0 && n < _campMax;
+      case 4:
+        return _prop < 0 || w.propTimers[_prop] > 0;
+      case 5:
+        return me.probeCooldown > 0;
+      case 6:
+        targetX = dummyA.x;
+        targetY = dummyA.y;
+        return c.lockedId == dummyA.id || c.lockedId == dummyB.id;
       default:
         return false;
     }

@@ -22,6 +22,7 @@ import 'play_pages.dart';
 import 'splash.dart';
 import 'server_screen.dart';
 import 'theme.dart';
+import 'training.dart';
 import 'widgets.dart';
 
 /// Lobby pages (the rail shows home, heroes, guide, profile, settings).
@@ -80,8 +81,17 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
     final nq = q['name'];
     if (nq != null && nq.trim().isNotEmpty) Settings.name = nq.trim();
-    for (final m in GameMode.values) {
-      if (m.name == q['mode']) Settings.mode = m;
+    final mq = q['mode']?.trim().toLowerCase();
+    if (mq != null && mq.isNotEmpty) {
+      // name, label or index; "duo", "squad", "escouade" also work
+      final idx = int.tryParse(mq);
+      for (final m in GameMode.values) {
+        final l = m.label.toLowerCase();
+        if (m.name == mq || l == mq || m.index == idx || mq.startsWith(m.name.substring(0, 3)) || l.startsWith(mq)) {
+          Settings.mode = m;
+          break;
+        }
+      }
     }
     _pickMode = Settings.mode;
     // Invite link: ?party=CODE joins a friend's group.
@@ -91,9 +101,22 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       SchedulerBinding.instance.addPostFrameCallback((_) => _openPlay());
     }
     // ?demo=1[&hero=n&mode=solo|duos|squads]: a bot plays a training match.
-    if (q.containsKey('demo')) {
+    // ?freetrain=1: the free training ground (captures).
+    if (q.containsKey('freetrain')) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        final ds = [for (final t in (q['freetrain'] ?? '').split(',')) int.tryParse(t) ?? -1]
+            .where((h) => h >= 0 && h < Heroes.all.length)
+            .toList();
+        final c = MatchController.training(
+            name: Settings.name, hero: Settings.hero, dummies: ds.isEmpty ? const [1, 3, 4] : ds.take(4).toList());
+        Navigator.of(context).push(magicRoute<void>(GameScreen(controller: c)));
+      });
+    }
+    // ?play=1: the same training match, played by the controls (captures).
+    if (q.containsKey('demo') || q.containsKey('play')) {
       final skip = double.tryParse(q['skip'] ?? '') ?? 0;
-      SchedulerBinding.instance.addPostFrameCallback((_) => _training(autopilot: true, skip: skip));
+      final bot = q.containsKey('demo');
+      SchedulerBinding.instance.addPostFrameCallback((_) => _training(autopilot: bot, skip: skip));
     }
     // Captures of the online screens.
     if (q.containsKey('account')) {
@@ -202,9 +225,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           .addPostFrameCallback((_) => Navigator.of(context).push(magicRoute<void>(const DraftScreen())));
     }
     // ?tuto=step[&hero=n]: opens the tutorial at a given step (captures).
+    // ?tuto=step[&chapter=2]
     final tuto = int.tryParse(q['tuto'] ?? '');
     if (tuto != null) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => _tutorial(step: tuto));
+      final ch = int.tryParse(q['chapter'] ?? '') == 2 ? 2 : 1;
+      SchedulerBinding.instance.addPostFrameCallback((_) => _tutorial(step: tuto, chapter: ch));
     }
   }
 
@@ -268,9 +293,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     open(Navigator.of(context));
   }
 
-  void _tutorial({int step = 0}) {
+  /// Free training: dummies picked in a dialog, optional no cooldowns.
+  Future<void> _freeTraining() async {
+    final r = await showTrainingSetup(context);
+    if (r == null || !mounted) return;
     _saveName();
-    final c = MatchController.tutorialMatch(name: Settings.name, hero: Settings.hero);
+    final c = MatchController.training(name: Settings.name, hero: Settings.hero, dummies: r.$1)..noCooldowns = r.$2;
+    Navigator.of(context).push(magicRoute<void>(GameScreen(controller: c)));
+  }
+
+  void _tutorial({int step = 0, int chapter = 1}) {
+    _saveName();
+    final c = MatchController.tutorialMatch(name: Settings.name, hero: Settings.hero, chapter: chapter);
     if (step > 0) {
       c.fastForward(3.5);
       c.tutorial?.jumpTo(step);
@@ -298,6 +332,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   /// CONFIRMER on the mode select.
   Future<void> _confirmMode() async {
+    Settings.lastQueue = _queue;
     if (_queue == 2) {
       Settings.mode = _pickMode;
       Settings.save();
@@ -478,7 +513,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           onDetail: (h) => setState(() => _heroDetail = h),
         );
       case LobbyPage.guide:
-        return GuideTab(u: u, focus: _guideFocus, onTutorial: _tutorial);
+        return GuideTab(
+            u: u, focus: _guideFocus, onTutorial: _tutorial, onAdvancedTutorial: () => _tutorial(chapter: 2));
       case LobbyPage.profile:
         return ProfileTab(
           u: u,
@@ -494,6 +530,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           onEditServer: _serverDialog,
           onLogin: () => AccountScreen.open(context),
           onTutorial: _tutorial,
+          onAdvancedTutorial: () => _tutorial(chapter: 2),
           version: 'v0.1 · protocole $protocolVersion',
         );
     }
@@ -933,7 +970,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final p = _svc.party.value;
     String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
     final (label, sub) = searching != null
-        ? ('EN RECHERCHE', '${fmt(searching)} · VOIR LE SALON')
+        ? ('EN RECHERCHE', '${fmt(searching)} / ~${fmt(queueEstimate(_mode, searching))} · VOIR LE SALON')
         : (logged && p != null && p.members.length > 1)
             ? ('JOUER', 'SALON · ${p.members.length} JOUEURS')
             : ('JOUER', '${_ranked && logged ? 'CLASSÉE' : 'NORMALE'} · ${_mode.label.toUpperCase()}');
@@ -948,6 +985,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       ),
       const Spacer(),
       _partyStrip(u),
+      if (Settings.playedOnce && searching == null) ...[
+        SizedBox(height: 6 * u),
+        _quickReplay(u),
+      ],
       SizedBox(height: 10 * u),
       PlayButton(
         u: u,
@@ -970,6 +1011,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         SizedBox(width: 8 * u),
         Tooltip(
+          message: 'Entraînement libre (mannequins)',
+          child: SizedBox(
+            width: 70 * u,
+            child: MagicButton(label: 'LIBRE', secondary: true, height: 38 * u, onTap: _freeTraining),
+          ),
+        ),
+        SizedBox(width: 8 * u),
+        Tooltip(
           message: 'Tutoriel',
           child: SizedBox(
             width: 46 * u,
@@ -978,6 +1027,43 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
       ]),
     ]);
+  }
+
+  /// One tap to queue again the last mode played.
+  Widget _quickReplay(double u) {
+    final q = Settings.lastQueue;
+    final m = Settings.mode;
+    final queue = q == 2 ? 'ENTRAÎNEMENT' : (q == 1 && m != GameMode.quick ? 'CLASSÉE' : 'NORMALE');
+    return Pressable(
+      onTap: () {
+        if (q == 2) {
+          _training();
+          return;
+        }
+        setState(() {
+          _queue = q;
+          _pickMode = m;
+        });
+        _confirmMode();
+      },
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 10 * u, vertical: 6 * u),
+        decoration: BoxDecoration(
+          color: const Color(0x66090D17),
+          borderRadius: BorderRadius.circular(6 * u),
+          border: Border.all(color: MagicColors.line),
+        ),
+        child: Row(children: [
+          GlyphIcon(Glyph.play, size: 13 * u, color: MagicColors.gold),
+          SizedBox(width: 8 * u),
+          Expanded(
+            child: Text('Relancer : $queue · ${m.label.toUpperCase()}',
+                style: uiStyle(11 * u, weight: FontWeight.w700, color: MagicColors.text)),
+          ),
+          GlyphIcon(Glyph.chevronRight, size: 12 * u, color: MagicColors.gold),
+        ]),
+      ),
+    );
   }
 
   Widget _partyStrip(double u) {
@@ -1380,7 +1466,7 @@ class _NewsBannerState extends State<NewsBanner> with SingleTickerProviderStateM
         _News('MÉCANIQUE', 'Les Échos', "Ramasse l'écho d'un ennemi éliminé et lance son ultime.",
             const Color(0xFFB48CFF), () => widget.onGuide(3),
             art: (c, r) => SpellIcons.paintEcho(c, r, Spells.meteorRain.index)),
-        _News('CARTE', "Pierres d'écho", 'Canalise 1,5 s pour révéler les ennemis proches à ton équipe.',
+        _News('CARTE', "Pierres d'écho", 'Canalise ${GameConfig.runestoneChannel.toString().replaceAll('.', ',')} s pour révéler les ennemis proches à ton équipe.',
             const Color(0xFF5CE0D6), () => widget.onGuide(4),
             art: paintRunestoneIcon),
         _News('NOUVEAUX HÉROS', 'Brann & Kael', "Le gardien runique et l'archer astral rejoignent l'arène.",

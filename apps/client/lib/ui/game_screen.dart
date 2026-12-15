@@ -4,11 +4,14 @@ import 'package:game_core/game_core.dart';
 import '../app/settings.dart';
 import '../game/game_view.dart';
 import '../game/match_controller.dart';
+import '../game/portrait_cache.dart';
 import 'augment_picker.dart';
 import 'controls.dart';
 import 'hud.dart';
+import 'match_stats.dart';
 import 'tutorial_overlay.dart';
 import 'theme.dart';
+import 'training.dart';
 
 /// In-game screen: game view + HUD + controls + overlays.
 class GameScreen extends StatefulWidget {
@@ -32,6 +35,10 @@ class _GameScreenState extends State<GameScreen> {
   void initState() {
     super.initState();
     c.end.addListener(_onEnd);
+    if (c.tutorial == null && !c.training && c.autopilot == null && !Settings.playedOnce) {
+      Settings.playedOnce = true;
+      Settings.save();
+    }
   }
 
   void _onEnd() {
@@ -39,6 +46,13 @@ class _GameScreenState extends State<GameScreen> {
     if (e == null || _recorded) return;
     _recorded = true;
     Settings.recordMatch(placement: e.placement, kills: e.kills, damage: e.damage, won: e.won);
+    if (c.tutorial == null) {
+      MatchStats.last = MatchStats(
+          hero: c.session.entry(c.myId)?.hero ?? 0,
+          kills: e.kills,
+          damage: e.damage,
+          bySpell: Map.of(c.dealtBySpell));
+    }
   }
 
   bool _recorded = false;
@@ -66,7 +80,7 @@ class _GameScreenState extends State<GameScreen> {
           // kill feed
           Positioned(
             left: 14,
-            top: 50 * (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5),
+            top: (c.training ? 150 : 50) * (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5),
             child: IgnorePointer(
               child: ValueListenableBuilder<List<FeedItem>>(
                 valueListenable: c.feed,
@@ -76,14 +90,17 @@ class _GameScreenState extends State<GameScreen> {
                     for (final f in items)
                       Container(
                         margin: const EdgeInsets.only(bottom: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: EdgeInsets.fromLTRB(f.heroA >= 0 ? 4 : 10, 3, f.heroB >= 0 ? 4 : 10, 3),
                         decoration: BoxDecoration(
                           color: const Color(0xA00B1118),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: Text(f.text,
-                            style: TextStyle(
-                                color: Color(f.color), fontSize: 12, fontWeight: FontWeight.w700)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (f.heroA >= 0) ...[_FeedPortrait(f.heroA, f.ringA), const SizedBox(width: 6)],
+                          Text(f.text,
+                              style: TextStyle(color: Color(f.color), fontSize: 12, fontWeight: FontWeight.w700)),
+                          if (f.heroB >= 0) ...[const SizedBox(width: 6), _FeedPortrait(f.heroB, f.ringB)],
+                        ]),
                       ),
                   ],
                 ),
@@ -131,6 +148,12 @@ class _GameScreenState extends State<GameScreen> {
             ),
           ),
           if (c.tutorial != null) TutorialOverlay(controller: c, onExit: _quit),
+          if (c.training)
+            Positioned(
+              left: 12,
+              top: 50 * (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5) + 4,
+              child: TrainingPanel(controller: c),
+            ),
           // end of match
           ValueListenableBuilder<MatchEndMsg?>(
             valueListenable: c.end,
@@ -139,6 +162,7 @@ class _GameScreenState extends State<GameScreen> {
               return _EndOverlay(
                 end: end,
                 mode: c.mode,
+                controller: c,
                 onMenu: _quit,
                 onReplay: widget.onReplay,
                 onWatch: c.session.ended ? null : () => setState(() => _hideEnd = true),
@@ -181,6 +205,33 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
+/// Small hero medallion of the kill feed.
+class _FeedPortrait extends StatelessWidget {
+  final int hero;
+  final int ring;
+  const _FeedPortrait(this.hero, this.ring);
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 20,
+        height: 20,
+        child: CustomPaint(painter: _PortraitPainter(hero, Color(ring))),
+      );
+}
+
+class _PortraitPainter extends CustomPainter {
+  final int hero;
+  final Color ring;
+  _PortraitPainter(this.hero, this.ring);
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      PortraitCache.medallion(canvas, size.center(Offset.zero), size.shortestSide / 2 - 1.5, hero, ring, ringWidth: 1.5);
+
+  @override
+  bool shouldRepaint(covariant _PortraitPainter old) => old.hero != hero || old.ring != ring;
+}
+
 class _RoundIcon extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
@@ -207,6 +258,7 @@ class _RoundIcon extends StatelessWidget {
 class _EndOverlay extends StatefulWidget {
   final MatchEndMsg end;
   final GameMode mode;
+  final MatchController controller;
   final VoidCallback onMenu;
   final VoidCallback? onReplay;
   final VoidCallback? onWatch;
@@ -214,6 +266,7 @@ class _EndOverlay extends StatefulWidget {
   const _EndOverlay({
     required this.end,
     required this.mode,
+    required this.controller,
     required this.onMenu,
     this.onReplay,
     this.onWatch,
@@ -254,7 +307,10 @@ class _EndOverlayState extends State<_EndOverlay> with SingleTickerProviderState
           ),
         ),
         alignment: Alignment.center,
-        child: Column(
+        padding: EdgeInsets.symmetric(vertical: 8 * u),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Opacity(
@@ -262,23 +318,23 @@ class _EndOverlayState extends State<_EndOverlay> with SingleTickerProviderState
               child: Text(won ? (widget.mode == GameMode.solo ? 'DERNIER MAGE DEBOUT' : 'VOTRE ÉQUIPE TRIOMPHE') : 'TU AS ÉTÉ ÉLIMINÉ',
                   style: capsStyle(10 * u, color: MagicColors.textDim, spacing: 4 * u)),
             ),
-            SizedBox(height: 6 * u),
+            SizedBox(height: 4 * u),
             Transform.scale(
               scale: 1.2 - 0.2 * _iv(0, 0.35, Curves.easeOutBack),
               child: Opacity(
                 opacity: _iv(0, 0.25),
                 child: GoldText(
                   won ? 'VICTOIRE' : 'ÉLIMINÉ',
-                  style: titleStyle(44 * u, spacing: 10 * u).copyWith(shadows: [Shadow(color: accent.withOpacity(0.6), blurRadius: 28)]),
+                  style: titleStyle(38 * u, spacing: 9 * u).copyWith(shadows: [Shadow(color: accent.withOpacity(0.6), blurRadius: 28)]),
                   colors: won
                       ? const [Color(0xFFFFFBEA), Color(0xFFF0D088), Color(0xFFB08236)]
                       : const [Color(0xFFFFE6EE), Color(0xFFE0A0B8), Color(0xFF8A4A66)],
                 ),
               ),
             ),
-            SizedBox(height: 6 * u),
+            SizedBox(height: 4 * u),
             Opacity(opacity: _iv(0.15, 0.4), child: GoldDivider(width: 200 * u, color: accent)),
-            SizedBox(height: 18 * u),
+            SizedBox(height: 12 * u),
             Opacity(
               opacity: _iv(0.25, 0.55),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -287,7 +343,18 @@ class _EndOverlayState extends State<_EndOverlay> with SingleTickerProviderState
                 _Stat(u: u, label: 'DÉGÂTS', value: '${end.damage.round()}', accent: accent),
               ]),
             ),
-            SizedBox(height: 22 * u),
+            SizedBox(height: 10 * u),
+            Opacity(
+              opacity: _iv(0.35, 0.65),
+              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                statPanel(u, accent, SpellBreakdown(u: u, bySpell: widget.controller.dealtBySpell, accent: accent, max: 4)),
+                if (!won && widget.controller.recap != null) ...[
+                  SizedBox(width: 10 * u),
+                  statPanel(u, const Color(0xFFB56A8A), DeathRecapView(u: u, recap: widget.controller.recap!)),
+                ],
+              ]),
+            ),
+            SizedBox(height: 14 * u),
             Opacity(
               opacity: _iv(0.45, 0.8),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -303,6 +370,7 @@ class _EndOverlayState extends State<_EndOverlay> with SingleTickerProviderState
               ]),
             ),
           ],
+        ),
         ),
       ),
     );

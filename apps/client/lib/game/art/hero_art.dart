@@ -17,6 +17,7 @@ import 'art_kit.dart';
 import 'hero_looks.dart';
 import 'hero_rig.dart';
 import 'portrait_art.dart';
+import '../palette.dart';
 
 /// Mutable render state of one hero, reused every frame by the caller.
 class HeroVisual {
@@ -2641,16 +2642,40 @@ class HeroArt {
   }
 
   // ================================================================ ground / statuses
+  static final Map<int, Paint> _under = {};
+
+  /// Team colours of the ground ring (1 self, 2 ally, 3 enemy).
+  static int ringColor(int ring) =>
+      ring == 1 ? 0xFFF0DCA8 : (ring == 2 ? 0xFF4DB3FF : (TeamColors.enemy.value & 0xFFFFFFFF));
+
   static void _ring(Canvas c, double x, double y, int ring, double aim, double t, double sc) {
-    final col = ring == 1 ? 0xFFF0DCA8 : (ring == 2 ? 0xFF5E9EEA : 0xFFE2503E);
+    final col = ringColor(ring);
     final r = 25.0 * math.max(1.0, sc);
+    // Team underglow: who is who at a glance, mirror matches included.
+    final under = _under.putIfAbsent(
+        col,
+        () => Paint()
+          ..shader = rg(Offset.zero, 1, [
+            Color(withA(col, ring == 1 ? 0.30 : 0.42)),
+            Color(withA(col, ring == 1 ? 0.16 : 0.24)),
+            Color(withA(col, 0)),
+          ], const [
+            0,
+            0.62,
+            1
+          ]));
+    c.save();
+    c.translate(x, y + 3);
+    c.scale(r * 1.55, r * 1.05);
+    c.drawCircle(Offset.zero, 1, under);
+    c.restore();
     _s
       ..strokeWidth = 4.0
-      ..color = Color(withA(col, 0.08));
+      ..color = Color(withA(col, 0.14));
     c.drawCircle(Offset(x, y), r, _s);
     _s
-      ..strokeWidth = 1.15
-      ..color = Color(withA(col, ring == 1 ? 0.6 : 0.5));
+      ..strokeWidth = ring == 1 ? 1.4 : 2.2
+      ..color = Color(withA(col, ring == 1 ? 0.65 : 0.85));
     c.drawCircle(Offset(x, y), r, _s);
     if (ring == 1) {
       final ch = _chevron ??= Path()

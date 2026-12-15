@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:game_core/game_core.dart';
 
+import '../app/settings.dart';
 import '../audio/sound.dart';
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
@@ -11,18 +13,55 @@ import 'art/monster_art.dart';
 import 'art/prop_art.dart';
 import 'art/vfx.dart';
 import 'match_controller.dart';
+import 'palette.dart';
+import 'pings.dart';
 import 'portrait_cache.dart';
 
 /// Visible world height in world units (same on every device: fairness).
 const double kViewHeight = 640;
 
+/// Floating combat text. The fade is baked into the colour (a few alpha
+/// steps laid out lazily), so no layer is needed to draw it.
 class _FloatText {
-  final TextPainter tp;
+  final String text;
+  final Color color;
+  final double size;
+  final List<TextPainter?> steps = List.filled(_alphaSteps.length, null);
   double x;
   double y;
   double life;
   final double maxLife;
-  _FloatText(this.tp, this.x, this.y, this.life) : maxLife = life;
+  _FloatText(this.text, this.color, this.size, this.x, this.y, this.life) : maxLife = life;
+
+  static const List<double> _alphaSteps = [1, 0.8, 0.62, 0.46, 0.32, 0.18];
+
+  TextPainter painter(double alpha) {
+    var k = 0;
+    while (k < _alphaSteps.length - 1 && alpha < (_alphaSteps[k] + _alphaSteps[k + 1]) / 2) {
+      k++;
+    }
+    return steps[k] ??= _layout(_alphaSteps[k]);
+  }
+
+  TextPainter _layout(double a) => TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w900,
+            color: color.withOpacity(color.opacity * a),
+            shadows: [Shadow(color: Color.fromRGBO(0, 0, 0, 0.9 * a), blurRadius: 4, offset: const Offset(0, 1.5))],
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+}
+
+/// Edge marker of a hit from off-screen (angle from the hero, life 0..1).
+class _DmgDir {
+  final double angle;
+  double life = 1;
+  _DmgDir(this.angle);
 }
 
 class _Track {
@@ -57,6 +96,16 @@ class WorldRenderer implements EventListener, CastSink {
   double _fogR = 0;
   double _hurt = 0;
 
+  /// Hit-stop: the renderer's clock almost freezes for a few ms on big hits.
+  double _hitStop = 0;
+  final List<_DmgDir> _dmgDirs = [];
+  final Map<int, double> _myHitAt = {};
+  double _hapticAt = -1;
+  static final math.Random _rng = math.Random();
+
+  /// Camera lead toward the aim / move direction (world units).
+  double _leadX = 0, _leadY = 0;
+
   // camera
   double camX = 0;
   double camY = 0;
@@ -87,11 +136,21 @@ class WorldRenderer implements EventListener, CastSink {
   // ================================================================ update
 
   void update(double dt) {
-    time += dt;
-    vfx.update(dt);
+    final lowFx = Settings.graphics == 0;
+    EnvArt.lowQuality = lowFx;
+    VfxSystem.lowQuality = lowFx;
+    // Hit-stop: effects and animations nearly freeze for a few ms.
+    final rdt = _hitStop > 0 ? dt * 0.08 : dt;
+    if (_hitStop > 0) _hitStop -= dt;
+    time += rdt;
+    vfx.update(rdt);
+    for (var i = _dmgDirs.length - 1; i >= 0; i--) {
+      _dmgDirs[i].life -= dt * 1.4;
+      if (_dmgDirs[i].life <= 0) _dmgDirs.removeAt(i);
+    }
     for (var i = _propFx.length - 1; i >= 0; i--) {
       final f = _propFx[i];
-      f.age += dt;
+      f.age += rdt;
       if (f.age >= f.dur) _propFx.removeAt(i);
     }
     if (_hurt > 0) _hurt = math.max(0, _hurt - dt * 1.8);
@@ -165,7 +224,26 @@ class WorldRenderer implements EventListener, CastSink {
     final focus = _focus();
     if (focus != null) {
       final inp = c.input;
-      var tx = focus.$1, ty = focus.$2;
+      // Look ahead (~12 % of the view) toward the aim, else the movement,
+      // so enemies are not hidden under the thumbs.
+      var lx = 0.0, ly = 0.0;
+      if (s.alive) {
+        final aim = inp.top != null ? c.indicatorAim : null;
+        final ml = math.sqrt(inp.moveX * inp.moveX + inp.moveY * inp.moveY);
+        if (aim != null && (aim.$1 != 0 || aim.$2 != 0)) {
+          final l = math.sqrt(aim.$1 * aim.$1 + aim.$2 * aim.$2);
+          lx = aim.$1 / l;
+          ly = aim.$2 / l;
+        } else if (ml > 0.25) {
+          lx = inp.moveX / ml * math.min(1, ml);
+          ly = inp.moveY / ml * math.min(1, ml);
+        }
+      }
+      final lead = kViewHeight * Settings.zoomFactor * 0.12;
+      final lk = 1 - math.exp(-dt * 2.2);
+      _leadX += (lx * lead - _leadX) * lk;
+      _leadY += (ly * lead - _leadY) * lk;
+      var tx = focus.$1 + _leadX, ty = focus.$2 + _leadY;
       final look = inp.look;
       if (look != null) {
         tx = look.$1;
@@ -235,9 +313,10 @@ class WorldRenderer implements EventListener, CastSink {
       canvas.drawRect(Offset.zero & size, _paint..color = const Color(0xFF0E1A17));
       return;
     }
-    zoom = size.height / kViewHeight;
-    final sx = (math.Random().nextDouble() - 0.5) * vfx.shake;
-    final sy = (math.Random().nextDouble() - 0.5) * vfx.shake;
+    zoom = size.height / (kViewHeight * Settings.zoomFactor);
+    env.groundGain = 1.15;
+    final sx = (_rng.nextDouble() - 0.5) * vfx.shake;
+    final sy = (_rng.nextDouble() - 0.5) * vfx.shake;
     final cx = camX + sx, cy = camY + sy;
     final halfW = size.width / 2 / zoom, halfH = size.height / 2 / zoom;
     final view = Rect.fromLTRB(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
@@ -245,7 +324,8 @@ class WorldRenderer implements EventListener, CastSink {
       ..camX = camX
       ..camY = camY
       ..camHalfW = halfW
-      ..camHalfH = halfH;
+      ..camHalfH = halfH
+      ..viewZoom = zoom;
     final cull = view.inflate(160);
 
     canvas.save();
@@ -261,11 +341,20 @@ class WorldRenderer implements EventListener, CastSink {
     // Ground areas (telegraphs, trails, heals).
     for (final a in snap.areas) {
       if (!cull.contains(Offset(a.x, a.y))) continue;
+      final friendly = a.team == c.myTeam;
       VfxArt.drawArea(canvas, a.spell, a.x, a.y, a.radius,
           delayLeft: a.delay,
           remaining: a.remaining,
           time: time,
-          friendly: a.team == c.myTeam);
+          friendly: friendly);
+      // Enemy areas always get a red (orange) rim, whatever the hero colour.
+      if (!friendly && a.kind != AreaKind.smoke.index && a.radius > 0) {
+        final fade = clampD(a.remaining / 0.3, 0, 1);
+        _stroke
+          ..strokeWidth = 2.2
+          ..color = TeamColors.enemy.withOpacity(0.75 * fade);
+        canvas.drawCircle(Offset(a.x, a.y), a.radius + 2, _stroke);
+      }
     }
 
     // Areas revealed by a seer bloom.
@@ -311,13 +400,15 @@ class WorldRenderer implements EventListener, CastSink {
           grow: grow, fuse: snap.propFuse[pr.id] ?? 0, angle: pr.angle, seed: pr.id);
     }
 
-    // Loot.
+    // Loot: rarity beam + pulsing ground glow, then the item.
     for (final l in snap.loot) {
       if (!cull.contains(Offset(l.x, l.y))) continue;
+      _lootBeam(canvas, l);
       if (l.kind == LootDrop.fruit) {
         PropArt.paintFruit(canvas, l.x, l.y, time, seed: l.id);
       } else if (l.kind == LootDrop.echo) {
         env.drawEchoOrb(canvas, l.x, l.y, l.hero, time);
+        _echoMarker(canvas, l);
       } else if (l.kind == LootDrop.orb) {
         _drawAugOrb(canvas, l.x, l.y, l.index, l.id);
       } else {
@@ -387,8 +478,18 @@ class WorldRenderer implements EventListener, CastSink {
     // Projectiles.
     for (final p in s.projectiles) {
       if (!cull.contains(Offset(p.x, p.y))) continue;
+      if (p.team != c.myTeam) {
+        // enemy shots: red rim under the missile, whatever its colour
+        _stroke
+          ..strokeWidth = 2.4
+          ..color = TeamColors.enemy.withOpacity(0.85);
+        canvas.drawCircle(Offset(p.x, p.y), math.max(p.radius, 8) + 5, _stroke);
+      }
       VfxArt.drawProjectile(canvas, p.spell, p.x, p.y, math.atan2(p.dirY, p.dirX), time);
     }
+    _lastShots
+      ..clear()
+      ..addAll(s.projectiles.where((p) => p.team != c.myTeam));
 
     // Canopies and bushes over heroes.
     final self = _selfView;
@@ -436,6 +537,14 @@ class WorldRenderer implements EventListener, CastSink {
       _drawProbe(canvas, w);
     }
     if (s.alive && c.input.probeHeld && c.input.probeDragging) _drawProbeAim(canvas);
+    // Team pings.
+    for (final pg in c.pings) {
+      if (!cull.inflate(200).contains(Offset(pg.x, pg.y))) continue;
+      final age = c.time - pg.t;
+      Pings.ring(canvas, Offset(pg.x, pg.y), 70, pg.kind, age);
+      final fade = clampD((Pings.life - age) / 0.5, 0, 1);
+      Pings.badge(canvas, Offset(pg.x, pg.y - 70 - math.sin(age * 6) * 4), 18, pg.kind, alpha: fade);
+    }
     // Target markers (lock / selection under the drag / auto target).
     if (s.alive) _drawTargets(canvas);
     // Aim indicator.
@@ -463,19 +572,18 @@ class WorldRenderer implements EventListener, CastSink {
       }
     }
 
-    // Floating texts.
+    // Floating texts (alpha baked in the colour: no layer per text).
     for (final t in _texts) {
-      final a = clampD(t.life / t.maxLife * 1.6, 0, 1);
-      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(255, 255, 255, a));
-      t.tp.paint(canvas, Offset(t.x - t.tp.width / 2, t.y - t.tp.height / 2));
-      canvas.restore();
+      final tp = t.painter(clampD(t.life / t.maxLife * 1.6, 0, 1));
+      tp.paint(canvas, Offset(t.x - tp.width / 2, t.y - tp.height / 2));
     }
 
     _drawZone(canvas, view);
+    _drawFog(canvas, view);
     canvas.restore();
 
-    _drawFog(canvas, size);
     if (_hurt > 0) _drawHurt(canvas, size);
+    if (_dmgDirs.isNotEmpty) _drawDmgDirs(canvas, size);
   }
 
   // ---------------------------------------------------------------- heroes
@@ -525,8 +633,16 @@ class WorldRenderer implements EventListener, CastSink {
         hv.spawn = clampD(k, 0, 1);
       }
     }
+    final enemy = e.team != c.myTeam;
     if (v.has(PF.stealth)) hv.opacity = 0.42;
-    if (v.has(PF.inBush) && e.team == c.myTeam) hv.opacity = math.min(hv.opacity, 0.75);
+    if (v.has(PF.inBush) && !enemy) hv.opacity = math.min(hv.opacity, 0.75);
+    // Wind-up of a telegraphed spell: the caster flashes (and enemies show
+    // where it will go).
+    if (v.windingUp) {
+      hv.hitFlash = math.max(hv.hitFlash, 0.55 + 0.45 * math.sin(time * 38).abs());
+      if (enemy) _windupLine(canvas, v, e.hero);
+    }
+    if (enemy && v.has(PF.stealth)) _stealthShimmer(canvas, v);
     if (v.airborne) {
       // Thrown: ground shadow, hero lifted and slightly bigger.
       _paint
@@ -541,6 +657,55 @@ class WorldRenderer implements EventListener, CastSink {
       return;
     }
     HeroArt.paint(canvas, v.x, v.y, hv);
+  }
+
+  /// Enemy preparing a telegraphed spell: its line on the ground.
+  void _windupLine(Canvas canvas, PlayerView v, int hero) {
+    final h = Heroes.byIndex(hero);
+    final spell = switch (v.castSlot) {
+      1 => h.spell1,
+      2 => h.spell2,
+      3 => h.ultimate,
+      5 => h.spell3,
+      _ => null,
+    };
+    if (spell == null || spell.range <= 0) return;
+    final dx = math.cos(v.aim), dy = math.sin(v.aim);
+    final len = spell.aim == AimShape.line ? spell.range : math.min(spell.range, 420.0);
+    final hw = math.max(spell.radius, 14.0);
+    canvas.save();
+    canvas.translate(v.x, v.y);
+    canvas.rotate(math.atan2(dy, dx));
+    final r = RRect.fromRectAndRadius(Rect.fromLTWH(0, -hw, len, hw * 2), Radius.circular(hw));
+    _paint
+      ..shader = null
+      ..style = PaintingStyle.fill
+      ..color = TeamColors.enemy.withOpacity(0.16);
+    canvas.drawRRect(r, _paint);
+    _stroke
+      ..strokeWidth = 2
+      ..color = TeamColors.enemy.withOpacity(0.7);
+    canvas.drawRRect(r, _stroke);
+    canvas.restore();
+  }
+
+  /// A stealthed enemy close enough to be seen: heat-haze shimmer.
+  void _stealthShimmer(Canvas canvas, PlayerView v) {
+    final c0 = Offset(v.x, v.y - 22);
+    for (var k = 0; k < 3; k++) {
+      final a = time * (2.2 + k * 0.7) + k * 2.1;
+      _stroke
+        ..strokeWidth = 2.2 - k * 0.5
+        ..strokeCap = StrokeCap.round
+        ..color = Color.fromRGBO(200, 235, 255, 0.55 - k * 0.12);
+      canvas.drawArc(Rect.fromCenter(center: c0, width: 64 - k * 10, height: 84 - k * 12), a, 1.1, false, _stroke);
+    }
+    _stroke.strokeCap = StrokeCap.butt;
+    final t = (time * 1.6) % 1.0;
+    _stroke
+      ..strokeWidth = 1.5
+      ..color = Color.fromRGBO(220, 245, 255, 0.5 * (1 - t));
+    canvas.drawOval(Rect.fromCenter(center: Offset(v.x, v.y), width: 50 + t * 30, height: 22 + t * 12), _stroke);
   }
 
   void _drawReveal(Canvas canvas, RevealView z) {
@@ -668,6 +833,84 @@ class WorldRenderer implements EventListener, CastSink {
         math.pi * 2 * v.channelProgress, false, _stroke);
   }
 
+  /// When each echo was first seen (its owner's portrait shows for 20 s).
+  final Map<int, double> _echoSeen = {};
+
+  /// Echo of a fallen hero: their portrait above it for a while, and a blue
+  /// "RALLIER" marker when it is a teammate's (picking it up revives them).
+  void _echoMarker(Canvas canvas, LootView l) {
+    final seen = _echoSeen.putIfAbsent(l.id, () => c.time);
+    if (_echoSeen.length > 64) _echoSeen.remove(_echoSeen.keys.first);
+    final owner = l.owner >= 0 ? s.entry(l.owner) : null;
+    final ally = owner != null && owner.team == c.myTeam && l.owner != c.myId;
+    final bob = math.sin(time * 2.4 + l.id) * 3;
+    if (ally) {
+      final pulse = 0.5 + 0.5 * math.sin(time * 4);
+      _stroke
+        ..strokeWidth = 3
+        ..color = TeamColors.ally.withOpacity(0.55 + 0.35 * pulse);
+      canvas.drawCircle(Offset(l.x, l.y + 4), 34 + 4 * pulse, _stroke);
+      final tp = _label('RALLIER', 12, TeamColors.ally);
+      tp.paint(canvas, Offset(l.x - tp.width / 2, l.y - 82 + bob));
+    }
+    if (owner != null && (ally || c.time - seen < 20)) {
+      PortraitCache.medallion(canvas, Offset(l.x, l.y - 52 + bob), 12, owner.hero,
+          ally ? TeamColors.ally : (owner.team == c.myTeam ? TeamColors.self : TeamColors.enemy),
+          ringWidth: 2);
+    }
+  }
+
+  static final Map<int, Paint> _beamPaints = {};
+  static final Paint _beamGlow = Paint();
+
+  /// Light beam over a drop, coloured by rarity (orbs violet, echoes cyan).
+  void _lootBeam(Canvas canvas, LootView l) {
+    int col;
+    var tall = 1.0;
+    switch (l.kind) {
+      case LootDrop.item:
+        final it = l.index >= 0 && l.index < Items.all.length ? Items.byIndex(l.index) : null;
+        if (it == null) return;
+        if (it.isAugment) {
+          col = 0xFFFFC94D;
+          tall = 1.25;
+        } else {
+          col = switch (it.rarity) {
+            Rarity.common => 0xFFE8E8E8,
+            Rarity.rare => 0xFF5AB4FF,
+            Rarity.epic => 0xFFC77DFF,
+          };
+          tall = switch (it.rarity) { Rarity.common => 0.7, Rarity.rare => 1.0, Rarity.epic => 1.3 };
+        }
+      case LootDrop.orb:
+        col = 0xFFB46CFF;
+        tall = 0.9;
+      case LootDrop.echo:
+        col = 0xFF7FE3FF;
+        tall = 1.3;
+      default:
+        return;
+    }
+    final seed = l.id * 0.37;
+    final k = 0.5 + 0.5 * math.sin(time * 3 + seed);
+    final pulse = 1 + 0.3 * k; // gentle 1.3x pulse
+    // beam (cached unit gradient, scaled)
+    final beam = _beamPaints.putIfAbsent(
+        col,
+        () => Paint()
+          ..shader = ui.Gradient.linear(const Offset(0, 0), const Offset(0, -1),
+              [Color(col).withOpacity(0.42), Color(col).withOpacity(0.0)]));
+    final hgt = 120.0 * tall;
+    canvas.save();
+    canvas.translate(l.x, l.y + 4);
+    canvas.scale(1, hgt);
+    canvas.drawRect(Rect.fromLTWH(-7 * pulse, -1, 14 * pulse, 1), beam);
+    canvas.restore();
+    // ground glow
+    _beamGlow.color = Color(col).withOpacity(0.16 + 0.14 * k);
+    canvas.drawOval(Rect.fromCenter(center: Offset(l.x, l.y + 4), width: 34 * pulse, height: 14 * pulse), _beamGlow);
+  }
+
   /// Augment orb pile on the ground (violet, floating).
   void _drawAugOrb(Canvas canvas, double x, double y, int amount, int seed) {
     final n = amount.clamp(1, 3);
@@ -694,16 +937,19 @@ class WorldRenderer implements EventListener, CastSink {
     }
   }
 
+  static final Paint _telFill = Paint();
+  static final Paint _telEdge = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3;
+  static final Paint _telInner = Paint()..color = const Color.fromRGBO(255, 80, 40, 0.28);
+
   void _drawMonsterTelegraph(Canvas canvas, MonsterView m) {
     final def = m.def;
     final total = def.specialWindup <= 0 ? 1.0 : def.specialWindup;
     final prog = clampD(1 - m.specialWindup / total, 0, 1);
-    final fill = Paint()..color = Color.fromRGBO(255, 60, 40, 0.10 + 0.12 * prog);
-    final edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..color = Color.fromRGBO(255, 90, 60, 0.55 + 0.4 * prog);
-    final inner = Paint()..color = Color.fromRGBO(255, 80, 40, 0.28);
+    final fill = _telFill..color = Color.fromRGBO(255, 60, 40, 0.10 + 0.12 * prog);
+    final edge = _telEdge..color = Color.fromRGBO(255, 90, 60, 0.55 + 0.4 * prog);
+    final inner = _telInner;
     if (def.attack == MonsterAttack.ranged) {
       // Wyrm breath: cone toward the target point.
       final a = math.atan2(m.specialY - m.y, m.specialX - m.x);
@@ -731,12 +977,18 @@ class WorldRenderer implements EventListener, CastSink {
     }
   }
 
+  /// Monster bar: epics above with their name; small creatures get a slim
+  /// bar under their feet (never over the heroes' bars) and their name only
+  /// when targeted or fighting me.
   void _drawMonsterBar(Canvas canvas, MonsterView m) {
     final def = m.def;
     final epic = def.epic;
-    final w = epic ? 130.0 : (def.radius > 30 ? 66.0 : 50.0);
-    final h = epic ? 9.0 : 6.5;
-    final x = m.x - w / 2, y = m.y - def.radius - (epic ? 40 : 24);
+    final tagged = m.id + MatchController.monsterTag;
+    final focus = m.target == c.myId || c.lockedId == tagged || c.autoTargetId == tagged;
+    final w = epic ? 130.0 : (def.radius > 30 ? 60.0 : 46.0);
+    final h = epic ? 9.0 : 5.5;
+    final x = m.x - w / 2;
+    final y = epic ? m.y - def.radius - 40 : m.y + def.radius * 0.6 + 10;
     _paint.color = const Color(0xCC0B0F14);
     canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), const Radius.circular(4)), _paint);
@@ -745,10 +997,13 @@ class WorldRenderer implements EventListener, CastSink {
         RRect.fromRectAndRadius(
             Rect.fromLTWH(x, y, w * clampD(m.hp / m.maxHp, 0, 1), h), const Radius.circular(3)),
         _paint);
-    final tp = epic
-        ? _label(def.name.toUpperCase(), 13, const Color(0xFFFFC58A))
-        : _label(def.name, 10.5, const Color(0xFFF0D7A8), bold: false);
-    tp.paint(canvas, Offset(m.x - tp.width / 2, y - tp.height - 2));
+    if (epic) {
+      final tp = _label(def.name.toUpperCase(), 13, const Color(0xFFFFC58A));
+      tp.paint(canvas, Offset(m.x - tp.width / 2, y - tp.height - 2));
+    } else if (focus) {
+      final tp = _label(def.name, 10, const Color(0xFFF0D7A8), bold: false);
+      tp.paint(canvas, Offset(m.x - tp.width / 2, y + h + 2));
+    }
   }
 
   /// Jungle camp ground: trampled den with claw marks, and the respawn timer
@@ -822,6 +1077,13 @@ class WorldRenderer implements EventListener, CastSink {
     });
   }
 
+  static final Path _augGem = Path()
+    ..moveTo(4, -5)
+    ..lineTo(8, 0)
+    ..lineTo(4, 5)
+    ..lineTo(0, 0)
+    ..close();
+
   void _drawBars(Canvas canvas, PlayerView v) {
     if (!v.has(PF.alive)) return;
     final e = s.entry(v.id);
@@ -832,16 +1094,14 @@ class WorldRenderer implements EventListener, CastSink {
     final x = v.x - w / 2, y = v.y - 58;
     final maxHp = v.has(PF.downed) ? GameConfig.downedHp : v.maxHp;
     final total = maxHp + math.max(v.maxShield, v.shield);
-    _paint.color = const Color(0xCC0B0F14);
+    final team = isMe ? TeamColors.self : (ally ? TeamColors.ally : TeamColors.enemy);
+    _paint
+      ..shader = null
+      ..style = PaintingStyle.fill
+      ..color = const Color(0xCC0B0F14);
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), const Radius.circular(4)), _paint);
     final hpW = w * clampD(v.hp, 0, maxHp) / total;
-    _paint.color = v.has(PF.downed)
-        ? const Color(0xFFFF7A3D)
-        : isMe
-            ? const Color(0xFF5BE37D)
-            : ally
-                ? const Color(0xFF4DB3FF)
-                : const Color(0xFFFF4D5E);
+    _paint.color = v.has(PF.downed) ? TeamColors.downed : team;
     canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, hpW, h), const Radius.circular(3)), _paint);
     if (v.shield > 0) {
       final shW = w * clampD(v.shield, 0, total - maxHp) / total;
@@ -853,23 +1113,10 @@ class WorldRenderer implements EventListener, CastSink {
     final lc = Offset(x - pr - 5, y + h / 2 + 1);
     _paint.color = const Color(0xF01A1226);
     canvas.drawCircle(lc, pr + 1.5, _paint);
-    final img = PortraitCache.of(e.hero);
-    if (img != null) {
-      canvas.save();
-      canvas.clipPath(Path()..addOval(Rect.fromCircle(center: lc, radius: pr)));
-      canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          Rect.fromCircle(center: lc, radius: pr), PortraitCache.paint);
-      canvas.restore();
-    }
+    PortraitCache.drawRound(canvas, lc, pr, e.hero);
     _stroke
       ..strokeWidth = 2
-      ..color = v.flags2 & 3 != 0
-          ? const Color(0xFFFF9F43)
-          : isMe
-              ? const Color(0xFF5BE37D)
-              : ally
-                  ? const Color(0xFF4DB3FF)
-                  : const Color(0xFFFF4D5E);
+      ..color = v.flags2 & 3 != 0 ? const Color(0xFFFF9F43) : team;
     canvas.drawCircle(lc, pr + 0.5, _stroke);
     // level chip
     final lv = lc + const Offset(-pr * 0.72, pr * 0.72);
@@ -887,37 +1134,128 @@ class WorldRenderer implements EventListener, CastSink {
       final tx = x + w * k / total;
       canvas.drawRect(Rect.fromLTWH(tx, y, 1, h), _paint);
     }
+    var below = y + h + 2;
     // mana (self and allies)
     if ((isMe || ally) && !v.has(PF.downed)) {
       _paint.color = const Color(0xCC0B0F14);
       canvas.drawRect(Rect.fromLTWH(x - 1, y + h + 1, w + 2, 5), _paint);
       _paint.color = const Color(0xFF3D7BFF);
       canvas.drawRect(Rect.fromLTWH(x, y + h + 2, w * clampD(v.manaFrac, 0, 1), 3), _paint);
+      below += 5;
     }
+    // Burn / Chill stacks on enemies: three pips each under the bar.
+    if (!ally && (v.burn > 0 || v.chill > 0)) {
+      var px = x + 4.0;
+      for (final (n, col) in [(v.burn, const Color(0xFFFF8A3D)), (v.chill, const Color(0xFF8FE3FF))]) {
+        if (n <= 0) continue;
+        for (var k = 0; k < 3; k++) {
+          _paint.color = const Color(0xCC0B0F14);
+          canvas.drawCircle(Offset(px, below + 4), 3.6, _paint);
+          _paint.color = k < n ? col : const Color(0x33FFFFFF);
+          canvas.drawCircle(Offset(px, below + 4), 2.6, _paint);
+          px += 8;
+        }
+        px += 6;
+      }
+    }
+    var top = y - 2;
     if (!isMe) {
-      final tp = _label(e.name, 12, ally ? const Color(0xFFBFE6FF) : const Color(0xFFFFD6D6));
+      final tp = _label(e.name, 12, ally ? TeamColors.allyLight : TeamColors.enemyLight);
       tp.paint(canvas, Offset(v.x - tp.width / 2, y - tp.height - 2));
+      top = y - tp.height - 2;
       // augments carried: a juicy (and dangerous) target
       if (!ally && v.augCount > 0) {
         final at = _label('${v.augCount}', 11, const Color(0xFFFFC94D));
         final ax = v.x + tp.width / 2 + 6, ay = y - at.height / 2 - 2;
         _paint.color = const Color(0xFFFFC94D);
-        canvas.drawPath(
-            Path()
-              ..moveTo(ax + 4, ay - 5)
-              ..lineTo(ax + 8, ay)
-              ..lineTo(ax + 4, ay + 5)
-              ..lineTo(ax, ay)
-              ..close(),
-            _paint);
+        canvas.save();
+        canvas.translate(ax, ay);
+        canvas.drawPath(_augGem, _paint);
+        canvas.restore();
         at.paint(canvas, Offset(ax + 10, y - at.height - 2));
       }
     }
+    _statusBadge(canvas, v, isMe, Offset(v.x, top - 16));
     if (v.has(PF.downed)) {
       final tp = _label('À TERRE ${v.downedTimer.ceil()}s', 11, const Color(0xFFFFB27A));
       tp.paint(canvas, Offset(v.x - tp.width / 2, v.y + 34));
     }
   }
+
+  /// Big hard-CC icon above the head (stun, freeze, root, silence), with
+  /// the time left as a ring when known (own hero).
+  void _statusBadge(Canvas canvas, PlayerView v, bool isMe, Offset at) {
+    int kind;
+    if (v.has(PF.stunned)) {
+      kind = 0;
+    } else if (v.has(PF.frozen)) {
+      kind = 1;
+    } else if (v.has(PF.rooted)) {
+      kind = 2;
+    } else if (v.has(PF.silenced)) {
+      kind = 3;
+    } else {
+      return;
+    }
+    const r = 12.0;
+    const cols = [Color(0xFFFFD45C), Color(0xFF8FE3FF), Color(0xFF7CE08A), Color(0xFFC79BFF)];
+    final col = cols[kind];
+    _paint
+      ..shader = null
+      ..color = const Color(0xE60B0F14);
+    canvas.drawCircle(at, r + 2, _paint);
+    double? frac;
+    if (isMe) {
+      final me = s.predicted;
+      final left = switch (kind) {
+        0 => me.stunTimer,
+        1 => me.freezeTimer,
+        2 => me.rootTimer,
+        _ => me.silenceTimer,
+      };
+      final tot = _ccTotal[kind] = math.max(_ccTotal[kind] ?? 0, left);
+      frac = tot > 0 ? clampD(left / tot, 0, 1) : 0;
+      if (left <= 0) _ccTotal.remove(kind);
+    }
+    _stroke
+      ..strokeWidth = 2.4
+      ..color = col.withOpacity(frac == null ? 0.55 + 0.35 * math.sin(time * 8).abs() : 0.3);
+    canvas.drawCircle(at, r + 1, _stroke);
+    if (frac != null) {
+      _stroke.color = col;
+      canvas.drawArc(Rect.fromCircle(center: at, radius: r + 1), -math.pi / 2, math.pi * 2 * frac, false, _stroke);
+    }
+    _stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..color = col;
+    _paint.color = col;
+    switch (kind) {
+      case 0: // stun: three orbiting stars
+        for (var k = 0; k < 3; k++) {
+          final a = time * 5 + k * math.pi * 2 / 3;
+          final p = at + Offset(math.cos(a) * 6, math.sin(a) * 3.5);
+          canvas.drawCircle(p, 2.4, _paint);
+        }
+        canvas.drawCircle(at, 1.6, _paint);
+      case 1: // freeze: snowflake
+        for (var k = 0; k < 3; k++) {
+          final a = k * math.pi / 3;
+          final d = Offset(math.cos(a), math.sin(a)) * 7.5;
+          canvas.drawLine(at - d, at + d, _stroke);
+        }
+      case 2: // root: chain links
+        canvas.drawOval(Rect.fromCenter(center: at + const Offset(-3.5, 0), width: 9, height: 6), _stroke);
+        canvas.drawOval(Rect.fromCenter(center: at + const Offset(3.5, 0), width: 9, height: 6), _stroke);
+      default: // silence: crossed-out mouth
+        canvas.drawLine(at + const Offset(-6, 0), at + const Offset(6, 0), _stroke);
+        canvas.drawLine(at + const Offset(-5, -5), at + const Offset(5, 5), _stroke);
+    }
+    _stroke.strokeCap = StrokeCap.butt;
+  }
+
+  /// Longest remaining time seen per own CC kind (ring scale).
+  final Map<int, double> _ccTotal = {};
 
   // ---------------------------------------------------------------- tutorial
 
@@ -940,11 +1278,9 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.drawCircle(Offset(tx, ty), 64 + 10 * (1 - pulse), _paint);
     _paint.style = PaintingStyle.fill;
     final shaft = Rect.fromLTWH(tx - 10, ty - 140, 20, 140);
-    canvas.drawRect(
-        shaft,
-        Paint()
-          ..shader = ui.Gradient.linear(shaft.bottomCenter, shaft.topCenter,
-              [gold.withOpacity(0.45), gold.withOpacity(0)]));
+    _paint.shader = ui.Gradient.linear(shaft.bottomCenter, shaft.topCenter, [gold.withOpacity(0.45), gold.withOpacity(0)]);
+    canvas.drawRect(shaft, _paint);
+    _paint.shader = null;
     // arrow around the player when the target is far
     final sx = s.selfX, sy = s.selfY;
     final d = dist(sx, sy, tx, ty);
@@ -965,33 +1301,38 @@ class WorldRenderer implements EventListener, CastSink {
 
   // ---------------------------------------------------------------- aim
 
-  /// Wave front: a bright crescent across the direction plus a fading trail.
+  /// Wave front: a soft crescent across the direction plus a faint trail.
   void _drawProbe(Canvas canvas, ProbeView w) {
-    final col = w.mine ? const Color(0xFF8CF6FF) : const Color(0xFFFF7FA8);
+    final col = w.mine ? const Color(0xFF8CF6FF) : TeamColors.enemyLight;
     final h = Offset(w.x, w.y);
     final dir = Offset(w.dirX, w.dirY);
     final n = Offset(-w.dirY, w.dirX);
     _paint
       ..style = PaintingStyle.fill
-      ..shader = ui.Gradient.linear(h, h - dir * 520, [col.withOpacity(0.55), col.withOpacity(0)]);
+      ..shader = ui.Gradient.linear(h, h - dir * 380, [col.withOpacity(0.28), col.withOpacity(0)]);
     canvas.drawPath(
         Path()
-          ..moveTo(h.dx + n.dx * 34, h.dy + n.dy * 34)
-          ..lineTo(h.dx - n.dx * 34, h.dy - n.dy * 34)
-          ..lineTo(h.dx - dir.dx * 520, h.dy - dir.dy * 520)
+          ..moveTo(h.dx + n.dx * 30, h.dy + n.dy * 30)
+          ..lineTo(h.dx - n.dx * 30, h.dy - n.dy * 30)
+          ..lineTo(h.dx - dir.dx * 380, h.dy - dir.dy * 380)
           ..close(),
         _paint);
     _paint.shader = null;
     final a = math.atan2(w.dirY, w.dirX);
     _stroke
-      ..strokeWidth = 7
-      ..color = col.withOpacity(0.35);
+      ..strokeWidth = 9
+      ..strokeCap = StrokeCap.round
+      ..color = col.withOpacity(0.18);
     canvas.drawArc(Rect.fromCircle(center: h - dir * 60, radius: 150), a - 0.55, 1.1, false, _stroke);
     _stroke
-      ..strokeWidth = 3
-      ..color = const Color(0xE6FFFFFF);
-    canvas.drawArc(Rect.fromCircle(center: h - dir * 60, radius: 150), a - 0.45, 0.9, false, _stroke);
+      ..strokeWidth = 2.2
+      ..color = col.withOpacity(0.7);
+    canvas.drawArc(Rect.fromCircle(center: h - dir * 60, radius: 150), a - 0.42, 0.84, false, _stroke);
+    _stroke.strokeCap = StrokeCap.butt;
   }
+
+  /// Probe travel distance (the wave stops after this).
+  static const double _probeRange = 2200;
 
   void _drawProbeAim(Canvas canvas) {
     final i = c.input;
@@ -1001,16 +1342,18 @@ class WorldRenderer implements EventListener, CastSink {
     final o = Offset(s.selfX, s.selfY);
     _stroke
       ..strokeWidth = 4
-      ..color = const Color(0x997FE6FF);
-    for (var k = 0; k < 40; k++) {
-      final a = o + Offset(dx, dy) * (60.0 + k * 90);
+      ..color = i.probeCancel ? const Color(0x99FF4D5E) : const Color(0x997FE6FF);
+    for (var k = 60.0; k < _probeRange; k += 90) {
+      final a = o + Offset(dx, dy) * k;
       canvas.drawLine(a, a + Offset(dx, dy) * 50, _stroke);
     }
+    final end = o + Offset(dx, dy) * _probeRange;
+    canvas.drawLine(end - Offset(-dy, dx) * 26, end + Offset(-dy, dx) * 26, _stroke);
   }
 
   void _drawTargets(Canvas canvas) {
     final lock = c.targetPos(c.lockedId);
-    if (lock != null) _targetRing(canvas, lock, const Color(0xFFFF4D5E), locked: true);
+    if (lock != null) _targetRing(canvas, lock, TeamColors.enemy, locked: true);
     final sel = c.selectingId >= 0 && c.selectingId != c.lockedId ? c.targetPos(c.selectingId) : null;
     if (sel != null) {
       _targetRing(canvas, sel, const Color(0xFFFFD45C), locked: false);
@@ -1024,7 +1367,7 @@ class WorldRenderer implements EventListener, CastSink {
     if (auto != null && sel == null) {
       _stroke
         ..strokeWidth = 2
-        ..color = const Color(0x99FF6B6B);
+        ..color = TeamColors.enemy.withOpacity(0.6);
       final r = auto.$3 + 14;
       for (var k = 0; k < 4; k++) {
         final a = time * 1.5 + k * math.pi / 2;
@@ -1062,6 +1405,12 @@ class WorldRenderer implements EventListener, CastSink {
     }
   }
 
+  static final Paint _aimFill = Paint();
+  static final Paint _aimEdge = Paint()..style = PaintingStyle.stroke;
+  static final Paint _aimLine = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
   void _drawAim(Canvas canvas) {
     final aim = c.indicatorAim;
     if (aim == null) return;
@@ -1070,40 +1419,49 @@ class WorldRenderer implements EventListener, CastSink {
     final spell = me.spellFor(slot);
     final x = s.selfX, y = s.selfY;
     final cancel = c.input.cancelHover;
-    // Wild Rift style: cool blue indicators, red when about to cancel.
-    final base = cancel ? const Color(0xFFFF4D5E) : const Color(0xFF8FE3FF);
-    final pulse = 0.5 + 0.5 * math.sin(time * 6);
-    final edge = Paint()
-      ..color = base.withOpacity(0.9)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.5;
     final range = spell.range * me.rangeMul;
     final (ax, ay) = aim;
     final ang = math.atan2(ay, ax);
+    final aimLen = math.sqrt(ax * ax + ay * ay);
+    // Out of range (auto-aim on a far target): the spell will fall short.
+    final reach = spell.kind == SpellKind.melee ? spell.range + 60 : range + spell.radius * 0.5;
+    final lead = c.indicatorLead;
+    final beyond = spell.needsAim &&
+        spell.kind != SpellKind.dash &&
+        (spell.targetsPoint
+            ? aimLen > range + 2
+            : lead != null && dist(x, y, lead.$1, lead.$2) > reach + 30);
+    // Wild Rift style: cool blue indicators, red when out of range or about
+    // to cancel.
+    final base = cancel || beyond ? const Color(0xFFFF4D5E) : const Color(0xFF8FE3FF);
+    final pulse = 0.5 + 0.5 * math.sin(time * 6);
+    final edge = _aimEdge
+      ..color = base.withOpacity(0.9)
+      ..strokeWidth = 2.5;
+    final fill = _aimFill..shader = null;
 
     void rangeRing(double r) {
-      canvas.drawCircle(Offset(x, y), r, Paint()..color = base.withOpacity(0.05));
+      canvas.drawCircle(Offset(x, y), r, fill..color = base.withOpacity(0.05));
       canvas.drawCircle(
           Offset(x, y),
           r,
-          Paint()
+          _aimLine
             ..color = base.withOpacity(0.35)
-            ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6);
     }
 
     void impact(double tx, double ty, double r) {
+      fill.shader = ui.Gradient.radial(
+          Offset(tx, ty), r, [base.withOpacity(0.10), base.withOpacity(0.30 + 0.1 * pulse)], const [0.0, 1.0]);
+      canvas.drawCircle(Offset(tx, ty), r, fill);
+      fill.shader = null;
+      canvas.drawCircle(Offset(tx, ty), r, edge..strokeWidth = 3);
       canvas.drawCircle(
           Offset(tx, ty),
-          r,
-          Paint()
-            ..shader = ui.Gradient.radial(Offset(tx, ty), r,
-                [base.withOpacity(0.10), base.withOpacity(0.30 + 0.1 * pulse)], [0.0, 1.0]));
-      canvas.drawCircle(Offset(tx, ty), r, edge..strokeWidth = 3);
-      canvas.drawCircle(Offset(tx, ty), r * (0.35 + 0.65 * pulse), Paint()
-        ..color = base.withOpacity(0.25 * (1 - pulse))
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2);
+          r * (0.35 + 0.65 * pulse),
+          _aimLine
+            ..color = base.withOpacity(0.25 * (1 - pulse))
+            ..strokeWidth = 2);
     }
 
     switch (spell.aim) {
@@ -1118,18 +1476,14 @@ class WorldRenderer implements EventListener, CastSink {
         canvas.rotate(ang);
         final rect = Rect.fromLTWH(0, -hw, len, hw * 2);
         final r = RRect.fromRectAndRadius(rect, Radius.circular(hw));
-        canvas.drawRRect(
-            r,
-            Paint()
-              ..shader = ui.Gradient.linear(Offset.zero, Offset(len, 0),
-                  [base.withOpacity(0.05), base.withOpacity(0.32)]));
+        fill.shader = ui.Gradient.linear(Offset.zero, Offset(len, 0), [base.withOpacity(0.05), base.withOpacity(0.32)]);
+        canvas.drawRRect(r, fill);
+        fill.shader = null;
         canvas.drawRRect(r, edge..strokeWidth = 2.5);
         // travelling chevrons show the direction
-        final chev = Paint()
+        final chev = _aimLine
           ..color = base.withOpacity(0.55)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5
-          ..strokeCap = StrokeCap.round;
+          ..strokeWidth = 2.5;
         for (var k = 0; k < 3; k++) {
           final cx = ((time * 260 + k * len / 3) % len);
           final w = math.min(hw * 0.7, 12.0);
@@ -1137,9 +1491,8 @@ class WorldRenderer implements EventListener, CastSink {
           canvas.drawLine(Offset(cx - w, w), Offset(cx, 0), chev);
         }
         if (charge > 0) {
-          canvas.drawRRect(
-              RRect.fromRectAndRadius(Rect.fromLTWH(0, -hw, len * charge, hw * 2), Radius.circular(hw)),
-              Paint()..color = const Color(0xFFFFD45C).withOpacity(0.35));
+          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, -hw, len * charge, hw * 2), Radius.circular(hw)),
+              fill..color = const Color(0x59FFD45C));
         }
         canvas.restore();
         final ex = x + math.cos(ang) * len, ey = y + math.sin(ang) * len;
@@ -1152,17 +1505,25 @@ class WorldRenderer implements EventListener, CastSink {
             ..lineTo(ex + math.cos(ang + 2.4) * (hw + 8), ey + math.sin(ang + 2.4) * (hw + 8))
             ..lineTo(ex + math.cos(ang - 2.4) * (hw + 8), ey + math.sin(ang - 2.4) * (hw + 8))
             ..close();
-          canvas.drawPath(arrow, Paint()..color = base.withOpacity(0.85));
+          canvas.drawPath(arrow, fill..color = base.withOpacity(0.85));
         }
       case AimShape.circle:
         rangeRing(range);
-        final tx = x + ax, ty = y + ay;
-        canvas.drawLine(Offset(x, y), Offset(tx, ty),
-            Paint()
+        // the impact is where the spell lands (clamped to the range)
+        final k = aimLen > range && aimLen > 0 ? range / aimLen : 1.0;
+        final tx = x + ax * k, ty = y + ay * k;
+        canvas.drawLine(
+            Offset(x, y),
+            Offset(tx, ty),
+            _aimLine
               ..color = base.withOpacity(0.35)
               ..strokeWidth = 2);
         final rr = spell.kind == SpellKind.blink ? 30.0 : math.max(spell.radius, 30.0);
         impact(tx, ty, rr);
+        if (beyond) {
+          // where it was meant to go
+          _drawDashedCircle(canvas, x + ax, y + ay, rr, base.withOpacity(0.5));
+        }
       case AimShape.cone:
         final r = spell.kind == SpellKind.melee ? spell.range + 20 : range;
         rangeRing(r);
@@ -1171,26 +1532,56 @@ class WorldRenderer implements EventListener, CastSink {
           ..moveTo(x, y)
           ..arcTo(rect, ang - spell.angle / 2, spell.angle, false)
           ..close();
-        canvas.drawPath(
-            p,
-            Paint()
-              ..shader = ui.Gradient.radial(Offset(x, y), r,
-                  [base.withOpacity(0.06), base.withOpacity(0.30 + 0.08 * pulse)]));
+        fill.shader =
+            ui.Gradient.radial(Offset(x, y), r, [base.withOpacity(0.06), base.withOpacity(0.30 + 0.08 * pulse)]);
+        canvas.drawPath(p, fill);
+        fill.shader = null;
         canvas.drawPath(p, edge..strokeWidth = 2.5);
       case AimShape.wall:
         rangeRing(range);
-        final tx = x + ax, ty = y + ay;
+        final k = aimLen > range && aimLen > 0 ? range / aimLen : 1.0;
+        final tx = x + ax * k, ty = y + ay * k;
         final px = -math.sin(ang), py = math.cos(ang);
         final half = spell.length / 2;
-        canvas.drawLine(Offset(tx - px * half, ty - py * half), Offset(tx + px * half, ty + py * half),
-            Paint()
+        canvas.drawLine(
+            Offset(tx - px * half, ty - py * half),
+            Offset(tx + px * half, ty + py * half),
+            _aimLine
               ..color = base.withOpacity(0.45)
-              ..strokeWidth = spell.radius * 2
-              ..strokeCap = StrokeCap.round);
+              ..strokeWidth = spell.radius * 2);
         canvas.drawLine(Offset(tx - px * half, ty - py * half), Offset(tx + px * half, ty + py * half),
             edge..strokeWidth = 2);
       case AimShape.self:
         impact(x, y, math.max(spell.radius, 60.0));
+    }
+
+    // Auto-aim lead: where the shot is aimed ahead of a moving target.
+    if (lead != null && spell.speed > 0 && !cancel) {
+      final (tx, ty, px, py) = lead;
+      if (dist2(tx, ty, px, py) > 14 * 14) {
+        _aimLine
+          ..color = const Color(0xB3FFE08A)
+          ..strokeWidth = 2;
+        final d = dist(tx, ty, px, py);
+        final ux = (px - tx) / d, uy = (py - ty) / d;
+        for (var k = 0.0; k < d - 6; k += 14) {
+          final e = math.min(d - 6, k + 7);
+          canvas.drawLine(Offset(tx + ux * k, ty + uy * k), Offset(tx + ux * e, ty + uy * e), _aimLine);
+        }
+        canvas.drawCircle(Offset(px, py), 7, _aimLine);
+        canvas.drawCircle(Offset(px, py), 2.5, fill..color = const Color(0xFFFFE08A));
+      }
+    }
+  }
+
+  void _drawDashedCircle(Canvas canvas, double x, double y, double r, Color color) {
+    _aimLine
+      ..color = color
+      ..strokeWidth = 2;
+    const seg = 16;
+    final rect = Rect.fromCircle(center: Offset(x, y), radius: r);
+    for (var i = 0; i < seg; i++) {
+      canvas.drawArc(rect, i * math.pi * 2 / seg, math.pi / seg, false, _aimLine);
     }
   }
 
@@ -1229,8 +1620,10 @@ class WorldRenderer implements EventListener, CastSink {
 
   /// Fog of war: dark everywhere except the vision of the team (own hero,
   /// allies, own reveal zones). Panning the camera shows the dark map.
-  void _drawFog(Canvas canvas, Size size) {
-    final srcs = <(double, double, double)>[];
+  /// Drawn in world space: one radial gradient for a single source, else a
+  /// small image of the union of the holes refreshed at ~18 Hz.
+  void _drawFog(Canvas canvas, Rect view) {
+    final srcs = _fogSrcs..clear();
     if (s.alive) {
       srcs.add((s.selfX, s.selfY, _fogR));
     } else {
@@ -1250,87 +1643,127 @@ class WorldRenderer implements EventListener, CastSink {
         srcs.add((r.x, r.y, r.r));
       }
     }
-    Offset scr(double x, double y) =>
-        Offset(size.width / 2 + (x - camX) * zoom, size.height / 2 + (y - camY) * zoom);
-    final screen = Offset.zero & size;
-    // Sources whose light reaches the screen.
-    final onScreen = [
-      for (final f in srcs)
-        if (Rect.fromCircle(center: scr(f.$1, f.$2), radius: f.$3 * zoom * 1.08).overlaps(screen)) f
-    ];
-    if (onScreen.isEmpty) {
-      canvas.drawRect(screen, _paint..color = _fogDark);
+    final area = view.inflate(60);
+    srcs.removeWhere((f) => !Rect.fromCircle(center: Offset(f.$1, f.$2), radius: f.$3 * 1.08).overlaps(area));
+    if (srcs.isEmpty) {
+      canvas.drawRect(area, _paint..color = _fogDark);
       return;
     }
-    if (onScreen.length == 1) {
-      // Fast path: one radial gradient, no offscreen layer.
-      final f = onScreen.first;
-      final center = scr(f.$1, f.$2);
-      final shader = ui.Gradient.radial(center, f.$3 * zoom * 1.08, const [
-        Color(0x00060A10),
-        Color(0x00060A10),
-        Color(0xB0060A10),
-        _fogDark,
-      ], const [
-        0,
-        0.80,
-        0.93,
-        1.0
-      ]);
-      canvas.drawRect(screen, Paint()..shader = shader);
+    if (srcs.length == 1) {
+      // Fast path: one radial gradient, no offscreen work.
+      final f = srcs.first;
+      _fogPaint.shader = ui.Gradient.radial(Offset(f.$1, f.$2), f.$3 * 1.08, _fogStops, _fogPos);
+      canvas.drawRect(area, _fogPaint);
+      _fogPaint.shader = null;
       return;
     }
-    canvas.saveLayer(screen, Paint());
-    canvas.drawRect(screen, Paint()..color = _fogDark);
-    final hole = Paint()..blendMode = BlendMode.dstOut;
-    for (final f in onScreen) {
-      final center = scr(f.$1, f.$2);
-      final r = f.$3 * zoom * 1.08;
-      hole.shader = ui.Gradient.radial(center, r, const [
-        Color(0xFF000000),
-        Color(0xFF000000),
-        Color(0x30000000),
-        Color(0x00000000),
-      ], const [
-        0,
-        0.80,
-        0.93,
-        1.0
-      ]);
-      canvas.drawCircle(center, r, hole);
+    final img = _fogImg;
+    if (img == null ||
+        c.time - _fogAt > 1 / 18 ||
+        _fogAt > c.time ||
+        !_fogRect.contains(area.topLeft) ||
+        !_fogRect.contains(area.bottomRight)) {
+      _bakeFog(view.inflate(view.height * 0.18), srcs);
     }
-    canvas.restore();
+    final fi = _fogImg!;
+    canvas.drawImageRect(fi, Rect.fromLTWH(0, 0, fi.width.toDouble(), fi.height.toDouble()), _fogRect, _fogPaint);
   }
 
-  static const _fogDark = Color(0xC4060A10);
+  final List<(double, double, double)> _fogSrcs = [];
+  final Paint _fogPaint = Paint()..filterQuality = FilterQuality.low;
+  ui.Image? _fogImg;
+  Rect _fogRect = Rect.zero;
+  double _fogAt = -1;
+
+  /// Fog image resolution (pixels per world unit): the edges are soft
+  /// anyway, bilinear scaling hides it.
+  static const double _fogRes = 0.2;
+  static const List<Color> _fogStops = [Color(0x00060A10), Color(0x00060A10), Color(0x88060A10), _fogDark];
+  static const List<double> _fogPos = [0, 0.80, 0.93, 1.0];
+  static const List<Color> _holeStops = [Color(0xFF000000), Color(0xFF000000), Color(0x30000000), Color(0x00000000)];
+
+  void _bakeFog(Rect rect, List<(double, double, double)> srcs) {
+    final w = math.max(8, (rect.width * _fogRes).ceil()), h = math.max(8, (rect.height * _fogRes).ceil());
+    final rec = ui.PictureRecorder();
+    final cv = Canvas(rec);
+    cv.scale(_fogRes);
+    cv.translate(-rect.left, -rect.top);
+    cv.drawRect(rect, Paint()..color = _fogDark);
+    final hole = Paint()..blendMode = BlendMode.dstOut;
+    for (final f in srcs) {
+      final r = f.$3 * 1.08;
+      hole.shader = ui.Gradient.radial(Offset(f.$1, f.$2), r, _holeStops, _fogPos);
+      cv.drawCircle(Offset(f.$1, f.$2), r, hole);
+    }
+    _fogImg?.dispose();
+    _fogImg = rec.endRecording().toImageSync(w, h);
+    _fogRect = Rect.fromLTWH(rect.left, rect.top, w / _fogRes, h / _fogRes);
+    _fogAt = c.time;
+  }
+
+  static const _fogDark = Color(0x99060A10);
+
+  /// Red marks at the screen edge toward hits from off-screen.
+  void _drawDmgDirs(Canvas canvas, Size size) {
+    final hx = size.width / 2 + (s.selfX - camX) * zoom, hy = size.height / 2 + (s.selfY - camY) * zoom;
+    final inset = Rect.fromLTRB(34, 34, size.width - 34, size.height - 34);
+    for (final d in _dmgDirs) {
+      final dx = math.cos(d.angle), dy = math.sin(d.angle);
+      // ray from the hero to the inset screen edge
+      var t = double.infinity;
+      if (dx > 1e-4) t = math.min(t, (inset.right - hx) / dx);
+      if (dx < -1e-4) t = math.min(t, (inset.left - hx) / dx);
+      if (dy > 1e-4) t = math.min(t, (inset.bottom - hy) / dy);
+      if (dy < -1e-4) t = math.min(t, (inset.top - hy) / dy);
+      if (!t.isFinite || t <= 0) continue;
+      final p = Offset(hx + dx * t, hy + dy * t);
+      final a = clampD(d.life, 0, 1);
+      canvas.save();
+      canvas.translate(p.dx, p.dy);
+      canvas.rotate(d.angle);
+      _paint
+        ..shader = null
+        ..style = PaintingStyle.fill
+        ..color = Color.fromRGBO(255, 40, 50, 0.35 * a)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+      canvas.drawOval(const Rect.fromLTWH(-14, -46, 28, 92), _paint);
+      _paint
+        ..maskFilter = null
+        ..color = Color.fromRGBO(255, 70, 80, 0.9 * a);
+      canvas.drawPath(_dmgChevron, _paint);
+      canvas.restore();
+    }
+  }
+
+  static final Path _dmgChevron = Path()
+    ..moveTo(14, 0)
+    ..quadraticBezierTo(2, -26, -8, -38)
+    ..lineTo(-2, -38)
+    ..quadraticBezierTo(8, -24, 20, 0)
+    ..quadraticBezierTo(8, 24, -2, 38)
+    ..lineTo(-8, 38)
+    ..quadraticBezierTo(2, 26, 14, 0)
+    ..close();
+
+  /// Damage vignette: one cached gradient per screen size, faded with the
+  /// paint alpha.
+  final Paint _hurtPaint = Paint();
+  Size _hurtSize = Size.zero;
 
   void _drawHurt(Canvas canvas, Size size) {
-    final shader = ui.Gradient.radial(size.center(Offset.zero), size.longestSide * 0.6, [
-      const Color(0x00FF0000),
-      Color.fromRGBO(200, 0, 20, 0.45 * _hurt),
-    ], const [
-      0.55,
-      1
-    ]);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+    if (size != _hurtSize) {
+      _hurtSize = size;
+      _hurtPaint.shader = ui.Gradient.radial(size.center(Offset.zero), size.longestSide * 0.6,
+          const [Color(0x00FF0000), Color.fromRGBO(200, 0, 20, 0.45)], const [0.55, 1]);
+    }
+    _hurtPaint.color = Color.fromRGBO(255, 255, 255, clampD(_hurt, 0, 1));
+    canvas.drawRect(Offset.zero & size, _hurtPaint);
   }
 
   // ================================================================ events
 
   void _float(String text, double x, double y, Color color, {double size = 18, double life = 0.9}) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontSize: size,
-          fontWeight: FontWeight.w900,
-          color: color,
-          shadows: const [Shadow(color: Color(0xE6000000), blurRadius: 4, offset: Offset(0, 1.5))],
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    _texts.add(_FloatText(tp, x + (math.Random().nextDouble() - 0.5) * 24, y - 40, life));
+    _texts.add(_FloatText(text, color, size, x + (_rng.nextDouble() - 0.5) * 24, y - 40, life));
     if (_texts.length > 40) _texts.removeAt(0);
   }
 
@@ -1346,7 +1779,18 @@ class WorldRenderer implements EventListener, CastSink {
           _hurt = math.min(1, _hurt + e.value / 250);
           vfx.shake = math.max(vfx.shake, 3);
           _float('-${e.value.round()}', e.x, e.y, const Color(0xFFFF6B6B), size: 16);
+          if (e.value >= 8) {
+            _haptic(false);
+            _hitFrom(e);
+          }
         } else if (e.b == my || s.entry(e.b)?.team == c.myTeam) {
+          if (e.b == my) {
+            _myHitAt[e.a] = time;
+            // Stun applied by me: a short hit-stop.
+            if (e.extra >= 0 && e.extra < Spells.all.length && Spells.byIndex(e.extra).effect == StatusEffect.stun) {
+              _stop(0.05);
+            }
+          }
           final big = e.value >= 150;
           _float('${e.value.round()}', e.x, e.y,
               e.extra == -2 ? const Color(0xFFFF9F43) : (big ? const Color(0xFFFFD45C) : const Color(0xFFFFFFFF)),
@@ -1370,9 +1814,11 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.meteor:
         vfx.onMeteor(e.x, e.y);
       case EventType.ignite:
+        if (_mine(e.a)) _stop(0.045);
         vfx.onIgnite(e.x, e.y);
         _float('EMBRASEMENT', e.x, e.y - 10, const Color(0xFFFF8A3D), size: 14, life: 1.1);
       case EventType.freeze:
+        if (_mine(e.a)) _stop(0.05);
         vfx.onFreeze(e.x, e.y);
         _float('GELÉ', e.x, e.y - 10, const Color(0xFF9BE8FF), size: 14, life: 1.1);
       case EventType.markDetonate:
@@ -1391,6 +1837,10 @@ class WorldRenderer implements EventListener, CastSink {
         if (e.a != my) _blink(e.x, e.y, e.x2, e.y2);
       case EventType.downed:
         vfx.shake = math.max(vfx.shake, 4);
+        if (e.b == my && e.a != my) {
+          _stop(0.05);
+          _haptic(true);
+        }
       case EventType.revived:
         vfx.onRevive(e.x, e.y);
       case EventType.eliminated:
@@ -1400,7 +1850,11 @@ class WorldRenderer implements EventListener, CastSink {
           _corpses.add(_Corpse(victim.hero, e.x, e.y, _aims[e.a] ?? 0,
               e.a == my ? 1 : (victim.team == c.myTeam ? 2 : 3)));
         }
-        if (e.b == my) _float('ÉLIMINATION', e.x, e.y - 20, const Color(0xFFFFD45C), size: 20, life: 1.4);
+        if (e.b == my && e.a != my) {
+          _float('ÉLIMINATION', e.x, e.y - 20, const Color(0xFFFFD45C), size: 20, life: 1.4);
+          _stop(0.06);
+          _haptic(true);
+        }
       case EventType.pickup:
         final rarity = e.extra >= 0 && e.extra < Items.all.length ? Items.byIndex(e.extra).rarity.index : 0;
         vfx.onPickup(e.x, e.y, rarity);
@@ -1422,9 +1876,12 @@ class WorldRenderer implements EventListener, CastSink {
         _float('PIÉGÉ', e.x, e.y - 30, const Color(0xFFF08CC0), size: 16, life: 1.2);
       case EventType.crit:
         if (e.b == my || e.a == my) {
-          _float(e.extra == 1 ? 'BRUT !' : 'CRITIQUE !', e.x, e.y - 34,
-              e.extra == 1 ? const Color(0xFFFFFFFF) : const Color(0xFFFFB020),
-              size: 15, life: 1.0);
+          final (label, col) = switch (e.extra) {
+            1 => ('BRUT !', const Color(0xFFFFFFFF)),
+            2 => ('DANS LE DOS !', const Color(0xFFE08CFF)),
+            _ => ('CRITIQUE !', const Color(0xFFFFB020)),
+          };
+          _float(label, e.x, e.y - 34, col, size: e.extra == 2 ? 16 : 15, life: 1.0);
         }
       case EventType.monsterHit:
         for (final m in s.monsters) {
@@ -1468,7 +1925,13 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onScan(e.x, e.y, 120);
       case EventType.lastStand:
         vfx.onPickup(e.x, e.y, 2);
-        if (e.a == my) _float('DERNIER SOUFFLE', e.x, e.y - 50, const Color(0xFFFFC94D), size: 18, life: 2);
+        if (e.a == my) {
+          final sw = MatchController.secondWind(s.predicted);
+          _float(sw ? 'SECOND SOUFFLE' : 'DERNIER SOUFFLE', e.x, e.y - 50,
+              sw ? const Color(0xFF7FE3FF) : const Color(0xFFFFC94D),
+              size: 18, life: 2);
+          if (sw) _stop(0.06);
+        }
       case EventType.propBurst:
         final type = e.extra;
         _propFx.add(_PropFx(type, e.x, e.y, e.value, type == 2 ? 0.9 : (type == 3 ? 0.6 : 0.55)));
@@ -1488,8 +1951,71 @@ class WorldRenderer implements EventListener, CastSink {
         if (e.a == my) _float('FRUIT DE SÈVE', e.x, e.y - 40, const Color(0xFFFFC46B), size: 14, life: 1.2);
       case EventType.probeCast:
         if (e.a == my) _float('SONDE', e.x, e.y - 46, const Color(0xFF8CF6FF), size: 14, life: 1.0);
+      case EventType.ccResisted:
+        _float('RÉSISTE', e.x, e.y - 44, const Color(0xFFE8F1FF), size: 14, life: 1.0);
+      case EventType.teamPing:
+        break; // pings are kept by the controller (world + minimap markers)
     }
   }
+
+  /// Did I hit [target] in the last half second (passive procs are mine)?
+  bool _mine(int target) {
+    final t = _myHitAt[target];
+    return t != null && time - t < 0.5;
+  }
+
+  void _stop(double seconds) => _hitStop = math.max(_hitStop, seconds);
+
+  void _haptic(bool strong) {
+    if (!Settings.haptics) return;
+    if (!strong && c.time - _hapticAt < 0.25) return;
+    _hapticAt = c.time;
+    if (strong) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.lightImpact();
+    }
+  }
+
+  /// Hit by someone off-screen: mark the screen edge toward them (their
+  /// position when seen, else the direction of the missile that hit).
+  void _hitFrom(GameEvent e) {
+    double? sx, sy;
+    for (final v in s.views) {
+      if (v.id == e.b && e.b != c.myId) {
+        sx = v.x;
+        sy = v.y;
+        break;
+      }
+    }
+    final mx = s.selfX, my = s.selfY;
+    double? angle;
+    if (sx != null && sy != null) {
+      final halfW = c.camHalfW, halfH = c.camHalfH;
+      final onScreen = (sx - camX).abs() < halfW * 0.92 && (sy - camY).abs() < halfH * 0.92;
+      if (onScreen) return;
+      angle = math.atan2(sy - my, sx - mx);
+    } else {
+      for (final p in _lastShots) {
+        if (p.team == c.myTeam || p.spell != e.extra) continue;
+        if (dist2(p.x, p.y, mx, my) > 160 * 160) continue;
+        angle = math.atan2(-p.dirY, -p.dirX);
+        break;
+      }
+    }
+    if (angle == null) return;
+    for (final d in _dmgDirs) {
+      if ((d.angle - angle).abs() < 0.3) {
+        d.life = 1;
+        return;
+      }
+    }
+    _dmgDirs.add(_DmgDir(angle));
+    if (_dmgDirs.length > 4) _dmgDirs.removeAt(0);
+  }
+
+  /// Enemy projectiles of the previous frame (direction of off-screen hits).
+  final List<ProjectileView> _lastShots = [];
 
   /// Sound for a game event (positional unless it concerns the local player).
   void _sfx(GameEvent e, MatchController c) {
@@ -1506,7 +2032,18 @@ class WorldRenderer implements EventListener, CastSink {
           snd.play(Sfx.heal, volume: 0.5, x: x, y: y, minGapMs: 500);
         }
       case EventType.cast:
-        if (!mine) snd.cast(e.extra, x: e.x, y: e.y);
+        if (!mine) {
+          snd.cast(e.extra, x: e.x, y: e.y);
+          // Ultimates nearby: a distinct warning for enemies, a chime for allies.
+          if (snd.elementOf(e.extra).$2) {
+            if (ally) {
+              snd.play(Sfx.ultAlly, volume: 0.55, x: e.x, y: e.y, minGapMs: 400);
+            } else {
+              snd.play(Sfx.ultEnemy, volume: 1, x: e.x, y: e.y, minGapMs: 300);
+              if (dist2(e.x, e.y, s.selfX, s.selfY) < 900 * 900) _haptic(false);
+            }
+          }
+        }
       case EventType.hit:
         snd.hit(e.extra, x: x, y: y, volume: mine ? 0.95 : 0.7);
       case EventType.explosion:

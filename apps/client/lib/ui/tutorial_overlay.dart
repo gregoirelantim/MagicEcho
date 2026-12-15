@@ -23,8 +23,8 @@ class TutorialOverlay extends StatelessWidget {
       valueListenable: t.step,
       builder: (context, i, _) {
         if (i < 0) return const SizedBox.shrink();
-        if (t.finished) return _done(context, u);
-        final st = TutorialDirector.steps[i];
+        if (t.finished) return _done(context, u, t.chapter);
+        final st = t.list[i];
         return Stack(children: [
           // pulsing ring on the control to use
           if (st.highlight != TutHighlight.none)
@@ -45,7 +45,7 @@ class TutorialOverlay extends StatelessWidget {
   }
 
   Widget _card(BuildContext context, TutorialDirector t, TutStep st, int i, double u) {
-    final n = TutorialDirector.steps.length;
+    final n = t.list.length;
     return Container(
       width: math.min(470 * u, MediaQuery.of(context).size.width * 0.5),
       padding: EdgeInsets.fromLTRB(14 * u, 9 * u, 14 * u, 10 * u),
@@ -57,7 +57,7 @@ class TutorialOverlay extends StatelessWidget {
       ),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('TUTORIEL · ${i + 1}/$n',
+          Text('${t.chapter == 2 ? 'TUTORIEL AVANCÉ' : 'TUTORIEL'} · ${i + 1}/$n',
               style: TextStyle(fontSize: 8.5 * u, letterSpacing: 2, color: const Color(0xFFC9A86A), fontWeight: FontWeight.w800)),
           const Spacer(),
           GestureDetector(
@@ -96,7 +96,7 @@ class TutorialOverlay extends StatelessWidget {
     );
   }
 
-  Widget _done(BuildContext context, double u) {
+  Widget _done(BuildContext context, double u, int chapter) {
     if (!Settings.tutorialDone) {
       Settings.tutorialDone = true;
       Settings.save();
@@ -105,11 +105,11 @@ class TutorialOverlay extends StatelessWidget {
       color: const Color(0xB3000000),
       alignment: Alignment.center,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('TUTORIEL TERMINÉ',
+        Text(chapter == 2 ? 'TUTORIEL AVANCÉ TERMINÉ' : 'TUTORIEL TERMINÉ',
             style: TextStyle(
                 fontSize: 30 * u, fontWeight: FontWeight.w900, letterSpacing: 4, color: const Color(0xFFE9D3A0))),
         SizedBox(height: 6 * u),
-        Text("Tu connais les bases. L'arène t'attend.",
+        Text(chapter == 2 ? "Tu connais les secrets de l'arène. À toi de jouer !" : "Tu connais les bases. L'arène t'attend.",
             style: TextStyle(fontSize: 13 * u, color: MagicColors.textDim)),
         SizedBox(height: 18 * u),
         MagicButton(label: 'RETOUR AU MENU', onTap: onExit, height: 42 * u),
@@ -148,6 +148,12 @@ class _HighlightPainter extends CustomPainter {
         }
       case TutHighlight.interact:
         if (c.interaction != 0) pts.add((l.interact, 32 * u));
+      case TutHighlight.upgrade:
+        for (final slot in const [3, 1, 2, 5]) {
+          if (c.me.canRankUp(slot)) pts.add((l.upgradeOf(slot), 11 * l.bu));
+        }
+      case TutHighlight.probe:
+        pts.add((l.probe, l.probeR));
     }
     final t = c.time;
     final pulse = 0.5 + 0.5 * math.sin(t * 5);

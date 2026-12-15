@@ -1263,7 +1263,26 @@ class ItemIcons {
         'aug_vision' => 0xFFF2DC9A,
         'aug_crit' => 0xFFFF2E64,
         'aug_hunter' => 0xFFFF8A2A,
+        // signature augments: the hero's colour; relics: their theme
+        'sig_pyra' => 0xFFFF7A30,
+        'sig_glacius' => 0xFF8FE3FF,
+        'sig_sylve' => 0xFF7CE05A,
+        'sig_umbra' => 0xFFB262FF,
+        'sig_brann' => 0xFF5CF2E6,
+        'sig_kael' => 0xFFFFD45C,
+        'sig_vesper' => 0xFFF08CC0,
+        'relic_hunter' => 0xFFFF8A2A,
+        'relic_watcher' => 0xFFF2DC9A,
+        'relic_second_wind' => 0xFFFF5A7A,
         _ => 0xFF5CF2E6,
+      };
+
+  /// Glyph drawn for augments without their own (relics reuse a close one).
+  static String _glyphOf(String id) => switch (id) {
+        'relic_hunter' => 'aug_hunter',
+        'relic_watcher' => 'aug_vision',
+        'relic_second_wind' => 'aug_vitality',
+        _ => id,
       };
 
   static void _augment(Canvas c, String id) {
@@ -1319,7 +1338,7 @@ class ItemIcons {
     _glow(c, 50, 52, 26, core, 0.45);
     c.save();
     c.clipPath(coreP);
-    _augGlyph(c, id, core);
+    _augGlyph(c, _glyphOf(id), core);
     c.restore();
     Fx.flare(c, 35, 25, 7, lightC(core, 0.6) & 0xFFFFFF, 0.75, 0.35);
     _motes(c, ArtRng(id.length * 17), 5, 50, 50, 46, core);

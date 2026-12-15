@@ -30,6 +30,7 @@ class _AugmentPickerState extends State<AugmentPicker> {
         final me = c.me;
         if (me.augChoices.isEmpty || _sentFor == me.augPicks) return const SizedBox.shrink();
         final u = (MediaQuery.of(context).size.height / 400).clamp(0.75, 1.5);
+        final relics = me.augChoices.every((a) => a >= 0 && a < Items.augments.length && Items.augments[a].relic);
         return Align(
           alignment: Alignment.topCenter,
           child: Padding(
@@ -42,7 +43,7 @@ class _AugmentPickerState extends State<AugmentPicker> {
                   borderRadius: BorderRadius.circular(10 * u),
                   border: Border.all(color: const Color(0xFFC9A24A), width: 1),
                 ),
-                child: Text('CHOISIS UN AUGMENT',
+                child: Text(relics ? 'RELIQUE : CHOISIS-EN UNE' : 'CHOISIS UN AUGMENT',
                     style: TextStyle(
                         fontSize: 10 * u,
                         letterSpacing: 2,
@@ -61,10 +62,16 @@ class _AugmentPickerState extends State<AugmentPicker> {
   }
 
   Widget _card(int i, int aug, Player me, double u) {
-    final def = Items.augments[aug];
+    final def = Items.augments[aug.clamp(0, Items.augments.length - 1)];
     final lvl = me.augLevels[aug];
     final next = lvl + 1;
-    final tierColor = const [Color(0xFF9BD1FF), Color(0xFFC77DFF), Color(0xFFFFC94D)][(next - 1).clamp(0, 2)];
+    final sig = def.hero >= 0;
+    final tierColor = def.relic
+        ? const Color(0xFF7FE3FF)
+        : sig
+            ? const Color(0xFFFF9F43)
+            : const [Color(0xFF9BD1FF), Color(0xFFC77DFF), Color(0xFFFFC94D)][(next - 1).clamp(0, 2)];
+    final tag = def.relic ? 'RELIQUE' : (sig ? 'SIGNATURE' : (lvl == 0 ? 'NOUVEAU' : 'NIVEAU $lvl → $next'));
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -76,13 +83,17 @@ class _AugmentPickerState extends State<AugmentPicker> {
         margin: EdgeInsets.symmetric(horizontal: 4 * u),
         padding: EdgeInsets.fromLTRB(7 * u, 6 * u, 7 * u, 7 * u),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xF0281A3A), Color(0xF0120C1A)],
+            colors: sig
+                ? const [Color(0xF0402010), Color(0xF0140C08)]
+                : def.relic
+                    ? const [Color(0xF0102A36), Color(0xF00A1218)]
+                    : const [Color(0xF0281A3A), Color(0xF0120C1A)],
           ),
           borderRadius: BorderRadius.circular(10 * u),
-          border: Border.all(color: tierColor.withOpacity(0.9), width: 1.4),
+          border: Border.all(color: tierColor.withOpacity(0.9), width: sig || def.relic ? 2.2 : 1.4),
           boxShadow: [BoxShadow(color: tierColor.withOpacity(0.35), blurRadius: 10 * u)],
         ),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -99,7 +110,7 @@ class _AugmentPickerState extends State<AugmentPicker> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 10 * u, fontWeight: FontWeight.w900, color: Colors.white)),
-                Text(lvl == 0 ? 'NOUVEAU' : 'NIVEAU $lvl → $next',
+                Text(tag,
                     style: TextStyle(fontSize: 8 * u, fontWeight: FontWeight.w800, color: tierColor)),
               ]),
             ),
@@ -111,7 +122,7 @@ class _AugmentPickerState extends State<AugmentPicker> {
               style: TextStyle(fontSize: 8.5 * u, height: 1.15, color: const Color(0xFFD8D0E6))),
           SizedBox(height: 4 * u),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            for (var k = 0; k < Items.maxAugLevel; k++)
+            for (var k = 0; k < def.maxLevel; k++)
               Container(
                 width: 14 * u,
                 height: 3.5 * u,

@@ -1133,6 +1133,19 @@ class EnvArt {
   /// Order: biome tints, ground patches, big ground decor (ponds, floors,
   /// circles), small props, big props (logs, ruins, bones), upright props,
   /// then one additive pass for every live glow / flame / firefly.
+  /// Low graphics quality: no ambient light (glows, fireflies, flames).
+  static bool lowQuality = false;
+
+  /// Lit ground brightness (1 = as painted).
+  double _groundGain = 1;
+  set groundGain(double g) {
+    if (g == _groundGain) return;
+    _groundGain = g;
+    _groundPaint.colorFilter = g == 1
+        ? null
+        : ColorFilter.matrix(<double>[g, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, g, 0, 0, 0, 0, 0, 1, 0]);
+  }
+
   void drawDecor(Canvas c, Rect view, double time) {
     // biome ground tints (few huge soft blobs, one atlas call)
     var n = 0;
@@ -1177,6 +1190,7 @@ class EnvArt {
       }
     }
     // live light: glows, flames, fireflies (additive, one call)
+    if (lowQuality) return;
     n = 0;
     for (var gy = gy0; gy <= gy1; gy++) {
       for (var gx = gx0; gx <= gx1; gx++) {

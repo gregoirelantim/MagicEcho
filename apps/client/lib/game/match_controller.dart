@@ -6,6 +6,8 @@ import 'package:game_core/game_core.dart';
 
 import '../net/connection.dart';
 import 'input_state.dart';
+import 'palette.dart';
+import 'pings.dart';
 import 'tutorial.dart';
 
 /// Kill feed / notification line.
@@ -13,7 +15,14 @@ class FeedItem {
   final String text;
   final int color;
   final double time;
-  const FeedItem(this.text, this.color, this.time);
+
+  /// Portraits shown around the text (kills: killer and victim), -1 none.
+  final int heroA, heroB;
+
+  /// Ring colours (ARGB) of the portraits.
+  final int ringA, ringB;
+  const FeedItem(this.text, this.color, this.time,
+      {this.heroA = -1, this.heroB = -1, this.ringA = 0xFFFFFFFF, this.ringB = 0xFFFFFFFF});
 }
 
 /// Receives game events at render time (implemented by the renderer).
@@ -49,6 +58,9 @@ class MatchController extends ChangeNotifier {
   /// Camera centre and half extents in world units (written by the renderer,
   /// read by the minimap frame).
   double camX = 0, camY = 0, camHalfW = 0, camHalfH = 0;
+
+  /// Screen pixels per world unit (written by the renderer).
+  double viewZoom = 1;
 
   /// Frames actually drawn per second (measured by the game view).
   int measuredFps = 0;
@@ -94,6 +106,20 @@ class MatchController extends ChangeNotifier {
           ..x = x
           ..y = y;
       }
+      // ?nearenemies=N: N enemy heroes around the player (picker captures).
+      final ne = int.tryParse(Uri.base.queryParameters['nearenemies'] ?? '');
+      if (p != null && ne != null) {
+        var k = 0;
+        for (final o in w.players) {
+          if (o.team == p.team || k >= ne) continue;
+          final a = -0.9 + k * 0.55;
+          final (x, y) = w.map.pushOut(p.x + math.cos(a) * (300 + k * 60), p.y + math.sin(a) * (300 + k * 60), o.radius);
+          o
+            ..x = x
+            ..y = y;
+          k++;
+        }
+      }
       // ?nearcamp=1: next to the first jungle camp.
       if (p != null && Uri.base.queryParameters.containsKey('nearcamp') && w.map.camps.isNotEmpty) {
         final cp = w.map.camps.first;
@@ -117,19 +143,129 @@ class MatchController extends ChangeNotifier {
     // first snapshot so that everything is ready on the first frame
     c.connection.hostTick();
     c._drain();
+    // Captures: ?hold=SLOT holds a button (attack: picker open on the 2nd
+    // portrait), ?holdlock=1 locks the nearest enemy, ?drag=DX,DY drags it.
+    if (kIsWeb) {
+      final q = Uri.base.queryParameters;
+      final hold = int.tryParse(q['hold'] ?? '');
+      if (hold != null) {
+        final h = HeldButton(-99, hold, -10);
+        final drag = q['drag']?.split(',');
+        if (drag != null && drag.length == 2) {
+          h
+            ..dragX = double.tryParse(drag[0]) ?? 0
+            ..dragY = double.tryParse(drag[1]) ?? 0
+            ..dragging = true;
+        }
+        c.input.held.add(h);
+        c._captureHold = h;
+      }
+      // ?pingdemo=1: ping wheel open and a few pings on the map (captures).
+      if (q.containsKey('pingdemo')) {
+        final me = c.session.predicted;
+        c.input
+          ..pingHeld = true
+          ..pingHover = 2;
+        for (var k = 1; k <= 4; k++) {
+          c.pings.add(TeamPing(k, me.x + math.cos(k * 1.4) * (260 + k * 40), me.y + math.sin(k * 1.4) * (200 + k * 30),
+              c.myId, 1e9));
+        }
+        c._pingDemo = true;
+      }
+      // ?enddemo=1: the elimination screen with a recap (captures).
+      if (q.containsKey('enddemo')) {
+        final foes = [for (final e in start.roster) if (e.team != c.myTeam) e];
+        if (foes.length >= 2) {
+          final h0 = Heroes.byIndex(foes[0].hero), h1 = Heroes.byIndex(foes[1].hero);
+          c._taken
+            ..add(_Taken(0, foes[0].id, h0.spell1.index, 210))
+            ..add(_Taken(0, foes[0].id, h0.basic.index, 340))
+            ..add(_Taken(0, foes[0].id, h0.ultimate.index, 420))
+            ..add(_Taken(0, foes[1].id, h1.basic.index, 160))
+            ..add(_Taken(0, -1, -1, 45));
+          c.recap = c._buildRecap(foes[0].id);
+        }
+        final me = Heroes.byIndex(start.roster.firstWhere((e) => e.id == c.myId).hero);
+        c.dealtBySpell
+          ..[me.basic.index] = 820
+          ..[me.spell1.index] = 540
+          ..[me.spell2.index] = 310
+          ..[me.ultimate.index] = 460
+          ..[-2] = 120;
+        c.end.value = const MatchEndMsg(placement: 4, kills: 3, damage: 2250, winnerTeam: -1, teams: 8, won: false);
+      }
+    }
     return c;
   }
 
+  /// Capture helper: held button whose picker hover follows the portraits.
+  HeldButton? _captureHold;
+
   /// Offline tutorial match: the player and two training dummies.
-  factory MatchController.tutorialMatch({required String name, required int hero}) {
+  factory MatchController.tutorialMatch({required String name, required int hero, int chapter = 1}) {
     final host = LocalHost(
         seed: 4242, mode: GameMode.solo, name: name, hero: hero, botHeroes: const [1, 3]);
     final start = MatchStartMsg.decode(host.matchStart);
     final c = MatchController(LocalConnection(host), start);
-    c.tutorial = TutorialDirector(c);
+    c.tutorial = TutorialDirector(c, chapter: chapter);
     c.connection.hostTick();
     c._drain();
     return c;
+  }
+
+  /// Free training ground: idle, unkillable dummies of the chosen heroes in
+  /// front of the player, no zone; cooldowns can be turned off.
+  factory MatchController.training({required String name, required int hero, required List<int> dummies}) {
+    final host = LocalHost(
+        seed: 777 + hero, mode: GameMode.solo, name: name, hero: hero, botHeroes: dummies, training: true);
+    final start = MatchStartMsg.decode(host.matchStart);
+    final c = MatchController(LocalConnection(host), start)..training = true;
+    c.placeDummies();
+    c.connection.hostTick();
+    c._drain();
+    return c;
+  }
+
+  /// Free training ground (see [MatchController.training]).
+  bool training = false;
+  bool _noCooldowns = false;
+
+  bool get noCooldowns => _noCooldowns;
+  set noCooldowns(bool v) {
+    _noCooldowns = v;
+    final conn = connection;
+    if (conn is LocalConnection) conn.host.noCooldowns = v;
+  }
+
+  /// Puts the training dummies in a fan in front of the player.
+  void placeDummies() {
+    final conn = connection;
+    if (conn is! LocalConnection) return;
+    final w = conn.host.room.world;
+    final me = w.byId(myId);
+    if (me == null) return;
+    var k = 0;
+    for (final o in w.players) {
+      if (o.id == myId) continue;
+      final a = me.aim + (k - 1.5) * 0.45;
+      final d = 300.0 + (k % 2) * 110;
+      final (x, y) = w.map.pushOut(me.x + math.cos(a) * d, me.y + math.sin(a) * d, o.radius);
+      o
+        ..x = x
+        ..y = y
+        ..hp = o.maxHp;
+      k++;
+    }
+  }
+
+  /// My damage of the last 5 s (training DPS meter).
+  final List<(double, double)> _dealtLog = [];
+  double get dps {
+    var sum = 0.0;
+    for (final (t, v) in _dealtLog) {
+      if (time - t <= 5) sum += v;
+    }
+    return sum / 5;
   }
 
   /// Runs [seconds] of match time at once (demo captures). Call before a
@@ -162,6 +298,8 @@ class MatchController extends ChangeNotifier {
     tutorial?.update(dt);
     session.advance(dt);
     session.sample();
+    _enemyCache = null;
+    _heroCache = null;
     Sound.I
       ..listenerX = session.selfX
       ..listenerY = session.selfY
@@ -188,6 +326,13 @@ class MatchController extends ChangeNotifier {
     }
     _updateBanner(dt);
     _trimFeed();
+    if (_pingDemo) {
+      for (var k = 0; k < pings.length; k++) {
+        final p = pings[k];
+        pings[k] = TeamPing(p.kind, p.x, p.y, p.from, time - 0.6 - k * 0.3);
+      }
+    }
+    pings.removeWhere((p) => time - p.t > Pings.life);
     (frame as _Pulse).pulse();
   }
 
@@ -242,50 +387,62 @@ class MatchController extends ChangeNotifier {
     final me = session.predicted;
     if (!session.alive) {
       i.casts.clear();
+      pickerIds.clear();
       return raw;
     }
     final basic = me.spellFor(0);
+    final top = i.top;
+    final att = i.attack;
 
     _updateLock();
-    // Dragging the (non-charged) attack button selects a target along the
-    // drag; releasing locks it (Wild Rift). Elsewhere a drag aims manually.
-    final selecting = i.heldSlot == 0 && i.dragging && !basic.chargeable && !i.cancelHover;
-    final sel = selecting ? _selectAlong(i.dragX, i.dragY) : null;
+    if (i.unlock) {
+      i.unlock = false;
+      lockedId = -1;
+    }
+    _refreshPicker(att);
+    final ch = _captureHold;
+    if (ch != null && ch.slot == 0 && ch.pickOpen && pickerIds.length > 1) {
+      ch.pickHover = pickerIds[1];
+      if (kIsWeb && Uri.base.queryParameters.containsKey('holdlock') && lockedId < 0) lockedId = pickerIds[0];
+    }
+    // Target picker (Wild Rift): the finger on an enemy portrait aims at
+    // that enemy; releasing there locks it, releasing on the cross unlocks.
+    final hover = att != null && att.pickOpen ? att.pickHover : -1;
+    final sel = hover >= 0 ? _byId(hover) : null;
     selectingId = sel?.id ?? -1;
     if (i.lockRelease) {
       i.lockRelease = false;
       lockedId = i.lockCandidate;
       _lockLost = 0;
     }
-    i.lockCandidate = selectingId;
-    autoTargetId = i.heldSlot == 0 && !selecting ? (_target(_reachFor(0) + 30)?.id ?? -1) : -1;
+    final attackOnTop = att != null && identical(top, att);
+    autoTargetId = attackOnTop && !att.dragging && sel == null ? (_target(_reachFor(0) + 30)?.id ?? -1) : -1;
 
-    if (i.heldSlot >= 0 && i.dragging && !i.cancelHover && !(selecting && sel != null)) {
-      final (ax, ay) = _manualAim(i.heldSlot, i.dragX, i.dragY);
+    // The newest held button owns the aim (manual when dragged).
+    if (top != null && top.dragging && !top.cancelHover && !(attackOnTop && sel != null)) {
+      final (ax, ay) = _manualAim(top.slot, top.dragX, top.dragY);
       raw.aiming = true;
       raw.aimX = ax;
       raw.aimY = ay;
     }
 
-    if (i.heldSlot == 0 && basic.chargeable && !i.cancelHover) {
+    if (att != null && basic.chargeable) {
       raw.charging = true;
       if (!raw.aiming) {
-        final (ax, ay) = _autoAim(0);
+        final (ax, ay) = sel != null ? _aimAt(0, sel) : _autoAim(0);
         raw.aimX = ax;
         raw.aimY = ay;
         raw.aiming = true;
       }
     }
 
-    // Continuous basic attack while held.
-    if (i.heldSlot == 0 &&
-        !basic.chargeable &&
-        !i.cancelHover &&
-        me.cooldowns[0] <= 0) {
+    // Continuous basic attack while the attack button is the newest held
+    // (a spell pressed with a second finger pauses it until released).
+    if (attackOnTop && !basic.chargeable && me.cooldowns[0] <= 0) {
       final (ax, ay) = sel != null
           ? _aimAt(0, sel)
-          : i.dragging
-              ? _manualAim(0, i.dragX, i.dragY)
+          : att.dragging
+              ? _manualAim(0, att.dragX, att.dragY)
               : _autoAim(0);
       raw.cast = 0;
       raw.aimX = ax;
@@ -342,13 +499,96 @@ class MatchController extends ChangeNotifier {
     if (i.upgrade >= 0) {
       raw.upgrade = i.upgrade;
       i.upgrade = -1;
+    } else if (Settings.autoUpgrade && tutorial == null) {
+      raw.upgrade = autoUpgradeSlot(me);
     }
     if (i.pick >= 0) {
       raw.pick = i.pick;
       i.pick = -1;
     }
+    if (i.ping > 0) {
+      if (time - _pingSent >= 0.8) {
+        raw
+          ..ping = i.ping
+          ..pingX = i.pingX.roundToDouble()
+          ..pingY = i.pingY.roundToDouble();
+        _pingSent = time;
+      }
+      i.ping = 0;
+    }
     return raw;
   }
+
+  double _pingSent = -10;
+  bool _pingDemo = false;
+
+  /// Team pings on screen (newest last).
+  final List<TeamPing> pings = [];
+
+  /// Where a ping of [kind] from the wheel points: an enemy for "attack" /
+  /// "spotted" when one is visible, else in front of me (or on me).
+  (double, double) pingSpot(int kind) {
+    final me = session.predicted;
+    if (kind == 2 || kind == 4) {
+      final t = _target(1400, heroesOnly: true);
+      if (t != null) return (t.x, t.y);
+      return (session.selfX + math.cos(me.aim) * 260, session.selfY + math.sin(me.aim) * 260);
+    }
+    return (session.selfX, session.selfY);
+  }
+
+  /// Was this lastStand event the Second souffle relic (left at 1 HP)
+  /// rather than the spare life conversion?
+  static bool secondWind(Player me) =>
+      me.augLevels[Items.relicSecondWind.aug] > 0 && me.hp < me.maxHp * 0.15;
+
+  /// Skill point spending order of "Améliorer automatiquement": the
+  /// ultimate first, then spell 1, spell 2, spell 3 (-1: nothing to buy).
+  static int autoUpgradeSlot(Player me) {
+    if (me.skillPoints <= 0) return -1;
+    for (final s in const [3, 1, 2, 5]) {
+      if (me.canRankUp(s)) return s;
+    }
+    return -1;
+  }
+
+  /// Enemy heroes shown on the attack button's target picker (ids, stable
+  /// order while the button is held).
+  final List<int> pickerIds = [];
+
+  /// Max enemy portraits on the picker.
+  static const int pickerMax = 4;
+
+  void _refreshPicker(HeldButton? att) {
+    if (att == null) {
+      pickerIds.clear();
+      return;
+    }
+    if (!att.pickOpen) {
+      // Held still briefly: the picker opens (a quick drag aims instead).
+      if (att.dragging || time - att.t0 < 0.18) {
+        pickerIds.clear();
+        return;
+      }
+      att.pickOpen = true;
+    }
+    if (pickerIds.length >= pickerMax) return;
+    final mx = session.selfX, my = session.selfY;
+    final range = math.max(900.0, _reachFor(0) * 1.6);
+    final fresh = [
+      for (final t in _enemies(heroesOnly: true))
+        if (!pickerIds.contains(t.id) && dist(mx, my, t.x, t.y) <= range) t
+    ]..sort((a, b) => dist2(mx, my, a.x, a.y).compareTo(dist2(mx, my, b.x, b.y)));
+    final add = fresh.take(pickerMax - pickerIds.length).toList()
+      // left to right on screen (mirrored for left-handed controls)
+      ..sort((a, b) => Settings.leftHanded ? b.x.compareTo(a.x) : a.x.compareTo(b.x));
+    for (final t in add) {
+      pickerIds.add(t.id);
+    }
+  }
+
+  /// Is [id] (picker entry) still a visible, living enemy?
+  bool targetVisible(int id) => _byId(id) != null;
 
   SpellDef spellFor(int slot) => session.predicted.spellFor(slot);
 
@@ -402,7 +642,7 @@ class MatchController extends ChangeNotifier {
     var dx = t.x - session.selfX, dy = t.y - session.selfY;
     if (s.speed > 0 && t.speed > 0) {
       final d = math.sqrt(dx * dx + dy * dy);
-      final lead = d / s.speed * 0.5;
+      final lead = d / s.speed * 0.75;
       dx += t.moveX * t.speed * lead;
       dy += t.moveY * t.speed * lead;
     }
@@ -435,44 +675,34 @@ class MatchController extends ChangeNotifier {
     return best;
   }
 
-  /// Enemy closest to the drag direction (within ~35 degrees), for the lock.
-  _Target? _selectAlong(double dx, double dy) {
-    final l = math.sqrt(dx * dx + dy * dy);
-    if (l < 1e-3) return null;
-    final ux = dx / l, uy = dy / l;
-    final mx = session.selfX, my = session.selfY;
-    final range = math.max(700.0, _reachFor(0) * 1.6);
-    _Target? best;
-    var bestCos = math.cos(35 * math.pi / 180);
-    for (final t in _enemies()) {
-      final ex = t.x - mx, ey = t.y - my;
-      final d = math.sqrt(ex * ex + ey * ey);
-      if (d > range || d < 1) continue;
-      // monsters only win when no hero is in the cone
-      final c = (ex * ux + ey * uy) / d - (t.monster ? 0.2 : 0);
-      if (c > bestCos) {
-        bestCos = c;
-        best = t;
-      }
-    }
-    return best;
-  }
+  // Enemy list, rebuilt once per sampled frame (views change on sample).
+  List<_Target>? _enemyCache;
+  List<_Target>? _heroCache;
 
   List<_Target> _enemies({bool heroesOnly = false}) {
-    final out = <_Target>[];
+    if (heroesOnly) {
+      final h = _heroCache;
+      if (h != null) return h;
+    } else {
+      final a = _enemyCache;
+      if (a != null) return a;
+    }
+    final heroes = <_Target>[];
     for (final v in session.views) {
       if (!v.has(PF.alive)) continue;
       final e = session.entry(v.id);
       if (e == null || e.team == myTeam) continue;
-      out.add(_Target(v.id, v.x, v.y, v.hp, v.maxHp, v.moveX, v.moveY, Heroes.byIndex(e.hero).speed,
+      heroes.add(_Target(v.id, v.x, v.y, v.hp, v.maxHp, v.moveX, v.moveY, Heroes.byIndex(e.hero).speed,
           monster: false, downed: v.has(PF.downed)));
     }
-    if (!heroesOnly) {
-      for (final m in session.monsters) {
-        out.add(_Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true));
-      }
-    }
-    return out;
+    final all = [
+      ...heroes,
+      for (final m in session.monsters)
+        _Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true),
+    ];
+    _heroCache = heroes;
+    _enemyCache = all;
+    return heroesOnly ? heroes : all;
   }
 
   _Target? _byId(int id) {
@@ -510,9 +740,26 @@ class MatchController extends ChangeNotifier {
 
   /// Aim vector currently shown by the indicator for the held button.
   (double, double)? get indicatorAim {
-    final i = input;
-    if (i.heldSlot < 0) return null;
-    return i.dragging ? _manualAim(i.heldSlot, i.dragX, i.dragY) : _autoAim(i.heldSlot);
+    final top = input.top;
+    if (top == null) return null;
+    if (top.slot == 0 && selectingId >= 0) {
+      final t = _byId(selectingId);
+      if (t != null) return _aimAt(0, t);
+    }
+    return top.dragging ? _manualAim(top.slot, top.dragX, top.dragY) : _autoAim(top.slot);
+  }
+
+  /// Auto-aim of the held button: the target and where the shot is led to
+  /// (x, y, leadX, leadY), null when aiming manually or at nothing.
+  (double, double, double, double)? get indicatorLead {
+    final top = input.top;
+    if (top == null || top.dragging) return null;
+    final s = spellFor(top.slot);
+    if (s.kind == SpellKind.heal || s.kind == SpellKind.dash || s.aim == AimShape.self) return null;
+    final t = top.slot == 0 && selectingId >= 0 ? _byId(selectingId) : _target(_reachFor(top.slot) + 30);
+    if (t == null) return null;
+    final (ax, ay) = _aimAt(top.slot, t);
+    return (t.x, t.y, session.selfX + ax, session.selfY + ay);
   }
 
   /// Interaction available nearby (0 none, 1 chest, 2 echo stone).
@@ -539,34 +786,115 @@ class MatchController extends ChangeNotifier {
 
   String nameOf(int id) => session.entry(id)?.name ?? '?';
 
+  // ------------------------------------------------------------- stats
+
+  /// Damage dealt by me to enemy heroes this match, by spell index
+  /// (-2 burn, -3 props), and in total.
+  final Map<int, double> dealtBySpell = {};
+  double dealtTotal = 0;
+
+  /// Damage taken during the last [recapWindow] seconds (death recap).
+  static const double recapWindow = 15;
+  final List<_Taken> _taken = [];
+
+  /// Who took me down and how (set when I am downed or eliminated).
+  DeathRecap? recap;
+
+  void _record(GameEvent e) {
+    if (e.type != EventType.damage) return;
+    if (e.b == myId && e.a != myId && e.value > 0) {
+      dealtBySpell[e.extra] = (dealtBySpell[e.extra] ?? 0) + e.value;
+      dealtTotal += e.value;
+      if (training) {
+        _dealtLog.add((time, e.value));
+        while (_dealtLog.isNotEmpty && time - _dealtLog.first.$1 > 5) {
+          _dealtLog.removeAt(0);
+        }
+      }
+    }
+    if (e.a == myId && e.value > 0) {
+      _taken.add(_Taken(time, e.b, e.extra, e.value));
+      while (_taken.isNotEmpty && time - _taken.first.t > recapWindow) {
+        _taken.removeAt(0);
+      }
+    }
+  }
+
+  DeathRecap _buildRecap(int killer) {
+    final by = <String, RecapSource>{};
+    var total = 0.0;
+    for (final h in _taken) {
+      if (time - h.t > recapWindow) continue;
+      final key = h.source >= 0 ? 'p${h.source}' : 'e${h.spell}';
+      final src = by.putIfAbsent(key, () {
+        if (h.source >= 0) {
+          final en = session.entry(h.source);
+          return RecapSource(h.source, en?.name ?? '?', en?.hero ?? -1);
+        }
+        return RecapSource(-1, h.spell == -1 ? 'La zone' : 'Créatures et pièges', -1);
+      });
+      src.total += h.amount;
+      src.spells[h.spell] = (src.spells[h.spell] ?? 0) + h.amount;
+      total += h.amount;
+    }
+    final list = by.values.toList()..sort((a, b) => b.total.compareTo(a.total));
+    final ke = killer >= 0 && killer != myId ? session.entry(killer) : null;
+    return DeathRecap(killer: ke == null ? -1 : killer, killerName: ke?.name ?? '', killerHero: ke?.hero ?? -1,
+        sources: list, total: total);
+  }
+
   void _onEvent(GameEvent e) {
+    _record(e);
     switch (e.type) {
+      case EventType.damage:
+        break;
+      case EventType.teamPing:
+        final k = e.extra.clamp(1, 4);
+        pings.add(TeamPing(k, e.x, e.y, e.a, time));
+        if (pings.length > 8) pings.removeAt(0);
+        _push('${e.a == myId ? 'Toi' : nameOf(e.a)} : ${Pings.labels[k]}', Pings.colors[k].value,
+            heroA: session.entry(e.a)?.hero ?? -1, ringA: _ringOf(e.a));
+        if (listener != null) Sound.I.play(Sfx.pings[k - 1], volume: 0.8, minGapMs: 200);
       case EventType.eliminated:
+        if (e.a == myId) recap = _buildRecap(e.b);
         final victim = nameOf(e.a);
-        final text = e.b >= 0 && e.b != e.a
-            ? '${nameOf(e.b)}  ⚔  $victim'
-            : '$victim a été éliminé';
+        final byPlayer = e.b >= 0 && e.b != e.a;
+        final text = byPlayer ? '${nameOf(e.b)}  ⚔  $victim' : '$victim a été éliminé';
         final mine = e.b == myId;
         final dead = e.a == myId;
-        _push(e.value >= 1 ? '$text  (1 vie restante)' : text, dead ? 0xFFFF5A5A : (mine ? 0xFFFFD45C : 0xFFFFFFFF));
+        _push(e.value >= 1 ? '$text  (1 vie restante)' : text, dead ? 0xFFFF5A5A : (mine ? 0xFFFFD45C : 0xFFFFFFFF),
+            heroA: byPlayer ? (session.entry(e.b)?.hero ?? -1) : -1,
+            heroB: session.entry(e.a)?.hero ?? e.extra,
+            ringA: _ringOf(e.b),
+            ringB: _ringOf(e.a));
       case EventType.respawned:
         if (e.a == myId) {
+          _taken.clear();
           _showBanner('De retour dans la bataille !', 2);
         } else if (session.entry(e.a)?.team == myTeam) {
           _push('${nameOf(e.a)} est de retour', 0xFF7CFF9B);
         }
       case EventType.lastStand:
         if (e.a == myId) {
-          _showBanner('Plus de réapparition : vie convertie en Dernier souffle', 3.5);
-          _push('Dernier souffle : +8 % PV, +6 % dégâts', 0xFFFFC94D);
+          if (secondWind(session.predicted)) {
+            _showBanner('SECOND SOUFFLE !', 2.2);
+            _push('Second souffle : un coup mortel évité', 0xFF7FE3FF);
+          } else {
+            _showBanner('Plus de réapparition : vie convertie en Dernier souffle', 3.5);
+            _push('Dernier souffle : +${(GameConfig.spareLifeHp * 100).round()} % PV, '
+                '+${(GameConfig.spareLifeDamage * 100).round()} % dégâts', 0xFFFFC94D);
+          }
         }
       case EventType.downed:
+        if (e.a == myId) recap = _buildRecap(e.b);
         if (session.entry(e.a)?.team == myTeam) {
           _push('${nameOf(e.a)} est à terre !', 0xFFFF9F43);
         }
       case EventType.revived:
         if (session.entry(e.a)?.team == myTeam) {
-          _push('${nameOf(e.a)} est relevé', 0xFF7CFF9B);
+          // picking up a fallen teammate's echo rallies them
+          final by = e.b >= 0 && e.b != e.a ? nameOf(e.b) : null;
+          _push(by != null ? '$by a rallié ${nameOf(e.a)}' : '${nameOf(e.a)} est relevé', 0xFF7CFF9B);
         }
       case EventType.pickup:
         if (e.a == myId && e.extra >= 0 && e.extra < Items.all.length) {
@@ -612,8 +940,17 @@ class MatchController extends ChangeNotifier {
         Rarity.epic => 0xFFC77DFF,
       };
 
-  void _push(String text, int color) {
-    final l = List<FeedItem>.of(feed.value)..add(FeedItem(text, color, time));
+  /// Team colour (ARGB) of player [id] for feed portraits.
+  int _ringOf(int id) {
+    if (id == myId) return TeamColors.self.value;
+    final e = session.entry(id);
+    if (e == null) return 0xFFFFFFFF;
+    return e.team == myTeam ? TeamColors.ally.value : TeamColors.enemy.value;
+  }
+
+  void _push(String text, int color, {int heroA = -1, int heroB = -1, int ringA = 0xFFFFFFFF, int ringB = 0xFFFFFFFF}) {
+    final l = List<FeedItem>.of(feed.value)
+      ..add(FeedItem(text, color, time, heroA: heroA, heroB: heroB, ringA: ringA, ringB: ringB));
     while (l.length > 5) {
       l.removeAt(0);
     }
@@ -669,6 +1006,56 @@ class MatchController extends ChangeNotifier {
 class _Pulse extends ChangeNotifier {
   void pulse() => notifyListeners();
 }
+
+/// A team ping (kind 1..4) at a world point, sent by [from] at [t].
+class TeamPing {
+  final int kind;
+  final double x, y;
+  final int from;
+  final double t;
+  const TeamPing(this.kind, this.x, this.y, this.from, this.t);
+}
+
+class _Taken {
+  final double t;
+  final int source, spell;
+  final double amount;
+  const _Taken(this.t, this.source, this.spell, this.amount);
+}
+
+/// Damage taken from one source before going down.
+class RecapSource {
+  /// Player id, -1 for the zone or the jungle.
+  final int id;
+  final String name;
+  final int hero;
+  final Map<int, double> spells = {};
+  double total = 0;
+  RecapSource(this.id, this.name, this.hero);
+}
+
+class DeathRecap {
+  final int killer;
+  final String killerName;
+  final int killerHero;
+  final List<RecapSource> sources;
+  final double total;
+  const DeathRecap(
+      {required this.killer,
+      required this.killerName,
+      required this.killerHero,
+      required this.sources,
+      required this.total});
+}
+
+/// Display name of the damage source [spell] (spell index, -1 zone, -2
+/// burn, -3 creatures and props).
+String damageSourceName(int spell) => switch (spell) {
+      -1 => 'Zone',
+      -2 => 'Brûlure',
+      -3 => 'Créatures / pièges',
+      _ => spell >= 0 && spell < Spells.all.length ? Spells.byIndex(spell).name : '?',
+    };
 
 /// Something auto-aim can shoot at (enemy hero or jungle monster).
 class _Target {

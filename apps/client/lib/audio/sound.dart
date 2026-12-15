@@ -55,6 +55,11 @@ abstract final class Sfx {
   static const crystalBoom = 'crystal_boom';
   static const windLaunch = 'wind_launch';
   static const land = 'land';
+  static const ultEnemy = 'ult_enemy';
+  static const ultAlly = 'ult_ally';
+
+  /// Team pings by kind (1 danger, 2 attack, 3 on my way, 4 enemy spotted).
+  static const pings = ['ping_danger', 'ping_attack', 'ping_go', 'ping_spot'];
 
   /// Hero elements, by hero index.
   static const elements = ['fire', 'ice', 'nature', 'shadow', 'earth', 'astral', 'glass'];
@@ -64,7 +69,8 @@ abstract final class Sfx {
         countdown, fightStart, zoneWarning, zoneShrink, levelUp, augOffer, augPick, pickupItem,
         pickupOrb, pickupEcho, chestOpen, potion, heal, shield, kill, death, respawn, victory, defeat,
         stun, blink, dash, explosion, meteor, revive, monHit, monAttack, monRoar, monDie, epicDie,
-        bulbBurst, fruitPop, bloomReveal, crystalFuse, crystalBoom, windLaunch, land,
+        bulbBurst, fruitPop, bloomReveal, crystalFuse, crystalBoom, windLaunch, land, ultEnemy, ultAlly,
+        ...pings,
         for (final e in elements) ...['${e}_cast', '${e}_hit', 'ult_$e'],
       ];
 }

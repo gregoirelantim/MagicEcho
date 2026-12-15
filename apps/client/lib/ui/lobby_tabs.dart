@@ -11,6 +11,8 @@ import '../game/art/icons.dart';
 import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
+import 'hero_tips.dart';
+import 'match_stats.dart' show portraitIcon;
 import 'home_screen.dart' show SpellIcon;
 import 'play_pages.dart' show HeroCardArt, PageHeader;
 import 'splash.dart';
@@ -375,6 +377,25 @@ class _HeroDetailViewState extends State<HeroDetailView> {
               child: RoundGlyphButton(Glyph.back,
                   size: 32 * u, color: MagicColors.goldLight, onTap: widget.onBack, tooltip: 'Collection'),
             ),
+            // looping sprite preview (walk, attack, spells)
+            Positioned(
+              right: 4 * u,
+              top: 0,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0x99070A12),
+                  borderRadius: BorderRadius.circular(8 * u),
+                  border: Border.all(color: glow.withOpacity(0.45)),
+                ),
+                child: Column(children: [
+                  HeroPreview(hero: i, time: widget.time, size: 96 * u),
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 4 * u),
+                    child: Text('EN JEU', style: capsStyle(7.5 * u, spacing: 1.6)),
+                  ),
+                ]),
+              ),
+            ),
             Positioned(
               left: 0,
               right: 0,
@@ -439,6 +460,8 @@ class _HeroDetailViewState extends State<HeroDetailView> {
               Row(children: [
                 _tabButton(-1, h, u),
                 for (final s in _slots) ...[SizedBox(width: 6 * u), _tabButton(s, h, u)],
+                SizedBox(width: 6 * u),
+                _tipsButton(h, u),
               ]),
               SizedBox(height: 8 * u),
               Expanded(
@@ -481,7 +504,127 @@ class _HeroDetailViewState extends State<HeroDetailView> {
     );
   }
 
+  /// "Comment le jouer" tab.
+  Widget _tipsButton(HeroDef h, double u) {
+    final on = _tab == -2;
+    final size = 34 * u;
+    return Pressable(
+      onTap: () => setState(() => _tab = -2),
+      scale: 0.92,
+      sound: Sfx.uiSelect,
+      child: Container(
+        height: size,
+        padding: EdgeInsets.symmetric(horizontal: 9 * u),
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: on ? const Color(0x33D7B26A) : const Color(0xFF070A12),
+          shape: BeveledRectangleBorder(
+            borderRadius: BorderRadius.circular(size * 0.2),
+            side: BorderSide(color: on ? MagicColors.goldLight : const Color(0x66C9B98E), width: on ? 1.6 : 1),
+          ),
+        ),
+        child: Text('CONSEILS', style: capsStyle(8.5 * u, color: on ? MagicColors.goldLight : MagicColors.text)),
+      ),
+    );
+  }
+
+  Widget _tips(HeroDef h, double u) {
+    final t = HeroTips.all[h.index.clamp(0, HeroTips.all.length - 1)];
+    Widget side(String label, List<int> heroes, String why, Color c) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: capsStyle(8 * u, color: c, spacing: 1.4)),
+            SizedBox(height: 3 * u),
+            Row(children: [
+              for (final o in heroes) ...[
+                portraitIcon(o, 22 * u, c),
+                SizedBox(width: 3 * u),
+                Text(Heroes.byIndex(o).name, style: uiStyle(10.5 * u, weight: FontWeight.w700)),
+                SizedBox(width: 8 * u),
+              ],
+            ]),
+            SizedBox(height: 2 * u),
+            Text(why, style: uiStyle(10 * u, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.25)),
+          ]),
+        );
+    return SingleChildScrollView(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('COMMENT LE JOUER', style: capsStyle(8.5 * u, color: MagicColors.gold, spacing: 1.6)),
+        SizedBox(height: 3 * u),
+        for (final b in t.howTo)
+          Padding(
+            padding: EdgeInsets.only(bottom: 3 * u),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: EdgeInsets.only(top: 4 * u, right: 6 * u),
+                child: Container(
+                  width: 5 * u,
+                  height: 5 * u,
+                  transform: Matrix4.rotationZ(math.pi / 4),
+                  transformAlignment: Alignment.center,
+                  color: MagicColors.gold,
+                ),
+              ),
+              Expanded(
+                child: Text(b, style: uiStyle(11 * u, color: MagicColors.text, weight: FontWeight.w500, height: 1.25)),
+              ),
+            ]),
+          ),
+        SizedBox(height: 5 * u),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          side('FORT CONTRE', t.strong, t.strongWhy, MagicColors.success),
+          SizedBox(width: 10 * u),
+          side('FAIBLE CONTRE', t.weak, t.weakWhy, MagicColors.danger),
+        ]),
+      ]),
+    );
+  }
+
+  /// Key numbers of a spell, read live from its definition.
+  Widget _numbers(HeroDef h, int slot, double u) {
+    final s = h.spells[slot];
+    final dmg = s.damage;
+    final items = <(String, String)>[
+      if (dmg > 0)
+        ('DÉGÂTS', s.kind == SpellKind.rain ? '${dmg.round()} / ${s.tick.toString().replaceAll('.', ',')} s'
+            : (s.count > 1 ? '${s.count} × ${dmg.round()}' : '${dmg.round()}')),
+      if (s.trailDps > 0) ('TRAÎNÉE', '${s.trailDps.round()} / s'),
+      if (s.kind == SpellKind.heal && s.amount > 0) ('SOIN', '${s.amount.round()} / s'),
+      if (s.range > 0) ('PORTÉE', '${s.range.round()}'),
+      if (s.radius > 0 && (s.targetsPoint || s.aim == AimShape.self || s.kind == SpellKind.blast)) ('RAYON', '${s.radius.round()}'),
+      if (slot == 3) ('DÉLAI', '${GameConfig.ultCooldown.round()} s') else if (slot > 0) ('DÉLAI', '${_n(s.cooldown)} s')
+      else ('CADENCE', '${_n(s.cooldown)} s'),
+      if (s.mana > 0) ('MANA', '${s.mana.round()}'),
+      if (s.effectDuration > 0 && s.effect != StatusEffect.none && s.effect != StatusEffect.mark)
+        (switch (s.effect) {
+          StatusEffect.slow => 'RALENTI',
+          StatusEffect.root => 'IMMOBILISE',
+          StatusEffect.freeze => 'GÈLE',
+          StatusEffect.stun => 'ÉTOURDIT',
+          _ => 'EFFET',
+        }, '${_n(s.effectDuration)} s'),
+    ];
+    return Wrap(spacing: 6 * u, runSpacing: 4 * u, children: [
+      for (final (k, v) in items)
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 7 * u, vertical: 3 * u),
+          decoration: BoxDecoration(
+            color: const Color(0x66090D17),
+            borderRadius: BorderRadius.circular(4 * u),
+            border: Border.all(color: MagicColors.line),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(k, style: capsStyle(7.5 * u, spacing: 1.2)),
+            SizedBox(width: 5 * u),
+            Text(v, style: uiStyle(10.5 * u, weight: FontWeight.w800, color: Colors.white)),
+          ]),
+        ),
+    ]);
+  }
+
+  static String _n(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(v < 1 ? 2 : 1).replaceAll('.', ',');
+
   Widget _ability(HeroDef h, double u) {
+    if (_tab == -2) return _tips(h, u);
     final String name, kicker, text;
     if (_tab < 0) {
       name = h.passive.name;
@@ -490,10 +633,7 @@ class _HeroDetailViewState extends State<HeroDetailView> {
     } else {
       final s = h.spells[_tab];
       name = s.name;
-      final cd = _tab == 3
-          ? ' · ${GameConfig.ultCooldown.round()} s'
-          : (_tab > 0 ? ' · ${s.cooldown.toStringAsFixed(0)} s · ${s.mana.round()} mana' : '');
-      kicker = '${_slotLabels[_tab]}$cd';
+      kicker = _slotLabels[_tab];
       text = s.description;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -507,6 +647,7 @@ class _HeroDetailViewState extends State<HeroDetailView> {
         ),
       ]),
       SizedBox(height: 4 * u),
+      if (_tab >= 0) ...[_numbers(h, _tab, u), SizedBox(height: 5 * u)],
       Expanded(
         child: SingleChildScrollView(
           child: Text(text, style: uiStyle(12 * u, color: MagicColors.textDim, weight: FontWeight.w500, height: 1.3)),
@@ -612,7 +753,8 @@ class GuideTab extends StatefulWidget {
   final double u;
   final int focus;
   final VoidCallback? onTutorial;
-  const GuideTab({super.key, required this.u, this.focus = -1, this.onTutorial});
+  final VoidCallback? onAdvancedTutorial;
+  const GuideTab({super.key, required this.u, this.focus = -1, this.onTutorial, this.onAdvancedTutorial});
 
   @override
   State<GuideTab> createState() => _GuideTabState();
@@ -644,7 +786,18 @@ class _GuideTabState extends State<GuideTab> {
           subtitle: 'LES RÈGLES DE L\'ARÈNE',
           trailing: widget.onTutorial == null
               ? null
-              : MagicButton(label: 'TUTORIEL INTERACTIF', glyph: Glyph.play, height: 34 * u, onTap: widget.onTutorial!),
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (widget.onAdvancedTutorial != null) ...[
+                    MagicButton(
+                        label: 'TUTORIEL AVANCÉ',
+                        glyph: Glyph.guide,
+                        secondary: true,
+                        height: 34 * u,
+                        onTap: widget.onAdvancedTutorial!),
+                    SizedBox(width: 8 * u),
+                  ],
+                  MagicButton(label: 'TUTORIEL INTERACTIF', glyph: Glyph.play, height: 34 * u, onTap: widget.onTutorial!),
+                ]),
         ),
         SizedBox(height: 10 * u),
         Expanded(
@@ -1012,6 +1165,7 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onEditServer;
   final VoidCallback onLogin;
   final VoidCallback onTutorial;
+  final VoidCallback? onAdvancedTutorial;
   final String version;
   const SettingsTab({
     super.key,
@@ -1019,6 +1173,7 @@ class SettingsTab extends StatelessWidget {
     required this.onEditServer,
     required this.onLogin,
     required this.onTutorial,
+    this.onAdvancedTutorial,
     required this.version,
   });
 
@@ -1040,7 +1195,8 @@ class SettingsTab extends StatelessWidget {
         Expanded(
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              child: SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 SectionTitle('SERVEUR DE JEU', size: 10 * u),
                 SizedBox(height: 8 * u),
                 GlassPanel(
@@ -1106,7 +1262,49 @@ class SettingsTab extends StatelessWidget {
                         : MagicButton(label: 'SE CONNECTER', glyph: Glyph.login, height: 32 * u, onTap: onLogin),
                   ]),
                 ),
+                SizedBox(height: 10 * u),
+                SectionTitle('COMMANDES', size: 10 * u),
+                SizedBox(height: 6 * u),
+                PercentSlider(
+                    u: u,
+                    label: 'TAILLE DES BOUTONS',
+                    min: 0.85,
+                    max: 1.2,
+                    value: Settings.buttonScale,
+                    onChanged: (v) => Settings.buttonScale = v),
+                PercentSlider(
+                    u: u,
+                    label: 'SENSIBILITÉ DE VISÉE',
+                    min: 0.6,
+                    max: 1.5,
+                    value: Settings.aimSensitivity,
+                    onChanged: (v) => Settings.aimSensitivity = v),
+                ChoiceRow(
+                    u: u,
+                    label: 'JOYSTICK',
+                    options: const ['FLOTTANT', 'FIXE'],
+                    value: Settings.fixedJoystick ? 1 : 0,
+                    onChanged: (v) => Settings.fixedJoystick = v == 1),
+                SettingSwitch(
+                    u: u,
+                    label: 'MODE GAUCHER',
+                    help: 'Joystick à droite, boutons à gauche.',
+                    value: Settings.leftHanded,
+                    onChanged: (v) => Settings.leftHanded = v),
+                SettingSwitch(
+                    u: u,
+                    label: 'VIBRATIONS',
+                    help: 'Coups reçus et éliminations.',
+                    value: Settings.haptics,
+                    onChanged: (v) => Settings.haptics = v),
+                SettingSwitch(
+                    u: u,
+                    label: 'AMÉLIORER AUTOMATIQUEMENT',
+                    help: 'Dépense tes points seul : ultime d\'abord, puis sort 1, 2 et 3.',
+                    value: Settings.autoUpgrade,
+                    onChanged: (v) => Settings.autoUpgrade = v),
               ]),
+              ),
             ),
             SizedBox(width: 16 * u),
             Expanded(
@@ -1142,6 +1340,26 @@ class SettingsTab extends StatelessWidget {
                   SectionTitle('AFFICHAGE', size: 10 * u),
                   SizedBox(height: 6 * u),
                   FpsSelector(u: u),
+                  SizedBox(height: 6 * u),
+                  ChoiceRow(
+                      u: u,
+                      label: 'ZOOM CAMÉRA',
+                      options: const ['PROCHE', 'STANDARD', 'LARGE'],
+                      value: Settings.cameraZoom,
+                      onChanged: (v) => Settings.cameraZoom = v),
+                  ChoiceRow(
+                      u: u,
+                      label: 'QUALITÉ GRAPHIQUE',
+                      options: const ['BASSE', 'HAUTE'],
+                      value: Settings.graphics,
+                      onChanged: (v) => Settings.graphics = v,
+                      help: 'Basse : sans effets persistants au sol ni lumières d\'ambiance.'),
+                  SettingSwitch(
+                      u: u,
+                      label: 'MODE DALTONIEN',
+                      help: 'Alliés en bleu, ennemis en orange.',
+                      value: Settings.colorBlind,
+                      onChanged: (v) => Settings.colorBlind = v),
                   SizedBox(height: 10 * u),
                   SectionTitle('CIBLAGE AUTOMATIQUE', size: 10 * u),
                   SizedBox(height: 6 * u),
@@ -1158,6 +1376,17 @@ class SettingsTab extends StatelessWidget {
                           height: 34 * u,
                           onTap: onTutorial),
                     ),
+                    if (onAdvancedTutorial != null) ...[
+                      SizedBox(width: 8 * u),
+                      Expanded(
+                        child: MagicButton(
+                            label: 'TUTORIEL AVANCÉ',
+                            glyph: Glyph.play,
+                            secondary: true,
+                            height: 34 * u,
+                            onTap: onAdvancedTutorial!),
+                      ),
+                    ],
                   ]),
                 ]),
               ),
@@ -1299,9 +1528,212 @@ class _TargetPrioritySelectorState extends State<TargetPrioritySelector> {
         ],
       ]),
       SizedBox(height: 5 * u),
-      Text('${_help[cur]} Maintiens et glisse le bouton d\'attaque vers un ennemi pour le verrouiller.',
+      Text('${_help[cur]} Maintiens le bouton d\'attaque, puis glisse sur le portrait d\'un ennemi pour le verrouiller.',
           style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
     ]);
+  }
+}
+
+/// Labelled on / off switch, saved on change.
+class SettingSwitch extends StatefulWidget {
+  final double u;
+  final String label;
+  final String? help;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const SettingSwitch(
+      {super.key, required this.u, required this.label, this.help, required this.value, required this.onChanged});
+
+  @override
+  State<SettingSwitch> createState() => _SettingSwitchState();
+}
+
+class _SettingSwitchState extends State<SettingSwitch> {
+  late bool _v = widget.value;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.label, style: capsStyle(9 * u, spacing: 1.4)),
+          if (widget.help != null)
+            Text(widget.help!, style: uiStyle(10 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+        ]),
+      ),
+      Transform.scale(
+        scale: 0.8,
+        child: Switch(
+          value: _v,
+          activeColor: MagicColors.gold,
+          onChanged: (v) {
+            setState(() => _v = v);
+            widget.onChanged(v);
+            Settings.save();
+            Sound.I.play(Sfx.uiSelect);
+          },
+        ),
+      ),
+    ]);
+  }
+}
+
+/// A row of exclusive choices (segmented), saved on change.
+class ChoiceRow extends StatefulWidget {
+  final double u;
+  final String label;
+  final List<String> options;
+  final int value;
+  final ValueChanged<int> onChanged;
+  final String? help;
+  const ChoiceRow(
+      {super.key,
+      required this.u,
+      required this.label,
+      required this.options,
+      required this.value,
+      required this.onChanged,
+      this.help});
+
+  @override
+  State<ChoiceRow> createState() => _ChoiceRowState();
+}
+
+class _ChoiceRowState extends State<ChoiceRow> {
+  late int _v = widget.value;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 3 * u),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          SizedBox(width: 92 * u, child: Text(widget.label, style: capsStyle(9 * u, spacing: 1.4))),
+          for (var i = 0; i < widget.options.length; i++) ...[
+            if (i > 0) SizedBox(width: 6 * u),
+            Expanded(
+              child: Pressable(
+                onTap: () {
+                  if (i == _v) return;
+                  setState(() => _v = i);
+                  widget.onChanged(i);
+                  Settings.save();
+                },
+                sound: Sfx.uiSelect,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: 28 * u,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: i == _v ? const Color(0x33D7B26A) : const Color(0x66090D17),
+                    borderRadius: BorderRadius.circular(6 * u),
+                    border: Border.all(color: i == _v ? MagicColors.gold : MagicColors.line, width: i == _v ? 1.4 : 1),
+                  ),
+                  child: Text(widget.options[i],
+                      style: uiStyle(10 * u,
+                          weight: FontWeight.w700, color: i == _v ? MagicColors.goldLight : MagicColors.text)),
+                ),
+              ),
+            ),
+          ],
+        ]),
+        if (widget.help != null)
+          Padding(
+            padding: EdgeInsets.only(top: 3 * u),
+            child: Text(widget.help!, style: uiStyle(10 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Gold slider between [min] and [max], shown as a percentage, saved on
+/// release.
+class PercentSlider extends StatefulWidget {
+  final double u;
+  final String label;
+  final double min, max, value;
+  final ValueChanged<double> onChanged;
+  const PercentSlider(
+      {super.key,
+      required this.u,
+      required this.label,
+      required this.min,
+      required this.max,
+      required this.value,
+      required this.onChanged});
+
+  @override
+  State<PercentSlider> createState() => _PercentSliderState();
+}
+
+class _PercentSliderState extends State<PercentSlider> {
+  late double _v = widget.value.clamp(widget.min, widget.max);
+
+  double get _frac => (_v - widget.min) / (widget.max - widget.min);
+
+  void _set(double x, double w) {
+    final f = (x / w).clamp(0.0, 1.0);
+    final v = ((widget.min + f * (widget.max - widget.min)) * 100 / 5).round() * 5 / 100;
+    if (v == _v) return;
+    setState(() => _v = v);
+    widget.onChanged(v);
+  }
+
+  void _done() {
+    Settings.save();
+    Sound.I.play(Sfx.uiSelect);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.u;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 2 * u),
+      child: Row(children: [
+        SizedBox(width: 92 * u, child: Text(widget.label, style: capsStyle(9 * u, spacing: 1.4))),
+        Expanded(
+          child: LayoutBuilder(builder: (context, c) {
+            final w = c.maxWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (d) => _set(d.localPosition.dx, w),
+              onHorizontalDragUpdate: (d) => _set(d.localPosition.dx, w),
+              onHorizontalDragEnd: (_) => _done(),
+              onTapUp: (_) => _done(),
+              child: SizedBox(
+                height: 26 * u,
+                child: Stack(alignment: Alignment.centerLeft, children: [
+                  ThinBar(value: _frac, color: MagicColors.gold, height: 3 * u),
+                  Positioned(
+                    left: (w - 12 * u) * _frac,
+                    child: Transform.rotate(
+                      angle: math.pi / 4,
+                      child: Container(
+                        width: 12 * u,
+                        height: 12 * u,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(colors: [MagicColors.goldLight, MagicColors.goldDark]),
+                          border: Border.all(color: const Color(0xFF3E2E12)),
+                          boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 4)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              ),
+            );
+          }),
+        ),
+        SizedBox(width: 10 * u),
+        SizedBox(
+            width: 40 * u,
+            child: Text('${(_v * 100).round()} %',
+                textAlign: TextAlign.right, style: uiStyle(12 * u, weight: FontWeight.w700, color: MagicColors.text))),
+      ]),
+    );
   }
 }
 
@@ -1399,6 +1831,9 @@ class _GuideEntry {
   const _GuideEntry(this.title, this.text, this.color, {this.art, this.icon});
 }
 
+/// "1,5 s", "4 s".
+String _secs(double v) => '${v == v.roundToDouble() ? v.round() : v.toString().replaceAll('.', ',')} s';
+
 int _itemWhere(bool Function(ItemDef) f) {
   final i = Items.all.indexWhere(f);
   return i < 0 ? 0 : i;
@@ -1407,16 +1842,18 @@ int _itemWhere(bool Function(ItemDef) f) {
 final List<_GuideEntry> _guide = [
   const _GuideEntry(
     'Contrôles',
-    "Joystick à gauche pour bouger. Touchez un sort pour viser automatiquement l'ennemi le plus proche, "
-        'ou faites-le glisser pour viser vous-même. Glissez sur la croix pour annuler. '
+    "Joystick à gauche pour bouger. Touchez un sort pour viser automatiquement un ennemi à portée "
+        "(le moins de PV par défaut, réglable), ou faites-le glisser pour viser vous-même. "
+        "Maintenez l'attaque puis glissez sur un portrait pour verrouiller un ennemi. Glissez sur la croix pour annuler. "
         'Certains sorts se relancent (RELANCER) ; Kael charge ses flèches en maintenant.',
     Color(0xFF8C7CFF),
     icon: Glyph.hand,
   ),
-  const _GuideEntry(
+  _GuideEntry(
     'La zone',
-    'Le brouillard arcanique se referme en 5 phases. Hors de la zone vous perdez des PV '
-        'toutes les 0,5 s. Le cercle pointillé montre la prochaine zone, le minuteur en haut le temps restant.',
+    'Le brouillard arcanique se referme en ${GameConfig.zonePhases.length} phases, de plus en plus vite. '
+        'Hors de la zone vous perdez des PV toutes les ${_secs(GameConfig.zoneDamageInterval)}. Le cercle pointillé '
+        'montre la prochaine zone, une flèche au bord de l\'écran indique le chemin quand vous en êtes dehors.',
     Color(0xFFB24BFF),
     art: paintZoneIcon,
   ),
@@ -1435,10 +1872,11 @@ final List<_GuideEntry> _guide = [
     const Color(0xFFC77DFF),
     art: (c, r) => SpellIcons.paintEcho(c, r, Spells.meteorRain.index),
   ),
-  const _GuideEntry(
+  _GuideEntry(
     "Pierres d'écho",
-    'Cinq pierres runiques sur la carte. Restez 1,5 s à côté pour révéler pendant 4 s tous les ennemis '
-        "dans un grand rayon, pour toute votre équipe. Chaque pierre se recharge en 45 s.",
+    'Des pierres runiques parsèment la carte. Restez ${_secs(GameConfig.runestoneChannel)} à côté pour révéler '
+        'pendant ${_secs(GameConfig.scanDuration)} tous les ennemis dans un grand rayon, pour toute votre équipe. '
+        'Chaque pierre se recharge en ${_secs(GameConfig.runestoneCooldown)}.',
     Color(0xFF5CF2E6),
     art: paintRunestoneIcon,
   ),
@@ -1451,7 +1889,9 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'Équipes & réanimation',
-    'En Duos et Escouades, un allié tombé à 0 PV est à terre pendant 15 s. Restez 3 s près de lui '
+    'En Duos (${GameMode.duos.teamCount} équipes de ${GameMode.duos.teamSize}) et en Escouades '
+        '(${GameMode.squads.teamCount} équipes de ${GameMode.squads.teamSize}), un allié tombé à 0 PV est à terre '
+        'pendant ${_secs(GameConfig.downedDuration)}. Restez ${_secs(GameConfig.reviveTime)} près de lui '
         "pour le relever. L'équipe gagne tant qu'un membre est debout.",
     const Color(0xFFFF6B8B),
     art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.effect == ConsumableEffect.heal)),
@@ -1459,14 +1899,15 @@ final List<_GuideEntry> _guide = [
   _GuideEntry(
     'Passifs & ultimes',
     'Chaque héros a un passif unique : brûlure, gel, sève, exécution, runes, tir lointain, camouflage. '
-        "L'ultime a un délai en secondes, raccourci quand tu infliges ou subis des dégâts.",
+        "Les trois sorts sont connus dès le départ ; l'ultime se débloque au niveau ${Levels.ultRankLevel(1)}. "
+        'Son délai en secondes raccourcit quand tu infliges ou subis des dégâts.',
     const Color(0xFFFF9F43),
     art: (c, r) => SpellIcons.paint(c, r, Spells.earthquake.index),
   ),
   _GuideEntry(
     'Rôles',
     'Assassin (Umbra) : chaque mise à terre réinitialise ses sorts, il enchaîne les cibles. '
-        'Tank (Brann) : subit toujours 15 % de dégâts en moins et protège son équipe. '
+        'Tank (Brann) : subit toujours ${(Heroes.brann.damageReduction * 100).round()} % de dégâts en moins et protège son équipe. '
         "Infiltratrice (Vesper) : invisible hors combat, pièges cachés, doubles illusoires et nuée d'ombre qui aveugle.",
     const Color(0xFFE05A9A),
     art: (c, r) => SpellIcons.paint(c, r, Spells.mirage.index),
@@ -1481,15 +1922,16 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'Mana',
-    'Les sorts 1 et 2 coûtent du mana (barre bleue, coût affiché sous le bouton). Il se régénère, '
+    'Les trois sorts coûtent du mana (barre bleue, coût affiché sous le bouton). Il se régénère, '
         'deux fois plus vite hors combat. Les potions bleues en rendent.',
     const Color(0xFF3D7BFF),
     art: (c, r) => ItemIcons.paint(c, r, Items.indexOf(Items.manaPotion)),
   ),
-  const _GuideEntry(
+  _GuideEntry(
     'Combattre ou looter ?',
     "Foncer au combat dès le début est risqué et rapporte peu : tes adversaires n'ont encore rien. "
-        'Après une élimination, tu es révélé à tous pendant 4 s (Écho de mort).',
+        'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort), '
+        'mais tu récupères ${(GameConfig.killHeal * 100).round()} % de tes PV.',
     Color(0xFFFF4D5E),
     icon: Glyph.warning,
   ),

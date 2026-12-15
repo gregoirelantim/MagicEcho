@@ -8,6 +8,7 @@ import 'package:magic_echo/game/match_controller.dart';
 /// Plays the whole tutorial with scripted inputs (teleporting to targets to
 /// avoid pathfinding) and checks that every step can be completed.
 void main() {
+  chapterTwo();
   for (var hero = 0; hero < Heroes.all.length; hero++) {
     test('tutorial completes with ${Heroes.all[hero].name}', () {
       final c = MatchController.tutorialMatch(name: 'Test', hero: hero);
@@ -169,6 +170,96 @@ void main() {
       expect(t.step.value, TutorialDirectorSteps.last);
       t.next();
       tick(0.1);
+      expect(t.finished, isTrue);
+    });
+  }
+}
+
+/// Chapter 2 (advanced): levels, jungle, props, probe, target lock.
+void chapterTwo() {
+  for (var hero = 0; hero < Heroes.all.length; hero++) {
+    test('advanced tutorial completes with ${Heroes.all[hero].name}', () {
+      final c = MatchController.tutorialMatch(name: 'Test', hero: hero, chapter: 2);
+      final t = c.tutorial!;
+      final me = t.me;
+
+      bool waitStep(int s, double maxSec, [void Function()? each]) {
+        for (var i = 0; i < maxSec * 30 && t.step.value <= s; i++) {
+          each?.call();
+          c.update(1 / 30);
+        }
+        return t.step.value > s;
+      }
+
+      void near(double x, double y, double back) {
+        final a = math.atan2(y - me.y, x - me.x);
+        final p = t.w.map.pushOut(x - math.cos(a) * back, y - math.sin(a) * back, me.radius);
+        me
+          ..x = p.$1
+          ..y = p.$2;
+      }
+
+      for (var i = 0; i < 105; i++) {
+        c.update(1 / 30);
+      }
+      expect(t.step.value, 0);
+      t.next();
+      // Levels: spend a point (the ultimate opens at its level).
+      expect(
+          waitStep(1, 6, () {
+            if (me.canRankUp(3)) {
+              c.input.upgrade = 3;
+            } else if (me.canRankUp(1)) {
+              c.input.upgrade = 1;
+            }
+          }),
+          isTrue,
+          reason: 'upgrade');
+      expect(me.rankOf(3), greaterThanOrEqualTo(1));
+      // Jungle: kill one creature of the camp.
+      final reach = math.min(160.0, me.hero.basic.range * 0.6 + 30);
+      expect(
+          waitStep(2, 60, () {
+            Monster? m;
+            for (final o in t.w.monsters) {
+              if (m == null || dist2(o.x, o.y, me.x, me.y) < dist2(m.x, m.y, me.x, me.y)) m = o;
+            }
+            if (m == null) {
+              if (t.targetX != null) near(t.targetX!, t.targetY!, 0);
+              return;
+            }
+            near(m.x, m.y, reach);
+            me.hp = me.maxHp;
+            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, false, 0, 0));
+          }),
+          isTrue,
+          reason: 'jungle');
+      t.next(); // epics (info)
+      // Props: strike the blast bulb.
+      expect(
+          waitStep(4, 12, () {
+            if (t.targetX == null) return;
+            near(t.targetX!, t.targetY!, 90);
+            final dx = t.targetX! - me.x, dy = t.targetY! - me.y;
+            if (c.input.casts.isEmpty) c.input.casts.add(QueuedCast(0, true, dx / 200, dy / 200));
+          }),
+          isTrue,
+          reason: 'prop');
+      // Probe.
+      expect(waitStep(5, 3, () => c.input.probeFire = true), isTrue, reason: 'probe');
+      // Target lock through the picker.
+      expect(
+          waitStep(6, 3, () {
+            c.input
+              ..lockRelease = true
+              ..lockCandidate = t.dummyA.id;
+          }),
+          isTrue,
+          reason: 'lock');
+      t.next(); // lives
+      c.update(1 / 30);
+      t.next(); // charged attacks
+      c.update(1 / 30);
       expect(t.finished, isTrue);
     });
   }

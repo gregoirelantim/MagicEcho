@@ -526,7 +526,40 @@ def land():
     return mix(thump(110, 45, 0.25, 0.07) * 0.8, lowpass(noise(0.2), 1500) * expdecay(int(SR * 0.2), 0.05) * 0.4)
 
 
+def ult_enemy():
+    """Enemy ultimate nearby: low brass-like horn swelling into a hit, with
+    a dissonant tritone so it reads as a threat."""
+    d = 1.1
+    n = int(SR * d)
+    horn = mix(osc(glide(73, 69, d), d, 'saw') * 0.6, osc(glide(104, 98, d), d, 'saw') * 0.45,
+               osc(glide(146, 139, d), d, 'square') * 0.2)
+    horn = lowpass(horn, 900) * env(n, 0.12, 0.5, 0.6, 0.35)
+    hit = at(mix(boom(0.7, 0.28, 1400) * 0.9, thump(90, 35, 0.5, 0.18)), 0.18, d)
+    rumble = lowpass(noise(d), 220) * env(n, 0.3, 0.4, 0.5, 0.3) * 0.5
+    return reverb(mix(horn, hit, rumble), 0.28, 0.75)
+
+
+def ult_ally():
+    """Allied ultimate: short bright rising chime (reassuring, softer)."""
+    return reverb(mix(shimmer([784, 988, 1175, 1568], 0.6, 0.3, 0.02) * 0.6,
+                      at(fm_bell(2093, 0.4, 2.0, 1.5, 0.15) * 0.4, 0.08, 0.6)), 0.3, 0.6)
+
+
+def ping(kind):
+    if kind == 'danger':  # two quick descending alerts
+        a = fm_bell(1320, 0.18, 1.5, 2.0, 0.06)
+        return mix(a, at(fm_bell(990, 0.25, 1.5, 2.0, 0.08), 0.12, 0.4))
+    if kind == 'attack':  # sharp metallic hit
+        return mix(fm_bell(880, 0.3, 3.1, 3.0, 0.08), highpass(noise(0.05), 3000) * expdecay(int(SR * 0.05), 0.01) * 0.4)
+    if kind == 'go':  # rising pair
+        return mix(fm_bell(660, 0.2, 2.0, 1.2, 0.07), at(fm_bell(990, 0.3, 2.0, 1.2, 0.1), 0.1, 0.4))
+    return mix(fm_bell(1175, 0.35, 2.4, 1.6, 0.12), at(fm_bell(1568, 0.3, 2.4, 1.6, 0.1), 0.06, 0.4))  # spotted
+
+
 SFX = {
+    'ult_enemy': ult_enemy, 'ult_ally': ult_ally,
+    'ping_danger': lambda: ping('danger'), 'ping_attack': lambda: ping('attack'),
+    'ping_go': lambda: ping('go'), 'ping_spot': lambda: ping('spot'),
     'ui_click': ui_click, 'ui_select': ui_select, 'ui_confirm': ui_confirm, 'ui_error': ui_error,
     'ui_match_found': ui_match_found, 'ui_lock': ui_lock, 'ui_buy': ui_buy, 'ui_invite': ui_invite,
     'ui_rankup': ui_rankup,

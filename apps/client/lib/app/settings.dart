@@ -29,6 +29,48 @@ class Settings {
   /// Auto-aim priority: 0 lowest HP, 1 lowest HP %, 2 closest.
   static int targetPriority = 0;
 
+  // Controls.
+  /// Size of the ability buttons (0.85..1.2).
+  static double buttonScale = 1.0;
+
+  /// Joystick fixed at its home position (else it follows the thumb).
+  static bool fixedJoystick = false;
+
+  /// Left-handed: joystick on the right, buttons on the left.
+  static bool leftHanded = false;
+
+  /// Manual aim sensitivity (0.6..1.5): higher = shorter drag for full range.
+  static double aimSensitivity = 1.0;
+
+  /// Vibrations on hits and eliminations.
+  static bool haptics = true;
+
+  /// Spends skill points automatically (ultimate first, then spell 1, 2, 3).
+  static bool autoUpgrade = true;
+
+  // Display.
+  /// Camera zoom: 0 close, 1 standard, 2 wide.
+  static int cameraZoom = 1;
+
+  /// Graphics quality: 0 low (no lingering ground effects nor ambient
+  /// particles), 1 high.
+  static int graphics = 1;
+
+  /// Colour-blind palette: allies blue, enemies orange (instead of red).
+  static bool colorBlind = false;
+
+  /// Last queue played from the mode select: 0 normal, 1 ranked, 2 training.
+  static int lastQueue = 0;
+
+  /// Whether a match was played at least once (shows the quick replay).
+  static bool playedOnce = false;
+
+  /// Average matchmaking wait (s), 0 = no data yet.
+  static double queueAvg = 0;
+
+  /// View height multiplier of [cameraZoom].
+  static double get zoomFactor => const [0.88, 1.0, 1.12][cameraZoom.clamp(0, 2)];
+
   // Local career stats (shown in the profile).
   static int games = 0;
   static int wins = 0;
@@ -61,6 +103,18 @@ class Settings {
     fps = const [30, 60, 120].contains(p?.getInt('fps')) ? p!.getInt('fps')! : 60;
     showFps = p?.getBool('showFps') ?? false;
     targetPriority = (p?.getInt('targetPriority') ?? 0).clamp(0, 2);
+    buttonScale = (p?.getDouble('buttonScale') ?? 1.0).clamp(0.85, 1.2);
+    fixedJoystick = p?.getBool('fixedJoystick') ?? false;
+    leftHanded = p?.getBool('leftHanded') ?? false;
+    aimSensitivity = (p?.getDouble('aimSensitivity') ?? 1.0).clamp(0.6, 1.5);
+    haptics = p?.getBool('haptics') ?? true;
+    autoUpgrade = p?.getBool('autoUpgrade') ?? true;
+    cameraZoom = (p?.getInt('cameraZoom') ?? 1).clamp(0, 2);
+    graphics = (p?.getInt('graphics') ?? 1).clamp(0, 1);
+    colorBlind = p?.getBool('colorBlind') ?? false;
+    lastQueue = (p?.getInt('lastQueue') ?? 0).clamp(0, 2);
+    playedOnce = p?.getBool('playedOnce') ?? false;
+    queueAvg = p?.getDouble('queueAvg') ?? 0;
     games = p?.getInt('games') ?? 0;
     wins = p?.getInt('wins') ?? 0;
     top3 = p?.getInt('top3') ?? 0;
@@ -68,7 +122,17 @@ class Settings {
     damage = p?.getDouble('damage') ?? 0;
     if (server.isEmpty) server = defaultServer;
     // Captures: ?showfps=1
-    if (kIsWeb && Uri.base.queryParameters.containsKey('showfps')) showFps = true;
+    if (kIsWeb) {
+      final q = Uri.base.queryParameters;
+      if (q.containsKey('showfps')) showFps = true;
+      // Captures: ?lefty=1, ?cb=1, ?zoom=0..2, ?gfx=0..1, ?btn=85..120.
+      if (q.containsKey('lefty')) leftHanded = q['lefty'] != '0';
+      if (q.containsKey('cb')) colorBlind = q['cb'] != '0';
+      cameraZoom = (int.tryParse(q['zoom'] ?? '') ?? cameraZoom).clamp(0, 2);
+      graphics = (int.tryParse(q['gfx'] ?? '') ?? graphics).clamp(0, 1);
+      final b = int.tryParse(q['btn'] ?? '');
+      if (b != null) buttonScale = (b / 100).clamp(0.85, 1.2);
+    }
   }
 
   static Future<void> save() async {
@@ -86,6 +150,18 @@ class Settings {
     await p.setInt('fps', fps);
     await p.setBool('showFps', showFps);
     await p.setInt('targetPriority', targetPriority);
+    await p.setDouble('buttonScale', buttonScale);
+    await p.setBool('fixedJoystick', fixedJoystick);
+    await p.setBool('leftHanded', leftHanded);
+    await p.setDouble('aimSensitivity', aimSensitivity);
+    await p.setBool('haptics', haptics);
+    await p.setBool('autoUpgrade', autoUpgrade);
+    await p.setInt('cameraZoom', cameraZoom);
+    await p.setInt('graphics', graphics);
+    await p.setBool('colorBlind', colorBlind);
+    await p.setInt('lastQueue', lastQueue);
+    await p.setBool('playedOnce', playedOnce);
+    await p.setDouble('queueAvg', queueAvg);
     await p.setInt('games', games);
     await p.setInt('wins', wins);
     await p.setInt('top3', top3);

@@ -243,7 +243,8 @@ class LocalHost {
       final w = room.world;
       w
         ..zoneEnabled = false
-        ..endless = true;
+        ..endless = true
+        ..time = 0; // no start countdown on the training ground
       for (final m in room.members) {
         if (m.playerId == humanId) continue;
         m.idle = true;
