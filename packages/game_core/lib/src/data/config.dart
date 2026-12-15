@@ -216,6 +216,11 @@ class GameConfig {
 
   /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.
   static const List<double> epicFirstSpawn = [270, 495];
+
+  /// Brann's Rempart: share of the damage taken sent back to the attacking
+  /// hero, and his slow while it is up.
+  static const double bulwarkReflect = 0.5;
+  static const double bulwarkSlow = 0.2;
   static const double epicRespawn = 180;
   static const double epicBuffDuration = 90;
 

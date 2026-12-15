@@ -1524,6 +1524,9 @@ class World implements CastSink {
   }
 
   /// Applies damage. Returns the amount actually dealt.
+  /// Tests: deals [amount] from [src] to [t] like a spell hit.
+  double debugDamage(Player src, Player t, double amount, int spellIdx) => _damage(src, t, amount, spellIdx);
+
   double _damage(Player? src, Player t, double amount, int spellIdx,
       {bool passive = false, bool ignoreShield = false}) {
     if (!t.alive || amount <= 0) return 0;
@@ -1642,6 +1645,12 @@ class World implements CastSink {
     }
     events.add(GameEvent(EventType.damage,
         a: t.id, b: src?.id ?? -1, x: t.x, y: t.y, value: amt, extra: spellIdx));
+    // Rempart (Brann): part of the damage taken from heroes is sent back
+    // (passive damage, so it never bounces back again).
+    if (t.barrierTimer > 0 && identical(t.hero, Heroes.brann) && src != null && src != t && !passive && src.alive) {
+      _damage(t, src, amt * GameConfig.bulwarkReflect / GameConfig.heroDamageScale, Spells.bulwark.index,
+          passive: true);
+    }
 
     if (t.id == protectedId && t.hp < 1) t.hp = 1;
     if (t.hp < 1 && trainingDummies.contains(t.id)) {

@@ -141,7 +141,7 @@ class Heroes {
     description:
         'Enchaîne ses sorts pour cumuler la Brûlure et faire exploser ses cibles.',
     maxHp: 1000,
-    speed: 228,
+    speed: 185,
     vision: 430,
     passive: PassiveDef(
       kind: PassiveKind.burn,
@@ -175,7 +175,7 @@ class Heroes {
     description:
         'Ralentit, enferme et gèle. Le Givre cumulé finit par figer ses ennemis.',
     maxHp: 1220,
-    speed: 230,
+    speed: 185,
     vision: 420,
     passive: PassiveDef(
       kind: PassiveKind.chill,
@@ -210,7 +210,7 @@ class Heroes {
     description:
         'Soigne, crée des buissons pour son équipe et se transforme en bête.',
     maxHp: 1050,
-    speed: 240,
+    speed: 195,
     vision: 450,
     passive: PassiveDef(
       kind: PassiveKind.sap,
@@ -244,7 +244,7 @@ class Heroes {
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
     maxHp: 1150,
-    speed: 270,
+    speed: 228,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.execute,
@@ -279,7 +279,7 @@ class Heroes {
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
     maxHp: 1250,
-    speed: 234,
+    speed: 190,
     vision: 400,
     passive: PassiveDef(
       kind: PassiveKind.runes,
@@ -316,7 +316,7 @@ class Heroes {
     description:
         'Charge ses flèches et punit à très longue distance. Voit plus loin que tous.',
     maxHp: 950,
-    speed: 248,
+    speed: 198,
     vision: 480,
     passive: PassiveDef(
       kind: PassiveKind.longshot,
@@ -350,7 +350,7 @@ class Heroes {
     description:
         'Disparaît hors combat, piège les passages et frappe depuis l\'invisible.',
     maxHp: 900,
-    speed: 262,
+    speed: 215,
     vision: 430,
     passive: PassiveDef(
       kind: PassiveKind.camouflage,

@@ -466,6 +466,7 @@ class Player {
     }
     if (downed) s *= GameConfig.downedSpeedFactor;
     if (channel == Channel.potion) s *= 0.5;
+    if (barrierTimer > 0 && identical(hero, Heroes.brann)) s *= 1 - GameConfig.bulwarkSlow;
     if (chargeTime > 0) s *= 0.85;
     return s;
   }
