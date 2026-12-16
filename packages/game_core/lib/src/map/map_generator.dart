@@ -7,8 +7,10 @@ import '../util/geom.dart';
 import '../util/rng.dart';
 import 'game_map.dart';
 
-/// Builds the "Ruines de l'Écho" map from a seed: a central plaza with an echo
-/// stone, four ruined houses, wall fragments, forests, rocks and bushes.
+/// Builds the "Ruines de l'Écho" map from a seed: one base per team on a ring
+/// near the edge, the drake pit at the centre, jungle camps on three rings
+/// (weak near the bases, strong near the centre), two colossus lairs, ruined
+/// houses, wall fragments, forests, rocks and bushes.
 class MapGenerator {
   final Rng rng;
   final double size;
@@ -23,6 +25,7 @@ class MapGenerator {
   final List<CampSpot> _camps = [];
   final List<CampSpot> _lairs = [];
   final List<PropSpot> _props = [];
+  final List<BaseSpot> _bases = [];
   int _patch = 0;
 
   MapGenerator._(int seed, this.size) : rng = Rng(seed);
@@ -41,6 +44,7 @@ class MapGenerator {
       camps: g._camps,
       lairs: g._lairs,
       props: g._props,
+      bases: g._bases,
       spawns: g._spawns,
       lootSpots: g._loot,
     );
@@ -48,54 +52,54 @@ class MapGenerator {
 
   double get c => size / 2;
 
+  /// Radius of the ring of bases.
+  double get baseRing => c - GameConfig.baseEdgeMargin;
+
   void _build() {
     // Counts scale with the area (tuned for a 3200 map originally).
     final k = (size / 3200) * (size / 3200);
     int n(int base) => (base * k).round();
 
-    // ---- spawns: ring around the centre (one per team, at least 10)
+    // ---- bases: one per team, evenly spaced on a ring near the edge
     final spawnOffset = rng.angle();
+    final baseR = baseRing;
     for (var i = 0; i < spawnCount; i++) {
       final a = spawnOffset + i * tau / spawnCount;
-      final r = size * 0.40;
-      final x = c + math.cos(a) * r, y = c + math.sin(a) * r;
+      final x = c + math.cos(a) * baseR, y = c + math.sin(a) * baseR;
       _spawns..add(x)..add(y);
-      _clear..add(x)..add(y)..add(150);
+      _bases.add(BaseSpot(i, x, y));
+      _clear..add(x)..add(y)..add(GameConfig.baseRadius + 90);
+      // A dirt path from the base toward the middle of the map.
+      _path(x + (c - x) * 0.08, y + (c - y) * 0.08, c + math.cos(a) * baseR * 0.5, c + math.sin(a) * baseR * 0.5);
     }
 
-    // ---- central plaza with the great echo stone
-    _addCircle(ObstacleStyle.runestone, c, c, 34, force: true);
-    const plazaR = 250.0;
-    for (var i = 0; i < 8; i++) {
-      if (i == 1 || i == 5) continue; // openings
-      final a = i * tau / 8 + tau / 16;
+    // ---- drake pit at the exact centre: a ring of pillars, four openings
+    const plazaR = 330.0;
+    for (var i = 0; i < 12; i++) {
+      if (i % 3 == 0) continue; // openings
+      final a = spawnOffset + i * tau / 12;
       _addCircle(ObstacleStyle.pillar, c + math.cos(a) * plazaR,
-          c + math.sin(a) * plazaR, 26,
+          c + math.sin(a) * plazaR, 24,
           force: true);
     }
-    _chest(c + 110, c + 20);
-    _chest(c - 110, c - 20);
-    for (var i = 0; i < 4; i++) {
-      final a = i * tau / 4 + tau / 8;
-      _loot..add(c + math.cos(a) * 160)..add(c + math.sin(a) * 160);
-    }
-    _clear..add(c)..add(c)..add(plazaR + 40);
+    _lairs.add(CampSpot(0, 1, c, c));
+    _clear..add(c)..add(c)..add(plazaR + 60);
 
-    // ---- epic lairs: two ruined arenas on opposite sides of the centre
+    // ---- colossus lairs: two ruined arenas on opposite sides of the centre
     final lairAngle = rng.angle();
     for (var i = 0; i < 2; i++) {
       final a = lairAngle + i * math.pi;
-      final d = size * 0.19;
+      final d = math.max(size * 0.2, plazaR + 520);
       final lx = c + math.cos(a) * d, ly = c + math.sin(a) * d;
-      _lairs.add(CampSpot(i, i, lx, ly));
-      const lr = 330.0;
+      _lairs.add(CampSpot(1 + i, 0, lx, ly));
+      const lr = 300.0;
       for (var p = 0; p < 10; p++) {
         if (p == 0 || p == 5) continue; // two entrances
         final pa = a + p * tau / 10;
         _addCircle(ObstacleStyle.pillar, lx + math.cos(pa) * lr, ly + math.sin(pa) * lr, 24, force: true);
       }
       _clear..add(lx)..add(ly)..add(lr + 30);
-      _path(c, c, lx, ly);
+      _path(c + math.cos(a) * (plazaR + 30), c + math.sin(a) * (plazaR + 30), lx, ly);
     }
 
     // ---- ruined houses: an inner ring on the axes, an outer ring between
@@ -111,9 +115,9 @@ class MapGenerator {
     }
     for (var i = 0; i < 4; i++) {
       final a = houseAngle + tau / 8 + i * tau / 4;
-      final d = size * 0.44 + rng.range(-40, 40);
+      final d = baseRing * 0.66 + rng.range(-40, 40);
       final hx = c + math.cos(a) * d, hy = c + math.sin(a) * d;
-      if (_nearLair(hx, hy, 520) || _nearSpawn(hx, hy, 420)) continue;
+      if (_nearLair(hx, hy, 520) || _nearSpawn(hx, hy, GameConfig.fountainRange + 260)) continue;
       _house(hx, hy);
     }
 
@@ -134,50 +138,51 @@ class MapGenerator {
       _path(a[0], a[1], b[0], b[1]);
     }
 
-    // ---- jungle camps: clearings spread on three rings
+    // ---- jungle camps on three rings: weak near the bases, medium, then
+    // strong around the centre (stats and rewards scale with the ring, see
+    // World.campTier).
     var campId = 0;
-    // Home camp behind every spawn (two wolves) and a border camp between two
-    // neighbouring spawns: the early game is farming your own territory.
-    final sc = _spawns.length ~/ 2;
-    for (var i = 0; i < sc; i++) {
-      final sx = _spawns[i * 2], sy = _spawns[i * 2 + 1];
-      final a = math.atan2(sy - c, sx - c);
-      for (var t = 0; t < 14; t++) {
-        final d = size * 0.47 + rng.range(-40, 40);
-        final aa = a + rng.range(-0.05, 0.05) * t;
-        final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
-        if (_blocked(x, y, 120, 20) || x < 140 || y < 140 || x > size - 140 || y > size - 140) continue;
-        _camps.add(CampSpot(campId++, 0, x, y, home: true));
-        _clear..add(x)..add(y)..add(140);
-        break;
-      }
-      final nx = _spawns[((i + 1) % sc) * 2], ny = _spawns[((i + 1) % sc) * 2 + 1];
-      final ma = math.atan2((sy + ny) / 2 - c, (sx + nx) / 2 - c);
-      for (var t = 0; t < 14; t++) {
-        final d = size * 0.385 + rng.range(-60, 60);
-        final aa = ma + rng.range(-0.04, 0.04) * t;
-        final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
-        if (_blocked(x, y, 130, 20) || _inClear(x, y, 130)) continue;
-        _camps.add(CampSpot(campId++, rng.nextInt(3), x, y));
-        _clear..add(x)..add(y)..add(150);
-        break;
-      }
+    final nb = math.max(1, spawnCount);
+    final gap = tau / nb;
+    final inner = math.max(baseR * 0.31, plazaR + 290);
+    final middle = math.max(baseR * 0.53, inner + 300);
+    final outer = math.max(baseR * 0.76, middle + 300);
+    // Outer ring: between the bases (out of fountain range), k per gap.
+    var per = math.max(1, (tau * outer / 700 / nb).round());
+    for (; per > 1; per--) {
+      final a = gap * 0.5 / per;
+      if (dist(c + math.cos(a) * outer, c + math.sin(a) * outer, c + baseR, c) > GameConfig.fountainRange + 90) break;
     }
-    for (final ring in const [(0.20, 6), (0.30, 10)]) {
-      final off = rng.angle();
-      for (var i = 0; i < ring.$2; i++) {
-        final a = off + i * tau / ring.$2;
-        for (var t = 0; t < 14; t++) {
-          final d = size * ring.$1 + rng.range(-120, 120);
-          final aa = a + rng.range(-0.18, 0.18);
+    final outerAngles = [
+      for (var i = 0; i < nb; i++)
+        for (var j = 0; j < per; j++) spawnOffset + (i + (j + 0.5) / per) * gap
+    ];
+    int ring(double radius, List<double> angles, int Function(int) type) {
+      var added = 0;
+      for (var i = 0; i < angles.length; i++) {
+        for (var t = 0; t < 12; t++) {
+          final d = radius + (t == 0 ? 0 : rng.range(-90, 90));
+          final aa = angles[i] + (t == 0 ? 0 : rng.range(-0.25, 0.25) * 600 / radius);
           final x = c + math.cos(aa) * d, y = c + math.sin(aa) * d;
-          if (_blocked(x, y, 130, 20) || _inClear(x, y, 130)) continue;
-          if (_nearLair(x, y, 560) || _nearSpawn(x, y, 380) || _nearCamp(x, y, 460)) continue;
-          _camps.add(CampSpot(campId++, rng.nextInt(3), x, y));
+          if (_blocked(x, y, 130, 20) || _inClear(x, y, 120)) continue;
+          if (_nearLair(x, y, 560) || _nearSpawn(x, y, GameConfig.fountainRange + 90) || _nearCamp(x, y, 420)) continue;
+          _camps.add(CampSpot(campId++, type(i), x, y));
           _clear..add(x)..add(y)..add(150);
+          added++;
           break;
         }
       }
+      return added;
+    }
+
+    ring(outer, outerAngles, (i) => i.isEven ? 3 : 4);
+    for (final (radius, spacing, types) in [
+      (middle, 760.0, const [0, 1, 2]),
+      (inner, 820.0, const [0, 1, 2, 5]),
+    ]) {
+      final n = math.max(4, (tau * radius / spacing).round());
+      final off = spawnOffset + gap / 2 + rng.range(-0.1, 0.1);
+      ring(radius, [for (var i = 0; i < n; i++) off + i * tau / n], (_) => types[rng.nextInt(types.length)]);
     }
 
     // ---- wall fragments
@@ -235,7 +240,7 @@ class MapGenerator {
       final x = rng.range(100, size - 100), y = rng.range(100, size - 100);
       if (_blocked(x, y, 40, 10)) continue;
       if (_nearLoot(x, y, 170)) continue;
-      if (_nearCamp(x, y, 160)) continue;
+      if (_nearCamp(x, y, 160) || _nearSpawn(x, y, GameConfig.fountainRange + 40)) continue;
       _loot..add(x)..add(y);
       placed++;
     }
@@ -251,7 +256,7 @@ class MapGenerator {
 
   bool _propFree(double x, double y, double r, {bool ignoreLairs = false}) {
     if (_blocked(x, y, r, 18)) return false;
-    if (_nearSpawn(x, y, 300) || (!ignoreLairs && _nearLair(x, y, 420)) || _nearCamp(x, y, 150)) return false;
+    if (_nearSpawn(x, y, GameConfig.fountainRange + 60) || (!ignoreLairs && _nearLair(x, y, 420)) || _nearCamp(x, y, 150)) return false;
     if (ignoreLairs && _nearLair(x, y, 250)) return false;
     if (_nearLoot(x, y, 70)) return false;
     for (final p in _props) {
@@ -523,7 +528,7 @@ class MapGenerator {
       final px = x + rng.range(-jitter, jitter);
       final py = y + rng.range(-jitter, jitter);
       if (_blocked(px, py, 40, 30)) continue;
-      if (_nearChest(px, py, 400)) continue;
+      if (_nearChest(px, py, 400) || _nearSpawn(px, py, GameConfig.fountainRange + 60)) continue;
       _chest(px, py);
       return;
     }
@@ -554,7 +559,7 @@ class MapGenerator {
       if (o.distTo(x, y) < r * 0.4) return true;
     }
     for (var i = 0; i < _spawns.length; i += 2) {
-      if (dist(x, y, _spawns[i], _spawns[i + 1]) < 120 + r) return true;
+      if (dist(x, y, _spawns[i], _spawns[i + 1]) < GameConfig.baseRadius + 40 + r) return true;
     }
     return false;
   }

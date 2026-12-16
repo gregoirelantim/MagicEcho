@@ -1,5 +1,4 @@
 import 'dart:typed_data';
-import 'dart:math' as math;
 
 import '../data/heroes.dart';
 import '../data/monsters.dart';
@@ -238,6 +237,9 @@ class MonsterView {
   bool get returning => flags & 1 != 0;
   bool get attacking => flags & 2 != 0;
   bool get charging => flags & 4 != 0;
+
+  /// Drake tier (1..3), 0 for other monsters.
+  int get tier => (flags >> 3) & 3;
 
   void copyFrom(MonsterView o) {
     id = o.id;
@@ -481,7 +483,7 @@ class SnapshotCodec {
     ];
     out.u8(mons.length);
     for (final m in mons) {
-      final f = (m.returning ? 1 : 0) | (m.windup > 0 ? 2 : 0) | (m.specialWindup > 0 ? 4 : 0);
+      final f = (m.returning ? 1 : 0) | (m.windup > 0 ? 2 : 0) | (m.specialWindup > 0 ? 4 : 0) | (m.tier.clamp(0, 3) << 3);
       out
         ..u32(m.id)
         ..u8(Monsters.all.indexOf(m.def))
@@ -506,8 +508,8 @@ class SnapshotCodec {
       out.u8(t <= 0 ? 0 : t.ceil().clamp(1, 255));
     }
     out.u8(w.epicTimers.length);
-    for (final t in w.epicTimers) {
-      out.f32(math.max(0, t));
+    for (var i = 0; i < w.epicTimers.length; i++) {
+      out.f32(w.epicTimerView(i));
     }
 
     // walls
@@ -883,6 +885,7 @@ class SnapshotCodec {
     for (final i in p.inv) {
       o.i8(i);
     }
+    o.u8(p.drakeTier);
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -1011,6 +1014,7 @@ class SnapshotCodec {
       p.inv[i] = r.i8();
     }
     p.refreshItems();
+    p.drakeTier = r.u8();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the

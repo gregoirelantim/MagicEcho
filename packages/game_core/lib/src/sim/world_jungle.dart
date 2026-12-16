@@ -16,15 +16,16 @@ extension _Jungle on World {
       math.min(2.2, 1 + GameConfig.monsterScalePerMinute * math.max(0, time) / 60);
 
   /// (hp/damage multiplier, reward multiplier, respawn seconds) of a camp:
-  /// richer and tougher toward the centre.
+  /// by jungle ring, richer and tougher toward the centre.
   (double, double, double) campTier(int i) {
     final c = map.camps[i];
-    final f = dist(c.x, c.y, map.centerX, map.centerY) / map.width;
     if (c.home) return (1.0, 1.0, 45);
-    if (f < 0.25) return (1.5, 1.9, 90);
-    if (f < 0.345) return (1.25, 1.4, 75);
-    return (1.0, 1.0, 60);
+    final ring = Monsters.ringOf(dist(c.x, c.y, map.centerX, map.centerY), baseRing);
+    return (Monsters.ringStats[ring], Monsters.ringRewards[ring], Monsters.ringRespawn[ring]);
   }
+
+  /// Drake rewards and stats grow with its tier (1..3).
+  double _drakeReward(int tier) => 1 + 0.3 * (tier - 1);
 
   // ================================================================ spawning
 
@@ -37,6 +38,11 @@ extension _Jungle on World {
     for (var i = 0; i < epicTimers.length; i++) {
       if (epicTimers[i] <= 0) continue;
       epicTimers[i] -= World.dt;
+      if (isDrakeLair(i) && !_drakeWarned && epicTimers[i] <= 30) {
+        _drakeWarned = true;
+        final l = map.lairs[i];
+        events.add(GameEvent(EventType.drakeSoon, x: l.x, y: l.y, value: drakeSpawns + 1.0, extra: i));
+      }
       if (epicTimers[i] <= 0) _spawnEpic(i);
     }
     for (final m in List.of(monsters)) {
@@ -70,6 +76,28 @@ extension _Jungle on World {
     final def = Monsters.epics[l.type % Monsters.epics.length];
     // Bosses: tuned for squads; solo fights get a lighter one.
     final teamScale = switch (mode.teamSize) { 1 => 0.62, 2 => 0.78, _ => 1.0 };
+    if (isDrakeLair(lair)) {
+      // Fixed schedule (5:00, 9:00, 13:00): each drake is stronger; one
+      // still alive evolves in place.
+      final tier = ++drakeSpawns;
+      _drakeWarned = false;
+      final times = GameConfig.drakeTimes;
+      epicTimers[lair] = drakeSpawns < times.length ? (times[drakeSpawns] * mode.pace - time) : -1;
+      final hpMul = GameConfig.drakeHpMul[tier - 1], dmgMul = GameConfig.drakeDamageMul[tier - 1];
+      final base = _monsterScale * teamScale;
+      final cur = monsters.where((m) => m.camp == -1 - lair).firstOrNull;
+      final m = cur ??
+          Monster(id: nextId(), def: def, camp: -1 - lair, homeX: l.x, homeY: l.y, scale: 1);
+      final frac = cur == null ? 1.0 : (m.hp / math.max(1, m.maxHp));
+      m
+        ..tier = tier
+        ..maxHp = def.hp * base * hpMul
+        ..damage = def.damage * base * dmgMul;
+      m.hp = m.maxHp * frac;
+      if (cur == null) monsters.add(m);
+      events.add(GameEvent(EventType.epicSpawn, x: l.x, y: l.y, extra: l.type, value: tier.toDouble(), y2: cur != null ? 1 : 0));
+      return;
+    }
     monsters.add(Monster(
         id: nextId(),
         def: def,
@@ -184,7 +212,9 @@ extension _Jungle on World {
     final l = math.sqrt(dx * dx + dy * dy);
     if (l < 1) return;
     final step = math.min(l, speed * World.dt);
+    collider.team = -1; // monsters stay out of every base
     final (nx, ny) = collider.resolve(m.x + dx / l * step, m.y + dy / l * step, m.radius * 0.8);
+    collider.team = -2;
     m.x = nx;
     m.y = ny;
     m.aim = math.atan2(dy, dx);
@@ -290,7 +320,7 @@ extension _Jungle on World {
     final def = m.def;
     events.add(GameEvent(EventType.monsterKilled,
         a: m.id & 0x7FFF, b: killer.id, x: m.x, y: m.y, extra: def.index));
-    final tier = def.epic ? 1.0 : campTier(m.camp).$2;
+    final tier = def.epic ? _drakeReward(math.max(1, m.tier)) : campTier(m.camp).$2;
     final reward = 1 + killer.items.monsterReward;
     _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * tier * reward, share: true);
     // Gold: the killer; an epic also pays the nearby team.
@@ -314,6 +344,22 @@ extension _Jungle on World {
     if (def.epic) {
       final lair = -1 - m.camp;
       final type = map.lairs[lair].type;
+      if (isDrakeLair(lair)) {
+        // Team bonus by tier; the soul (tier 3) lasts until the end.
+        final t = math.max(1, m.tier);
+        final d = GameConfig.drakeBuffDuration[t - 1];
+        for (final p in players) {
+          if (p.team != killer.team || !p.alive) continue;
+          if (p.hasDrake && p.drakeTier > t) continue;
+          p
+            ..drakeTier = t
+            ..epicBuff[1] = d > 0 ? d : 1e6;
+        }
+        drakeKills.add(killer.team);
+        events.add(GameEvent(EventType.epicKilled,
+            b: killer.id, x: m.x, y: m.y, extra: type, value: killer.team.toDouble(), x2: t.toDouble()));
+        return;
+      }
       epicTimers[lair] = GameConfig.epicRespawn;
       for (final p in players) {
         if (p.team == killer.team && p.alive) p.epicBuff[type] = GameConfig.epicBuffDuration;

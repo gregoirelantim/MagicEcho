@@ -9,6 +9,7 @@ import 'package:game_core/game_core.dart';
 import '../app/settings.dart';
 import '../audio/sound.dart';
 import 'art/art_kit.dart' show Fx;
+import 'art/base_art.dart';
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
 import 'art/hero_looks.dart';
@@ -174,6 +175,16 @@ class WorldRenderer implements EventListener, CastSink {
 
   final List<_PropFx> _propFx = [];
 
+  /// Base effects: fountain bolts, barrier ripples, recall flashes.
+  final List<_BaseFx> _baseFx = [];
+
+  /// Tests: fountain bolts on screen.
+  int get debugBaseFx => _baseFx.where((f) => f.kind == 0).length;
+
+  /// Rune colour of base [team] (mine: ally blue).
+  int _baseRgb(int team) => team == c.myTeam ? BaseArt.ownRgb : BaseArt.teamRgb[team % BaseArt.teamRgb.length];
+  int get _enemyRgb => TeamColors.enemy.value & 0xFFFFFF;
+
   // ================================================================ update
 
   void update(double dt) {
@@ -193,6 +204,11 @@ class WorldRenderer implements EventListener, CastSink {
       final f = _propFx[i];
       f.age += rdt;
       if (f.age >= f.dur) _propFx.removeAt(i);
+    }
+    for (var i = _baseFx.length - 1; i >= 0; i--) {
+      final f = _baseFx[i];
+      f.age += rdt;
+      if (f.age >= f.dur) _baseFx.removeAt(i);
     }
     if (_hurt > 0) _hurt = math.max(0, _hurt - dt * 1.8);
     for (var i = _texts.length - 1; i >= 0; i--) {
@@ -460,6 +476,20 @@ class WorldRenderer implements EventListener, CastSink {
     env.drawGround(canvas, view, time);
     env.drawPaths(canvas, _paths, 78);
     env.drawDecor(canvas, view, time);
+
+    // Team bases (platform, runes) and the drake pit: ground layer.
+    final basesOn = s.basesOn;
+    for (final b in s.map.bases) {
+      if (!cull.inflate(300).contains(Offset(b.x, b.y))) continue;
+      final used = s.baseOf(b.id) != null;
+      BaseArt.platform(canvas, b.x, b.y, _baseRgb(b.id), time, active: basesOn && used);
+    }
+    for (var i = 0; i < s.map.lairs.length; i++) {
+      final lr = s.map.lairs[i];
+      if (lr.type != 1 || !cull.inflate(340).contains(Offset(lr.x, lr.y))) continue;
+      final dk = s.monsters.where((m) => m.type == Monsters.wyrm.index).firstOrNull;
+      BaseArt.drakePit(canvas, lr.x, lr.y, time, up: dk != null, tier: dk?.tier ?? 1);
+    }
     vfx.renderGround(canvas);
 
     // Ground areas (telegraphs, trails, heals).
@@ -517,7 +547,7 @@ class WorldRenderer implements EventListener, CastSink {
     }
     // Epic lairs: a big ring, solid while the boss is up.
     for (final lr in map.lairs) {
-      if (!cull.inflate(300).contains(Offset(lr.x, lr.y))) continue;
+      if (lr.type == 1 || !cull.inflate(300).contains(Offset(lr.x, lr.y))) continue;
       var up = false;
       for (final m in snap.monsters) {
         if (m.type >= 4 && dist2(m.x, m.y, lr.x, lr.y) < 700 * 700) {
@@ -604,10 +634,35 @@ class WorldRenderer implements EventListener, CastSink {
       canvas.restore();
     }
 
+    // Fountain crystals.
+    for (final b in s.map.bases) {
+      if (!cull.inflate(200).contains(Offset(b.x, b.y))) continue;
+      BaseArt.fountain(canvas, b.x, b.y, _baseRgb(b.id), time, active: basesOn && s.baseOf(b.id) != null);
+    }
+
     // Heroes (and Vesper's doubles), then the ones dissolving.
     for (final v in views) {
       if (!cull.contains(Offset(v.x, v.y))) continue;
       _drawHero(canvas, v);
+    }
+    // Recall: light column while channelling.
+    for (final v in views) {
+      if (v.channel != Channel.recall || !v.has(PF.alive) || !cull.contains(Offset(v.x, v.y))) continue;
+      final ally = v.id == c.myId || s.entry(v.id)?.team == c.myTeam;
+      BaseArt.recallColumn(canvas, v.x, v.y, v.channelProgress, time, ally ? BaseArt.ownRgb : _enemyRgb);
+    }
+    // Enemy base barriers (and the fountain's reach when I am close).
+    if (basesOn) {
+      for (final b in s.map.bases) {
+        if (b.id == c.myTeam || s.baseOf(b.id) == null) continue;
+        if (!cull.inflate(GameConfig.fountainRange).contains(Offset(b.x, b.y))) continue;
+        BaseArt.barrier(canvas, b.x, b.y, _enemyRgb, time);
+        if (s.alive) {
+          final d = dist(s.selfX, s.selfY, b.x, b.y);
+          final a = clampD((GameConfig.fountainRange + 380 - d) / 300, 0, 1);
+          BaseArt.fountainReach(canvas, b.x, b.y, GameConfig.fountainRange, _enemyRgb, a, time);
+        }
+      }
     }
     for (final cp in _corpses) {
       if (!cull.contains(Offset(cp.x, cp.y))) continue;
@@ -687,6 +742,17 @@ class WorldRenderer implements EventListener, CastSink {
     }
 
     vfx.renderTop(canvas);
+    for (final f in _baseFx) {
+      final t = f.age / f.dur;
+      switch (f.kind) {
+        case 0:
+          BaseArt.bolt(canvas, f.x1, f.y1, f.x2, f.y2, f.rgb, t, f.seed);
+        case 1:
+          BaseArt.ripple(canvas, f.x1, f.y1, f.rgb, t);
+        default:
+          BaseArt.recallFlash(canvas, f.x1, f.y1, f.rgb, t);
+      }
+    }
 
     // Echo probe waves and the probe aim line.
     for (final w in snap.probes) {
@@ -1032,7 +1098,9 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.drawCircle(Offset(v.x, v.y), r, _stroke);
     _stroke.color = v.channel == Channel.potion
         ? const Color(0xFFFF6B8A)
-        : (v.channel == Channel.runestone ? const Color(0xFF5CF2E6) : const Color(0xFFFFD45C));
+        : (v.channel == Channel.runestone
+            ? const Color(0xFF5CF2E6)
+            : (v.channel == Channel.recall ? const Color(0xFF8FD8FF) : const Color(0xFFFFD45C)));
     canvas.drawArc(Rect.fromCircle(center: Offset(v.x, v.y), radius: r), -math.pi / 2,
         math.pi * 2 * v.channelProgress, false, _stroke);
   }
@@ -1263,7 +1331,7 @@ class WorldRenderer implements EventListener, CastSink {
   /// Jungle camp ground: trampled den with claw marks, and the respawn timer
   /// when the camp is empty.
   // camp types: 0 wolves (icy blue), 1 golem (green), 2 wisps (cyan)
-  static const List<Color> _campCols = [Color(0xFFA9CCFF), Color(0xFF6FFFB8), Color(0xFF7FF4FF)];
+  static const List<Color> _ringCols = [Color(0xFF8FF0A8), Color(0xFFA9CCFF), Color(0xFFFFB86B)];
   // epic lairs: 0 colossus (amber), 1 wyrm (violet)
   static const List<Color> _lairCols = [Color(0xFFFFB24A), Color(0xFFC07CFF)];
 
@@ -1328,7 +1396,14 @@ class WorldRenderer implements EventListener, CastSink {
     }
     // Camp boundary: a clear ring in the camp's colour (dim dashes when empty)
     // so a camp is never missed.
-    _campRing(canvas, cp.x, cp.y, r * 1.1, _campCols[cp.type % _campCols.length], empty);
+    // Colour by jungle ring: green (weak, near the bases), blue, amber
+    // (strong, near the drake).
+    final map = s.map;
+    final ringR = map.bases.isEmpty
+        ? map.width / 2 - GameConfig.baseEdgeMargin
+        : dist(map.bases[0].x, map.bases[0].y, map.centerX, map.centerY);
+    final ring = Monsters.ringOf(dist(cp.x, cp.y, map.centerX, map.centerY), ringR);
+    _campRing(canvas, cp.x, cp.y, r * 1.1, _ringCols[ring], empty);
     _paint
       ..style = PaintingStyle.fill
       ..strokeCap = StrokeCap.butt;
@@ -2552,7 +2627,8 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.epicKilled:
         vfx.onDeath(e.x, e.y, 0);
         vfx.shake = math.max(vfx.shake, 6);
-        _float(Monsters.epicBuffNames[e.extra % 2].toUpperCase(), e.x, e.y - 40, const Color(0xFFFFD45C),
+        _float((e.extra % 2 == 1 ? Monsters.drakeBuff(e.x2.round()) : Monsters.epicBuffNames[e.extra % 2]).toUpperCase(),
+            e.x, e.y - 40, const Color(0xFFFFD45C),
             size: 22, life: 2.0);
       case EventType.levelUp:
         vfx.onRevive(e.x, e.y);
@@ -2623,6 +2699,24 @@ class WorldRenderer implements EventListener, CastSink {
         _float('RÉSISTE', e.x, e.y - 44, const Color(0xFFE8F1FF), size: 14, life: 1.0);
       case EventType.teamPing:
         break; // pings are kept by the controller (world + minimap markers)
+      case EventType.fountainShot:
+        _baseFx.add(_BaseFx(0, e.x, e.y, e.x2, e.y2, _baseRgb(e.extra), 0.32, e.a * 31 + (time * 10).floor()));
+        if (e.a == my) {
+          vfx.shake = math.max(vfx.shake, 8);
+          _float('FONTAINE !', e.x2, e.y2 - 60, const Color(0xFFFF6B6B), size: 18, life: 0.8);
+        }
+      case EventType.barrierHit:
+        _baseFx.add(_BaseFx(1, e.x, e.y, 0, 0, _enemyRgb, 0.35, 0));
+      case EventType.recall:
+        final ally = e.a == my || s.entry(e.a)?.team == c.myTeam;
+        final rgb = ally ? BaseArt.ownRgb : _enemyRgb;
+        _baseFx
+          ..add(_BaseFx(2, e.x, e.y, 0, 0, rgb, 0.6, 0))
+          ..add(_BaseFx(2, e.x2, e.y2, 0, 0, rgb, 0.8, 0));
+        if (e.a == my) _float('RETOUR À LA BASE', e.x2, e.y2 - 60, const Color(0xFF8FD8FF), size: 16, life: 1.2);
+      case EventType.drakeSoon:
+      case EventType.basesDown:
+        break; // announced by the controller (banner + feed)
     }
   }
 
@@ -2800,6 +2894,16 @@ class WorldRenderer implements EventListener, CastSink {
         if (mine) snd.play(Sfx.heal, volume: 0.8);
       case EventType.probeCast:
         snd.play(Sfx.bloomReveal, volume: ally ? 0.7 : 0.5, x: x, y: y);
+      case EventType.fountainShot:
+        snd.play(Sfx.explosion, volume: mine ? 0.9 : 0.5, x: x, y: y, minGapMs: 120);
+      case EventType.barrierHit:
+        snd.play(Sfx.shield, volume: 0.35, x: e.x, y: e.y, minGapMs: 200);
+      case EventType.recall:
+        snd.play(Sfx.blink, volume: mine ? 0.9 : 0.5, x: mine ? null : e.x2, y: mine ? null : e.y2);
+      case EventType.drakeSoon:
+        snd.play(Sfx.zoneWarning, volume: 0.6);
+      case EventType.basesDown:
+        snd.play(Sfx.zoneShrink, volume: 0.8);
       default:
         break;
     }
@@ -2831,6 +2935,17 @@ class WorldRenderer implements EventListener, CastSink {
   void onInteract(Player p) {}
 }
 
+
+class _BaseFx {
+  /// 0 fountain bolt, 1 barrier ripple, 2 recall flash.
+  final int kind;
+  final double x1, y1, x2, y2;
+  final int rgb;
+  final double dur;
+  final int seed;
+  double age = 0;
+  _BaseFx(this.kind, this.x1, this.y1, this.x2, this.y2, this.rgb, this.dur, this.seed);
+}
 
 class _PropFx {
   final int type;

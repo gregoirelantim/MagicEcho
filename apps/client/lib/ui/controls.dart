@@ -39,6 +39,9 @@ class ControlsLayout {
   late final Offset interact;
   late final Offset probe;
   late final double probeR;
+
+  /// Recall ("retour à la base"), left of the echo slot.
+  late final Offset recall;
   late final Offset cancel;
   late final Rect minimap;
 
@@ -87,6 +90,7 @@ class ControlsLayout {
     // Echo probe: the Wild Rift ward slot, left of the ability arc.
     probe = m(atk + Offset(-196 * b, -64 * b));
     probeR = 21 * b;
+    recall = m(atk + Offset(-268 * b, 36 * b));
     cancel = m(Offset(size.width - 250 * u, 70 * u));
     final side = 128 * u; // same rect as the HUD minimap
     minimap = Rect.fromLTWH(size.width - side - 12 * u, 10 * u, side, side);
@@ -159,6 +163,29 @@ class _Touch {
 
 class _ControlsOverlayState extends State<ControlsOverlay> {
   final Map<int, _Touch> _touches = {};
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Keyboard (web / desktop): B = recall.
+  bool _onKey(KeyEvent e) {
+    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.keyB && _recallShown) {
+      input.recall = true;
+      return true;
+    }
+    return false;
+  }
+
+  bool get _recallShown => recallShown(c);
   Offset? _joyCenter;
   Offset? _joyKnob;
 
@@ -242,6 +269,10 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     }
     if (me.items.blink && (p - l.itemActive).distance <= l.potionR + 8 * l.unit) {
       _touches[e.pointer] = _Touch(800, p, p, _now);
+      return;
+    }
+    if (_recallShown && (p - l.recall).distance <= l.probeR + 8 * l.bu) {
+      _touches[e.pointer] = _Touch(900, p, p, _now);
       return;
     }
     if ((p - l.probe).distance <= l.probeR + 8 * l.bu) {
@@ -445,6 +476,13 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       }
       return;
     }
+    if (t.role == 900) {
+      if (!cancelled && (t.pos - l.recall).distance < l.probeR + 20 * l.bu) {
+        input.recall = true;
+        _haptic();
+      }
+      return;
+    }
     if (t.role == 800) {
       if (!cancelled && c.me.blinkCooldown <= 0) {
         input.itemActive = true;
@@ -508,6 +546,9 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     });
   }
 }
+
+/// The recall button is offered in the MOBA phase while alive.
+bool recallShown(MatchController c) => c.tutorial == null && c.session.alive && c.session.basesOn && !c.me.downed;
 
 class _ControlsPainter extends CustomPainter {
   final MatchController c;
@@ -704,6 +745,40 @@ class _ControlsPainter extends CustomPainter {
         canvas.drawArc(Rect.fromCircle(center: p, radius: r), -math.pi / 2, math.pi * 2 * frac, true, fill);
         final tp = _text.get('${me.probeCooldown.ceil()}', 11 * bu, const Color(0xFFE6F7FF), weight: FontWeight.w800);
         tp.paint(canvas, p - Offset(tp.width / 2, tp.height / 2));
+      }
+    }
+
+    // Recall: a portal glyph; the ring fills during the 3 s channel.
+    if (recallShown(c)) {
+      final p = l.recall;
+      final r = l.probeR;
+      final home = c.session.inOwnBase;
+      final ch = me.channel == Channel.recall;
+      fill.color = ch ? const Color(0xE6233C6E) : const Color(0xCC101A2A);
+      canvas.drawCircle(p, r, fill);
+      stroke
+        ..strokeWidth = 2 * bu
+        ..color = home ? const Color(0x449FC8FF) : const Color(0xFF9FC8FF);
+      canvas.drawCircle(p, r, stroke);
+      // little house + arrow
+      final g = home ? const Color(0x669FC8FF) : const Color(0xFFE4F0FF);
+      final hp = Path()
+        ..moveTo(p.dx - r * 0.42, p.dy + r * 0.38)
+        ..lineTo(p.dx - r * 0.42, p.dy - r * 0.05)
+        ..lineTo(p.dx, p.dy - r * 0.45)
+        ..lineTo(p.dx + r * 0.42, p.dy - r * 0.05)
+        ..lineTo(p.dx + r * 0.42, p.dy + r * 0.38)
+        ..close();
+      fill.color = g;
+      canvas.drawPath(hp, fill);
+      fill.color = ch ? const Color(0xFF233C6E) : const Color(0xFF101A2A);
+      canvas.drawRect(Rect.fromLTWH(p.dx - r * 0.12, p.dy + r * 0.08, r * 0.24, r * 0.3), fill);
+      if (ch) {
+        stroke
+          ..strokeWidth = 4 * u
+          ..color = const Color(0xFF8FD8FF);
+        canvas.drawArc(Rect.fromCircle(center: p, radius: r + 4 * u), -math.pi / 2,
+            math.pi * 2 * (me.channelTime / math.max(0.01, me.channelTotal)).clamp(0, 1), false, stroke);
       }
     }
 

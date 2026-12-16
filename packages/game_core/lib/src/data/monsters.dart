@@ -129,7 +129,7 @@ class Monsters {
       specialWindup: 1.3);
   static const wyrm = MonsterDef(
       id: 'wyrm',
-      name: "Wyrm d'ombre",
+      name: "Drake d'ombre",
       hp: 7600,
       damage: 80,
       range: 380,
@@ -151,13 +151,38 @@ class Monsters {
   static const List<MonsterDef> all = [wolf, alpha, golem, wisp, colossus, wyrm];
   static MonsterDef byIndex(int i) => all[i.clamp(0, all.length - 1)];
 
-  /// Camp compositions (index = [CampSpot.type]).
+  /// Camp compositions (index = [CampSpot.type]; append only). 3 and 4 are
+  /// the small camps of the outer ring, 5 the guardians of the inner ring.
   static const List<List<MonsterDef>> camps = [
     [alpha, wolf, wolf],
     [golem],
     [wisp, wisp, wisp],
+    [wolf, wolf],
+    [wisp, wisp],
+    [golem, alpha],
   ];
-  static const List<String> campNames = ['Meute des brumes', 'Golem de ruines', 'Feux follets'];
+  static const List<String> campNames = [
+    'Meute des brumes',
+    'Golem de ruines',
+    'Feux follets',
+    'Louveteaux',
+    'Lueurs',
+    'Gardiens des ruines',
+  ];
+
+  /// Jungle ring of a camp: 0 outer (weak, near the bases), 1 middle, 2 inner
+  /// (strong, near the drake). [baseRing] = distance of the bases from the
+  /// centre.
+  static int ringOf(double distToCentre, double baseRing) {
+    final f = distToCentre / baseRing;
+    return f > 0.66 ? 0 : (f > 0.43 ? 1 : 2);
+  }
+
+  /// Per ring: HP/damage multiplier, reward multiplier, respawn seconds.
+  static const List<double> ringStats = [0.8, 1.2, 1.7];
+  static const List<double> ringRewards = [0.9, 1.35, 2.1];
+  static const List<double> ringRespawn = [50, 70, 90];
+  static const List<String> ringNames = ['Lisière', 'Sous-bois', 'Cœur'];
 
   /// Home camp behind each spawn (server side; sent as a type-0 camp).
   static const List<MonsterDef> homeCamp = [wolf, wolf];
@@ -165,12 +190,24 @@ class Monsters {
   /// Epic lair types: 0 colossus, 1 wyrm.
   static const List<MonsterDef> epics = [colossus, wyrm];
 
-  /// Team buff granted by each epic.
-  static const List<String> epicBuffNames = ['Force du Colosse', "Œil du Wyrm"];
+  /// Team buff granted by each epic (the drake's depends on its tier, see
+  /// [drakeBuffNames]).
+  static const List<String> epicBuffNames = ['Force du Colosse', 'Bénédiction du drake'];
   static const List<String> epicBuffDescriptions = [
     '+12 % de dégâts et -10 % de dégâts subis.',
-    '+30 % de vision et +15 % de vitesse.',
+    'Bonus d\'équipe selon le drake (voir ci-dessous).',
   ];
+
+  /// Drake tiers (spawns at 5:00, 9:00, 13:00): name and team bonus.
+  static const List<String> drakeNames = ['Drake des brumes', 'Drake ancien', 'Drake primordial'];
+  static const List<String> drakeBuffNames = ['Souffle du drake', 'Fureur du drake', 'Âme du drake'];
+  static const List<String> drakeBuffDescriptions = [
+    '+8 % de dégâts pendant 90 s.',
+    '+15 % de dégâts et +10 % de vitesse pendant 120 s.',
+    '+20 % de dégâts, +10 % de vitesse et 0,6 % PV max/s, jusqu\'à la fin.',
+  ];
+  static String drakeName(int tier) => drakeNames[(tier - 1).clamp(0, 2)];
+  static String drakeBuff(int tier) => drakeBuffNames[(tier - 1).clamp(0, 2)];
 }
 
 /// Character levels: experience from monsters, eliminations and time.

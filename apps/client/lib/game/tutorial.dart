@@ -125,9 +125,9 @@ class TutorialDirector {
         'Un camp vidé revient après une minute environ. Rejoins le camp signalé et élimine une créature.',
         highlight: TutHighlight.attack),
     TutStep('Les épiques',
-        'Le Colosse apparaît à ${GameConfig.clock(GameConfig.epicFirstSpawn[0])} et le Wyrm à '
-        '${GameConfig.clock(GameConfig.epicFirstSpawn[1])} (annoncés à l\'écran et sur la mini-carte). '
-        'Les vaincre donne beaucoup d\'or et un bonus puissant à toute ton équipe : tout le monde les convoite.',
+        'Le drake apparaît au centre à ${GameConfig.drakeTimes.map(GameConfig.clock).join(', ')}, plus fort à chaque '
+        'fois, et les deux Colosses à ${GameConfig.clock(GameConfig.epicFirstSpawn[0])} (annoncés à l\'écran et sur '
+        'la mini-carte). Les vaincre donne beaucoup d\'or et un bonus puissant à toute ton équipe : tout le monde les convoite.',
         manual: true),
     TutStep('Objets de la carte',
         'Frappe ce bulbe explosif (attaque ou sort) : il projette tout ce qui l\'entoure, même par-dessus les murs. '
@@ -150,7 +150,7 @@ class TutorialDirector {
         'le compteur à zéro. Un ennemi qui porte déjà un écho le détruit en ${_secs(GameConfig.rallyDenyTime)}.',
         manual: true),
     TutStep('Réapparition',
-        'Jusqu\'à ${GameConfig.clock(GameConfig.respawnCutoff)}, tomber n\'est pas la fin : tu réapparais après '
+        'Jusqu\'à ${GameConfig.clock(GameConfig.respawnCutoff)}, tomber n\'est pas la fin : tu réapparais dans ta base après '
         '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau, objets et or '
         'conservés). Ensuite, chaque mort est définitive : le dernier en vie gagne.',
         manual: true),
@@ -170,8 +170,10 @@ class TutorialDirector {
     w
       ..zoneEnabled = false
       ..jungleEnabled = false
+      ..basesEnabled = false
       ..endless = true
       ..protectedId = me.id;
+    c.session.basesEnabled = false;
     // Basics: every ability is already learned (chapter 2 teaches ranks).
     if (chapter == 1) me.ranks.fillRange(0, 4, 1);
     shopUnlocked = chapter == 2;

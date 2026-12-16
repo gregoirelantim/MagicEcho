@@ -368,14 +368,27 @@ class _HudPainter extends CustomPainter {
         final cp = map.camps[i];
         _campIcon(canvas, m(cp.x, cp.y), 3.4 * u, cp.type);
       }
-      // Epic lairs: boss crest, respawn countdown.
+      // Team bases: mine blue, enemies red (grey once they switch off).
+      final on = s.basesOn;
+      for (final b in map.bases) {
+        if (s.baseOf(b.id) == null) continue;
+        final mine = b.id == c.myTeam;
+        final col = !on ? const Color(0xFF7A7F88) : (mine ? TeamColors.ally : TeamColors.enemy);
+        final p = m(b.x, b.y);
+        canvas.drawCircle(p, 3.6 * u, _fill(const Color(0xE6070A0E)));
+        canvas.drawCircle(p, 2.6 * u, _fill(col));
+        if (mine) canvas.drawCircle(p, 5 * u, _line(TeamColors.ally, 1.1 * u));
+      }
+      // Epic lairs: boss crest, respawn countdown (the drake: up to 3 min).
       for (var i = 0; i < map.lairs.length && i < snap.epicTimers.length; i++) {
         final l = map.lairs[i];
         final t = snap.epicTimers[i];
-        _epicIcon(canvas, m(l.x, l.y), 6 * u, t <= 0, u);
-        if (t > 0 && t < 60) {
-          final tp = _t.get('${t.ceil()}', 7 * u, const Color(0xFFFFE6C8), weight: FontWeight.w900);
-          tp.paint(canvas, m(l.x, l.y) + Offset(-tp.width / 2, 6.5 * u));
+        final drake = l.type == 1;
+        _epicIcon(canvas, m(l.x, l.y), (drake ? 7 : 6) * u, t <= 0, u, drake: drake);
+        if (t > 0 && t < (drake ? 180 : 60)) {
+          final label = t >= 60 ? GameConfig.clock(t) : '${t.ceil()}';
+          final tp = _t.get(label, 7 * u, drake ? const Color(0xFFE6D2FF) : const Color(0xFFFFE6C8), weight: FontWeight.w900);
+          tp.paint(canvas, m(l.x, l.y) + Offset(-tp.width / 2, 7.5 * u));
         }
       }
     }
@@ -526,7 +539,8 @@ class _HudPainter extends CustomPainter {
   /// Camp icon: wolves = amber paw, golems = stone block, wisps = cyan spark.
   void _campIcon(Canvas canvas, Offset p, double r, int type) {
     canvas.drawCircle(p, r + 1.3, _fill(const Color(0xE6070A0E)));
-    switch (type) {
+    // types 3-5 (outer pair camps, inner guardians) reuse the icons
+    switch (const [0, 1, 2, 0, 2, 1][type % 6]) {
       case 0: // wolves: paw (pad + 3 toes)
         final f = _fill(const Color(0xFFF2B24A));
         canvas.drawCircle(p + Offset(0, r * 0.25), r * 0.5, f);
@@ -553,9 +567,14 @@ class _HudPainter extends CustomPainter {
   }
 
   /// Epic monster lair: horned crest, bright when the boss is up.
-  void _epicIcon(Canvas canvas, Offset p, double r, bool alive, double u) {
+  void _epicIcon(Canvas canvas, Offset p, double r, bool alive, double u, {bool drake = false}) {
     canvas.drawCircle(p, r + 1.5 * u, _fill(const Color(0xEE070A0E)));
-    canvas.drawCircle(p, r, _fill(alive ? const Color(0xFFB8402A) : const Color(0xFF3A2A22)));
+    canvas.drawCircle(
+        p,
+        r,
+        _fill(drake
+            ? (alive ? const Color(0xFF7A3AC8) : const Color(0xFF2E2240))
+            : (alive ? const Color(0xFFB8402A) : const Color(0xFF3A2A22))));
     final horn = _fill(alive ? const Color(0xFFFFE0B0) : const Color(0xFF8A7A6A));
     for (final sgn in const [-1.0, 1.0]) {
       canvas.drawPath(

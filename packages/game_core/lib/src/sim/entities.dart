@@ -14,6 +14,9 @@ class Channel {
   static const int potion = 1;
   static const int chest = 2;
   static const int runestone = 3;
+
+  /// Back to the team base (moving, casting or taking damage cancels it).
+  static const int recall = 4;
 }
 
 class Player {
@@ -296,6 +299,13 @@ class Player {
   /// Epic monster team buffs (index = Monsters.epics), seconds left.
   final List<double> epicBuff = [0, 0];
 
+  /// Tier (1..3) of the drake bonus held while [epicBuff][1] runs (0 none).
+  int drakeTier = 0;
+
+  /// Drake bonus running (the soul, tier 3, lasts until the end).
+  bool get hasDrake => drakeTier > 0 && epicBuff[1] > 0;
+  int get _dk => (drakeTier - 1).clamp(0, 2);
+
   // ---- new heroes (sim/world_heroes.dart)
   /// Vhar's Refus de mourir: cannot drop below 1 HP while > 0.
   double undyingTimer = 0;
@@ -408,8 +418,7 @@ class Player {
   double get maxShield => equipValue(ItemCategory.armor);
   double get visionRadius {
     final v = hero.vision *
-        (1 + equipValue(ItemCategory.vision) + augValue(Items.augVision)) *
-        (epicBuff[1] > 0 ? 1.3 : 1);
+        (1 + equipValue(ItemCategory.vision) + augValue(Items.augVision));
     return blinded ? math.min(v, GameConfig.smokeVision) : v;
   }
   double get rangeMul =>
@@ -430,6 +439,7 @@ class Player {
       augValue(Items.augPower) +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
+      (hasDrake ? GameConfig.drakeDamageBonus[_dk] : 0) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
       HeroMech.bonusDamage(this) +
       trophyPower +
@@ -499,7 +509,7 @@ class Player {
             augValue(Items.augSwift) +
             items.speed +
             (combatTimer <= 0 ? items.speedOutOfCombat : 0));
-    if (epicBuff[1] > 0) s *= 1.15;
+    if (hasDrake) s *= 1 + GameConfig.drakeSpeedBonus[_dk];
     if (underdogTimer > 0) s *= 1 + GameConfig.underdogSpeed;
     if (attackSlowTimer > 0) s *= GameConfig.attackMoveSlow;
     // Planted during a basic attack's wind-up.
@@ -586,6 +596,7 @@ class Player {
       ..clear()
       ..addAll(o.augChoices);
     epicBuff.setAll(0, o.epicBuff);
+    drakeTier = o.drakeTier;
     echoSpell = o.echoSpell;
     dashTimer = o.dashTimer;
     dashDirX = o.dashDirX;
@@ -674,6 +685,9 @@ class Monster {
   int lastHitBy = -1;
   double lastHitTime = -99;
   double hitFlash = 0;
+
+  /// Drake tier (1..3), 0 for other monsters.
+  int tier = 0;
 
   Monster({
     required this.id,

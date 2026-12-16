@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 void main() {
   test('Rempart sends damage back and slows Brann', () {
     final map = MapGenerator.generate(5, size: 3700, spawns: 10);
-    final w = World(map: map, mode: GameMode.quick, seed: 5)
+    final w = World(map: map, mode: GameMode.quick, seed: 5)..basesEnabled = false
       ..zoneEnabled = false
       ..jungleEnabled = false;
     final b = w.addPlayer('B', 0, Heroes.brann);

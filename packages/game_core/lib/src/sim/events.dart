@@ -152,6 +152,22 @@ enum EventType {
   /// Gold earned (a: player, value: amount, extra: 0 monster, 1 kill,
   /// 2 epic, 3 assist).
   goldGain,
+
+  /// A fountain shoots an enemy hero: a = target, x/y = fountain, x2/y2 =
+  /// target, extra = base (team).
+  fountainShot,
+
+  /// Recall: a = player, x/y = from, x2/y2 = arrival (base).
+  recall,
+
+  /// An enemy projectile hits a base barrier: x/y, extra = base (team).
+  barrierHit,
+
+  /// The drake comes in 30 s (or evolves): value = tier (1..3).
+  drakeSoon,
+
+  /// The bases switch off (endgame): global.
+  basesDown,
 }
 
 class GameEvent {
@@ -182,5 +198,7 @@ class GameEvent {
       type == EventType.eliminated ||
       type == EventType.zoneShrink ||
       type == EventType.epicSpawn ||
-      type == EventType.epicKilled;
+      type == EventType.epicKilled ||
+      type == EventType.drakeSoon ||
+      type == EventType.basesDown;
 }

@@ -1,8 +1,20 @@
 import 'package:game_core/game_core.dart';
 import 'package:test/test.dart';
 
+/// Event counts of the last [runMatch] (kills, recalls, fountain shots...).
+final Map<String, int> lastStats = {};
+
+/// One line about the last match: length, kills, recalls, drakes.
+String statsLine(World w) =>
+    'time=${GameConfig.clock(w.time)} kills=${lastStats['kills'] ?? 0} '
+    '(before cutoff ${lastStats['earlyKills'] ?? 0}) recalls=${lastStats['recalls'] ?? 0} '
+    'fountainShots=${lastStats['fountain'] ?? 0} drakes=${w.drakeSpawns} drakeKills=${w.drakeKills.length} '
+    'colossusKills=${lastStats['colossus'] ?? 0} monsterKills=${lastStats['monsters'] ?? 0}';
+
 World runMatch(int seed, GameMode mode, {int maxTicks = 30 * 60 * 18}) {
-  final map = MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10);
+  lastStats.clear();
+  void count(String k) => lastStats[k] = (lastStats[k] ?? 0) + 1;
+  final map = MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount);
   final w = World(map: map, mode: mode, seed: seed);
   final brains = <BotBrain>[];
   for (var i = 0; i < mode.maxPlayers; i++) {
@@ -15,6 +27,22 @@ World runMatch(int seed, GameMode mode, {int maxTicks = 30 * 60 * 18}) {
       w.applyInput(p, brains[p.id].think(w, p));
     }
     w.update();
+    for (final e in w.events) {
+      switch (e.type) {
+        case EventType.eliminated:
+          count('kills');
+          if (e.value >= 1) count('earlyKills');
+        case EventType.recall:
+          count('recalls');
+        case EventType.fountainShot:
+          count('fountain');
+        case EventType.monsterKilled:
+          count('monsters');
+        case EventType.epicKilled:
+          if (e.extra == 0) count('colossus');
+        default:
+      }
+    }
   }
   return w;
 }
@@ -28,6 +56,7 @@ void main() {
         'time=${w.time.toStringAsFixed(1)}s ticks=${w.tick} '
         'cpu=${sw.elapsedMilliseconds}ms '
         'kills=${w.players.map((p) => '${p.hero.name}:${p.kills}/#${p.placement}').join(' ')}');
+    print('solo: ${statsLine(w)}');
     expect(w.ended, isTrue);
   });
 
@@ -43,7 +72,7 @@ void main() {
   test('duos and squads end', () {
     for (final m in [GameMode.duos, GameMode.squads, GameMode.quick]) {
       final w = runMatch(99, m);
-      print('${m.name}: ended=${w.ended} winner=${w.winnerTeam} time=${w.time.toStringAsFixed(1)}s');
+      print('${m.name}: ended=${w.ended} winner=${w.winnerTeam} ${statsLine(w)}');
       expect(w.ended, isTrue);
     }
   });

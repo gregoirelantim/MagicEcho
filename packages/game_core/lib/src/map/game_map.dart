@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../data/config.dart';
 import '../data/styles.dart';
 import '../util/geom.dart';
 
@@ -84,6 +85,14 @@ class CampSpot {
   const CampSpot(this.id, this.type, this.x, this.y, {this.home = false});
 }
 
+/// Team base (index = team): a platform with a fountain, near the map edge.
+class BaseSpot {
+  final int id;
+  final double x;
+  final double y;
+  const BaseSpot(this.id, this.x, this.y);
+}
+
 /// Interactive map object (type = PropType index). [angle]: wind rune
 /// direction.
 class PropSpot {
@@ -112,6 +121,9 @@ class GameMap {
   final List<CampSpot> lairs;
   final List<PropSpot> props;
 
+  /// Team bases (index = team), see [GameConfig.baseRadius].
+  final List<BaseSpot> bases;
+
   /// Flattened x,y pairs (server only, not sent).
   final List<double> spawns;
   final List<double> lootSpots;
@@ -137,6 +149,7 @@ class GameMap {
     this.camps = const [],
     this.lairs = const [],
     this.props = const [],
+    this.bases = const [],
     this.spawns = const [],
     this.lootSpots = const [],
   }) {
@@ -297,6 +310,14 @@ class GameMap {
   }
 
   Obstacle obstacle(int id) => obstacles[id];
+
+  /// Index of the base whose platform contains the point (+ [margin]), or -1.
+  int baseAt(double x, double y, [double margin = 0]) {
+    for (final b in bases) {
+      if (dist2(x, y, b.x, b.y) < sqr(GameConfig.baseRadius + margin)) return b.id;
+    }
+    return -1;
+  }
 
   double get centerX => width / 2;
   double get centerY => height / 2;

@@ -26,7 +26,7 @@ void main() {
 
   void setup(HeroDef hero, {HeroDef enemy = Heroes.brann, double gap = 300}) {
     final map = MapGenerator.generate(5);
-    w = World(map: map, mode: GameMode.solo, seed: 5)
+    w = World(map: map, mode: GameMode.solo, seed: 5)..basesEnabled = false
       ..zoneEnabled = false
       ..endless = true;
     a = w.addPlayer('A', 0, hero)..ranks.fillRange(0, 4, 1);

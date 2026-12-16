@@ -2,10 +2,11 @@ import 'package:game_core/game_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('map has camps and two epic lairs', () {
+  test('map has camps, the drake pit and two colossus lairs', () {
     final map = MapGenerator.generate(3);
     expect(map.camps.length, greaterThanOrEqualTo(12));
-    expect(map.lairs.length, 2);
+    expect(map.lairs.length, 3);
+    expect(map.lairs.where((l) => l.type == 1).length, 1);
   });
 
   test('bots farm: levels, ranks, orbs and augments progress', () {

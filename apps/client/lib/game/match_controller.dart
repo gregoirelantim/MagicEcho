@@ -239,6 +239,7 @@ class MatchController extends ChangeNotifier {
         seed: 777 + hero, mode: GameMode.solo, name: name, hero: hero, botHeroes: dummies, training: true);
     final start = MatchStartMsg.decode(host.matchStart);
     final c = MatchController(LocalConnection(host), start)..training = true;
+    c.session.basesEnabled = false;
     c.placeDummies();
     c.connection.hostTick();
     c._drain();
@@ -581,6 +582,10 @@ class MatchController extends ChangeNotifier {
     if (i.buy != 0) {
       raw.buy = i.buy;
       i.buy = 0;
+    }
+    if (i.recall) {
+      i.recall = false;
+      raw.recall = true;
     }
     if (i.itemActive) {
       // Blink toward the joystick, else where the hero faces.
@@ -1148,7 +1153,9 @@ class MatchController extends ChangeNotifier {
             _showBanner('SECOND SOUFFLE !', 2.2);
             _push('Second souffle : un coup mortel évité', 0xFF7FE3FF);
           } else {
-            _showBanner('Plus de réapparition : chaque mort est définitive', 3.5);
+            _showBanner(session.map.bases.isNotEmpty
+                ? 'Bases éteintes, plus de réapparition : chaque mort est définitive'
+                : 'Plus de réapparition : chaque mort est définitive', 3.5);
             _push('Dernière vie : la survie compte maintenant', 0xFFFFC94D);
           }
         }
@@ -1182,14 +1189,33 @@ class MatchController extends ChangeNotifier {
       case EventType.scan:
         if (e.extra == myTeam) _showBanner('Pierre d\'écho : ennemis révélés', 2.5);
       case EventType.epicSpawn:
+        if (e.extra % 2 == 1) {
+          final tier = e.value.round();
+          final name = Monsters.drakeName(tier);
+          _showBanner(e.y2 >= 1 ? 'Le drake évolue : $name !' : '$name est apparu au centre !', 3.5);
+          _push('$name : ${Monsters.drakeBuff(tier)} à prendre (${Monsters.drakeBuffDescriptions[(tier - 1).clamp(0, 2)]})',
+              0xFFC9A0FF);
+          break;
+        }
         final m = Monsters.epics[e.extra % Monsters.epics.length];
         _showBanner('${m.name} est apparu !', 3.5);
         _push('${m.name} : ${Monsters.epicBuffNames[e.extra % 2]} à prendre', 0xFFFF9F43);
       case EventType.epicKilled:
         final ours = e.value.round() == myTeam;
-        final buff = Monsters.epicBuffNames[e.extra % 2];
+        final drake = e.extra % 2 == 1;
+        final buff = drake ? Monsters.drakeBuff(e.x2.round()) : Monsters.epicBuffNames[e.extra % 2];
         _showBanner(ours ? 'Votre équipe obtient $buff !' : 'L\'ennemi a pris $buff', 3.5);
-        _push('${nameOf(e.b)} a vaincu ${Monsters.epics[e.extra % 2].name}', ours ? 0xFFFFD45C : 0xFFFF5A5A);
+        final victim = drake ? Monsters.drakeName(e.x2.round()) : Monsters.epics[e.extra % 2].name;
+        _push('${nameOf(e.b)} a vaincu $victim', ours ? 0xFFFFD45C : 0xFFFF5A5A);
+        if (ours && drake) _push(Monsters.drakeBuffDescriptions[(e.x2.round() - 1).clamp(0, 2)], 0xFFC9A0FF);
+      case EventType.drakeSoon:
+        if (training || tutorial != null) break;
+        final tier = e.value.round();
+        final alive = session.latest?.monsters.any((m) => m.type == Monsters.wyrm.index) ?? false;
+        _showBanner(alive ? 'Le drake évolue dans 30 s' : '${Monsters.drakeName(tier)} dans 30 s au centre', 3);
+        _push('Drake dans 30 s : ${Monsters.drakeBuff(tier)} à prendre', 0xFFC9A0FF);
+      case EventType.basesDown:
+        _push('Les bases s\'éteignent : plus de fontaine ni de retour', 0xFFFFC94D);
       case EventType.levelUp:
         if (e.a == myId) _push('Niveau ${e.value.round()} !', 0xFFB98CFF);
       case EventType.augOffer:
@@ -1243,17 +1269,19 @@ class MatchController extends ChangeNotifier {
   int _seenPhase = 0;
   List<double> _epicSeen = const [];
 
-  /// Game tempo news: kills pay more from zone phase 1 (3:00) and 2
-  /// (5:30); epics are announced 30 s ahead.
+  /// Game tempo news: kills pay more from the first drake (5:00) and the
+  /// endgame (9:00, bases off); the colossi are announced 30 s ahead (the
+  /// drake by the server). Feed only: the drake / last-stand banners win.
   void _updatePhaseNews() {
     if (training || tutorial != null) return;
-    final ph = session.zone.phase;
+    final t = session.latest?.time ?? 0;
+    final pace = session.start.mode.pace;
+    final ph = t >= GameConfig.lateGameStart * pace ? 2 : (t >= GameConfig.midGameStart * pace ? 1 : 0);
     if (ph > _seenPhase) {
       if (_seenPhase == 0 && ph >= 1) {
-        _showBanner('Les éliminations rapportent bien plus !', 3.5);
         _push('Milieu de partie : or et XP des éliminations augmentés', 0xFFFFD45C);
       } else if (ph == 2) {
-        _showBanner('Fin de partie : les éliminations valent de l\'or !', 3.5);
+        _push('Fin de partie : les éliminations valent bien plus d\'or', 0xFFFFD45C);
       }
       _seenPhase = ph;
     }
@@ -1262,6 +1290,7 @@ class MatchController extends ChangeNotifier {
     final ts = snap.epicTimers;
     final map = session.start.map;
     for (var i = 0; i < ts.length && i < _epicSeen.length && i < map.lairs.length; i++) {
+      if (map.lairs[i].type == 1) continue; // the drake is announced by the server
       if (_epicSeen[i] > 30 && ts[i] <= 30 && ts[i] > 0) {
         final m = Monsters.epics[map.lairs[i].type % Monsters.epics.length];
         _showBanner('${m.name} apparaît dans 30 s', 3);

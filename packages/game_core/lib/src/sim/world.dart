@@ -18,6 +18,7 @@ import 'hero_mech.dart';
 import 'input.dart';
 import 'player_sim.dart';
 
+part 'world_bases.dart';
 part 'world_heroes.dart';
 part 'world_jungle.dart';
 part 'world_props.dart';
@@ -64,6 +65,10 @@ class World implements CastSink {
   /// Jungle camps and epic monsters (off in the tutorial).
   bool jungleEnabled = true;
 
+  /// Team bases (barrier, fountain, recall); off in the tutorial and in
+  /// mechanics tests.
+  bool basesEnabled = true;
+
   /// Training ground: these players are dummies that never die (they reset),
   /// and with [trainingNoCooldowns] the others cast without cooldowns or mana.
   final Set<int> trainingDummies = {};
@@ -90,6 +95,33 @@ class World implements CastSink {
 
   /// New heroes' world state (see world_heroes.dart).
   final _HeroState _heroes = _HeroState();
+
+  /// Bases (see world_bases.dart): base i belongs to team i and is active
+  /// when that team has players; fountain shot timers; drake progress.
+  late final List<bool> baseActive = List.filled(map.bases.length, false);
+  late final List<double> _fountainTimers = List.filled(map.bases.length, 0);
+  bool _basesWereOn = false;
+
+  /// Drakes spawned so far (0..3); teams that killed one (in order).
+  int drakeSpawns = 0;
+  bool _drakeWarned = false;
+  final List<int> drakeKills = [];
+
+  /// The drake pit (map centre) is the wyrm-type lair.
+  bool isDrakeLair(int i) => map.lairs[i].type == 1;
+
+  /// Distance of the bases from the centre (jungle rings).
+  double get baseRing => map.bases.isEmpty
+      ? map.width / 2 - GameConfig.baseEdgeMargin
+      : dist(map.bases[0].x, map.bases[0].y, map.centerX, map.centerY);
+
+  /// Epic timer as shown to clients: 0 = up, else seconds before it comes
+  /// (a very large value: no more drake).
+  double epicTimerView(int i) {
+    if (!isDrakeLair(i)) return math.max(0, epicTimers[i]);
+    if (monsters.any((m) => m.camp == -1 - i)) return 0;
+    return epicTimers[i] > 0 ? epicTimers[i] : 99999;
+  }
 
   World({required this.map, required this.mode, required this.seed})
       : rng = Rng(seed ^ 0x5EED) {
@@ -125,8 +157,16 @@ class World implements CastSink {
     final si = mode.teamCount <= spawnCount
         ? (team * spawnCount ~/ math.max(1, mode.teamCount)) % spawnCount
         : (team * step) % spawnCount;
-    var x = map.spawns[si * 2], y = map.spawns[si * 2 + 1];
-    if (members > 0) {
+    var x = team < map.bases.length ? map.bases[team].x : map.spawns[si * 2],
+        y = team < map.bases.length ? map.bases[team].y : map.spawns[si * 2 + 1];
+    if (team < baseActive.length) {
+      baseActive[team] = true;
+      collider.activeBases = baseActive;
+      // Around the fountain, on the side of the map centre.
+      final a = math.atan2(map.centerY - y, map.centerX - x) + (members - (mode.teamSize - 1) / 2) * 0.75;
+      x += math.cos(a) * 110;
+      y += math.sin(a) * 110;
+    } else if (members > 0) {
       final a = members * tau / 4;
       x += math.cos(a) * 70;
       y += math.sin(a) * 70;
@@ -184,7 +224,7 @@ class World implements CastSink {
       p.hp = math.min(p.hp, p.maxHp);
       return;
     }
-    if (p.alive && p.combatTimer > 0) return;
+    if (p.alive && p.combatTimer > 0 && !inOwnBase(p)) return;
     // No consumables in the shop any more.
     if (code == ShopItems.buyHeal || code == ShopItems.buyShield) return;
     final i = code - 1;
@@ -241,7 +281,12 @@ class World implements CastSink {
     final pick = input.pick >= 0 && input.pick < p.augChoices.length ? p.augChoices[input.pick] : -1;
     if (input.buy != 0) _shop(p, input.buy);
     if (input.use == PlayerInput.itemActive) _itemActive(p, input.aimX, input.aimY);
+    if (input.recall) this._startRecall(p);
+    collider
+      ..team = p.team
+      ..basesOn = basesOn;
     PlayerSim.step(p, input, collider, this, started: started && !ended);
+    collider.team = -2;
     if (input.probe && input.cast < 0 && started && !ended) _launchProbe(p, input.aimX, input.aimY);
     if (p.pingCooldown > 0) p.pingCooldown -= dt;
     if (input.ping > 0 && input.ping <= 4 && p.pingCooldown <= 0 && p.alive) {
@@ -300,6 +345,7 @@ class World implements CastSink {
       _updateWalls();
       _updateStatuses();
       _updateChannels();
+      this._updateBases();
       this._updateHeroes();
       if (zoneEnabled) _updateZone();
       _updateImmolate();
@@ -886,6 +932,11 @@ class World implements CastSink {
           dead = true;
           break;
         }
+        if (map.bases.isNotEmpty && this._barrierStops(pr.x, pr.y, pr.radius, pr.team)) {
+          events.add(GameEvent(EventType.projectileEnd, x: pr.x, y: pr.y, extra: pr.spell));
+          dead = true;
+          break;
+        }
         final owner = _byId[pr.owner]!;
         for (final t in players) {
           if (!t.alive || t.team == pr.team || pr.hits.contains(t.id)) continue;
@@ -1220,6 +1271,7 @@ class World implements CastSink {
           final calm = time - p.lastDamageTime;
           var regen = 0.0;
           if (calm > GameConfig.hpRegenDelay) regen += p.maxHp * GameConfig.hpRegenRate;
+          if (p.hasDrake && p.drakeTier >= 3) regen += p.maxHp * GameConfig.drakeSoulRegen;
           if (calm > GameConfig.outOfCombatDelay) regen += p.augValue(Items.augRegen) + p.items.regenOutOfCombat;
           if (regen > 0) p.hp = math.min(p.maxHp, p.hp + regen * dt);
         }
@@ -1256,6 +1308,8 @@ class World implements CastSink {
           _openChest(p.channelRef);
         case Channel.runestone:
           _activateRunestone(p, p.channelRef);
+        case Channel.recall:
+          this._finishRecall(p);
       }
     }
   }
@@ -1305,8 +1359,16 @@ class World implements CastSink {
     final a = rng.angle();
     final d = rng.range(0, zone.phase == 0 ? maxOff * 0.4 : maxOff);
     final lim = math.min(nextR, map.width / 2);
-    zone.toX = clampD(zone.x + math.cos(a) * d, lim, map.width - lim);
-    zone.toY = clampD(zone.y + math.sin(a) * d, lim, map.height - lim);
+    // The map centre (drake pit) stays well inside every circle.
+    var tx = zone.x + math.cos(a) * d, ty = zone.y + math.sin(a) * d;
+    final off = dist(tx, ty, map.centerX, map.centerY);
+    if (map.bases.isNotEmpty && off > nextR * 0.55) {
+      final k = nextR * 0.55 / off;
+      tx = map.centerX + (tx - map.centerX) * k;
+      ty = map.centerY + (ty - map.centerY) * k;
+    }
+    zone.toX = clampD(tx, lim, map.width - lim);
+    zone.toY = clampD(ty, lim, map.height - lim);
     zone.toR = nextR;
   }
 
@@ -1514,6 +1576,21 @@ class World implements CastSink {
 
   /// Respawns still possible (before the endgame cutoff).
   bool get respawnAllowed => time < GameConfig.respawnCutoff * mode.pace;
+
+  /// MOBA phase: bases (barrier, fountain, recall) work until the cutoff.
+  bool get basesOn => basesEnabled && map.bases.isNotEmpty && respawnAllowed && !ended;
+
+  /// Is [p] standing in its own active base?
+  bool inOwnBase(Player p) =>
+      basesOn &&
+      p.team < map.bases.length &&
+      baseActive[p.team] &&
+      dist2(p.x, p.y, map.bases[p.team].x, map.bases[p.team].y) < sqr(GameConfig.baseRadius);
+
+  /// Kill value phase: 0 early, 1 from the first drake, 2 from the endgame.
+  int get gamePhase => time >= GameConfig.lateGameStart * mode.pace
+      ? 2
+      : (time >= GameConfig.midGameStart * mode.pace ? 1 : 0);
   bool _livesConverted = false;
 
   void _updateLives() {
@@ -1525,6 +1602,7 @@ class World implements CastSink {
     if (!_livesConverted && !respawnAllowed) {
       // Endgame: from now on every death is final (announced to everyone).
       _livesConverted = true;
+      if (map.bases.isNotEmpty) events.add(GameEvent(EventType.basesDown, x: map.centerX, y: map.centerY));
       for (final p in players) {
         p.spareLives = 0;
         if (p.alive) events.add(GameEvent(EventType.lastStand, a: p.id, x: p.x, y: p.y));
@@ -1534,6 +1612,11 @@ class World implements CastSink {
 
   /// Comes back far from the enemies, inside the zone.
   void _respawn(Player p) {
+    if (basesOn && p.team < map.bases.length) {
+      this._placeInBase(p);
+      _afterRespawn(p);
+      return;
+    }
     final cx = zone.toR > 1 ? zone.toX : zone.x, cy = zone.toR > 1 ? zone.toY : zone.y;
     final r = math.max(120.0, math.min(zone.r, zone.toR > 1 ? zone.toR : zone.r) * 0.85);
     var bx = cx, by = cy, best = -1.0;
@@ -1557,7 +1640,12 @@ class World implements CastSink {
     }
     p
       ..x = bx
-      ..y = by
+      ..y = by;
+    _afterRespawn(p);
+  }
+
+  void _afterRespawn(Player p) {
+    p
       ..alive = true
       ..downed = false
       ..respawnTimer = 0
@@ -1738,6 +1826,14 @@ class World implements CastSink {
     }
   }
 
+  /// Tests: moves [p] (pushed out of obstacles).
+  void debugTeleport(Player p, double x, double y) {
+    final (px, py) = map.pushOut(x, y, p.radius);
+    p
+      ..x = px
+      ..y = py;
+  }
+
   /// Tests: deals [amount] from [src] to [t] like a spell hit.
   double debugDamage(Player src, Player t, double amount, int spellIdx) => _damage(src, t, amount, spellIdx);
 
@@ -1748,6 +1844,9 @@ class World implements CastSink {
     // Spawn protection: no damage taken; dealing damage ends it.
     if (src != null && src != t) src.spawnShieldTimer = 0;
     if (t.spawnShieldTimer > 0 && src != t) return 0;
+    // Inside its own base (MOBA phase) a hero is out of the enemies' reach.
+    if (src != null && src != t && inOwnBase(t)) return 0;
+    if (t.channel == Channel.recall) t.channel = Channel.none;
     var amt = src != null ? amount * GameConfig.heroDamageScale : amount;
     if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
     var trueBonus = 0.0;
@@ -2054,7 +2153,7 @@ class World implements CastSink {
           m.deathStreak = 0;
         }
       }
-      final kp = zone.phase.clamp(0, 2);
+      final kp = gamePhase;
       var xp = GameConfig.killXpBaseByPhase[kp] + GameConfig.killXpPerLevelByPhase[kp] * t.level;
       var gold = GameConfig.killGoldBaseByPhase[kp] + GameConfig.killGoldPerLevelByPhase[kp] * t.level;
       // Victim's form: a rampaging hero is worth more (shutdown), one having

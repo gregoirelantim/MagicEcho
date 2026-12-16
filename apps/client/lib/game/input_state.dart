@@ -87,6 +87,9 @@ class InputState {
   /// Item active (Éclat de translocation) pressed.
   bool itemActive = false;
 
+  /// Recall (back to the base) pressed.
+  bool recall = false;
+
   /// Free camera (Wild Rift-like): screen drag offset in logical pixels,
   /// or a world point looked at through the minimap. Both reset on release.
   double panX = 0;

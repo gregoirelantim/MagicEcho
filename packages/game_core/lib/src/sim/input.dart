@@ -41,6 +41,9 @@ class PlayerInput {
   /// Fire the echo probe along the aim (when no spell is cast this tick).
   bool probe;
 
+  /// Recall: start the 3 s channel back to the team base.
+  bool recall;
+
   /// Team ping: 0 none, 1 danger / retreat, 2 attack here, 3 on my way,
   /// 4 enemy spotted; at world position (pingX, pingY).
   int ping;
@@ -61,6 +64,7 @@ class PlayerInput {
     this.upgrade = -1,
     this.pick = -1,
     this.probe = false,
+    this.recall = false,
     this.ping = 0,
     this.pingX = 0,
     this.pingY = 0,

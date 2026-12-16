@@ -22,7 +22,7 @@ void main() {
 
   setUp(() {
     final map = MapGenerator.generate(5);
-    w = World(map: map, mode: GameMode.solo, seed: 5)
+    w = World(map: map, mode: GameMode.solo, seed: 5)..basesEnabled = false
       ..zoneEnabled = false
       ..endless = true;
     v = w.addPlayer('V', 0, Heroes.vesper)..ranks.fillRange(0, 4, 1);

@@ -273,7 +273,7 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
         _buy(next.index + 1);
       }
     }
-    final sig = '${me.gold ~/ 10}|${me.inv.join(',')}|${me.combatTimer > 0}|${c.session.alive}|${next?.index}|'
+    final sig = '${me.gold ~/ 10}|${me.inv.join(',')}|${me.combatTimer > 0 && !c.session.inOwnBase}|${c.session.alive}|${next?.index}|'
         '${me.downed}|${me.potionCount}';
     if (sig != _sig) {
       _sig = sig;
@@ -288,7 +288,7 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
 
   bool get _canShop {
     final me = c.me;
-    return _respawning(c) || (c.session.alive && !me.downed && me.combatTimer <= 0);
+    return _respawning(c) || (c.session.alive && !me.downed && (me.combatTimer <= 0 || c.session.inOwnBase));
   }
 
   void _buy(int code) {
@@ -411,7 +411,7 @@ class _ShopPanelState extends State<ShopPanel> {
 
   void _tick() {
     final me = c.me;
-    final sig = '${me.gold.floor()}|${me.inv.join(',')}|${me.combatTimer > 0}|${me.potionCount}|${c.session.alive}';
+    final sig = '${me.gold.floor()}|${me.inv.join(',')}|${me.combatTimer > 0 && !c.session.inOwnBase}|${me.potionCount}|${c.session.alive}';
     if (sig != _sig) {
       _sig = sig;
       setState(() {});
@@ -431,7 +431,7 @@ class _ShopPanelState extends State<ShopPanel> {
     final u = (size.height / 400).clamp(0.75, 1.5);
     final me = c.me;
     final build = Settings.buildFor(me.hero.index);
-    final canShop = _respawning(c) || (!me.downed && me.combatTimer <= 0);
+    final canShop = _respawning(c) || (!me.downed && (me.combatTimer <= 0 || c.session.inOwnBase));
     final t = 34 * u;
 
     Widget section(String title, List<Widget> tiles) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../data/config.dart';
 import '../data/heroes.dart';
 import '../data/items.dart';
+import '../data/monsters.dart';
 import '../data/props.dart';
 import '../data/shop.dart';
 import '../map/game_map.dart';
@@ -49,7 +50,22 @@ class BotBrain {
   final Map<int, (double, double)> _lastPos = {};
   final Map<int, (double, double)> _vel = {};
 
-  BotBrain(this.playerId, int seed, {this.skill = 0.6}) : rng = Rng(seed);
+  BotBrain(this.playerId, int seed, {this.skill = 0.6}) : rng = Rng(seed) {
+    _drakeDrive = rng.chance(0.55);
+  }
+
+  /// This bot contests the drake (about half of them).
+  bool _drakeDrive = false;
+
+  /// Is (x, y) in reach of an enemy fountain (MOBA phase)? [margin] extra.
+  static bool _nearEnemyBase(World w, int team, double x, double y, double margin) {
+    if (!w.basesOn) return false;
+    for (final b in w.map.bases) {
+      if (b.id == team || b.id >= w.baseActive.length || !w.baseActive[b.id]) continue;
+      if (dist2(x, y, b.x, b.y) < sqr(GameConfig.fountainRange + margin)) return true;
+    }
+    return false;
+  }
 
   PlayerInput think(World w, Player me) {
     final inp = PlayerInput(seq: ++_seq);
@@ -74,6 +90,8 @@ class BotBrain {
     var bestScore = double.infinity;
     for (final p in w.players) {
       if (!p.alive || p.team == me.team) continue;
+      // Never chase into an enemy fountain.
+      if (_nearEnemyBase(w, me.team, p.x, p.y, 40)) continue;
       if (!Vision.teamSees(team, me.team, p, w.map)) continue;
       final d = dist(me.x, me.y, p.x, p.y);
       // Focus fire: a low-HP enemy is worth a few more steps (better bots).
@@ -122,13 +140,16 @@ class BotBrain {
       final myScore = _gearScore(me), theirScore = _gearScore(enemy);
       final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
       final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
-      final midGame = w.zone.phase > 0;
+      final midGame = w.gamePhase > 0;
       final outgeared = theirScore >= myScore + 3;
       // Farm phase: fight only when hit, on an easy finish or far ahead.
-      engage = (midGame && ed < 360) ||
+      // Endgame (final deaths): pick fights more carefully.
+      final endgame = w.gamePhase >= 2;
+      final healthy = !endgame || hpFrac > 0.55;
+      engage = (midGame && ed < (endgame ? 260 : 360) && healthy) ||
           easy ||
           (hitByThem && !(outgeared && hpFrac < 0.6)) ||
-          (midGame && myScore >= theirScore - 1 && ed < 650) ||
+          (midGame && myScore >= theirScore - (endgame ? 0 : 1) && ed < 650 && healthy) ||
           (myScore >= theirScore + 4 && ed < 550);
       flee = !engage && ed < (midGame ? 650 : 320) && (outgeared || !midGame);
     }
@@ -160,6 +181,18 @@ class BotBrain {
     if (downedMate != null) {
       _moveTo(w, me, inp, downedMate.x, downedMate.y, dt);
       return _finish(me, inp);
+    }
+
+    // Low and safe: recall to the base (MOBA phase), heal up, come back.
+    if (w.basesOn && me.channel == Channel.none && !w.inOwnBase(me)) {
+      final low = hpFrac < 0.33 || (hpFrac < 0.5 && me.mana < me.maxMana * 0.15);
+      if (low && (enemy == null || ed > 1000) && w.time - me.lastDamageTime > 1.2) {
+        inp.recall = true;
+        return _finish(me, inp);
+      }
+    }
+    if (w.inOwnBase(me) && (hpFrac < 0.92 || me.mana < me.maxMana * 0.6) && me.channel == Channel.none) {
+      return _finish(me, inp); // heal at the fountain
     }
 
     // Mana potion when calm and dry.
@@ -285,6 +318,20 @@ class BotBrain {
       return _finish(me, inp);
     }
 
+    // The drake comes soon: some bots go and wait at the pit.
+    if (_drakeDrive && hpFrac > 0.7 && w.map.lairs.isNotEmpty) {
+      for (var i = 0; i < w.map.lairs.length; i++) {
+        if (!w.isDrakeLair(i)) continue;
+        final t = w.epicTimerView(i);
+        final l = w.map.lairs[i];
+        if (t > 0 && t < 25 && dist(me.x, me.y, l.x, l.y) > 450 && me.level + _gearScore(me) * 0.5 >= 6) {
+          _setGoal(l.x + 380, l.y, force: dist(_goalX, _goalY, l.x + 380, l.y) > 60);
+          _moveTo(w, me, inp, _goalX, _goalY, dt);
+          return _finish(me, inp);
+        }
+      }
+    }
+
     // Wander inside the zone.
     _wanderTimer -= dt;
     if (!_hasGoal || _wanderTimer <= 0 || dist(me.x, me.y, _goalX, _goalY) < 60) {
@@ -374,7 +421,9 @@ class BotBrain {
       if (!known) continue;
       if (m.def.epic) {
         final allies = team.where((p) => p.active && dist(p.x, p.y, m.x, m.y) < 900).length;
-        if (strength + allies * 2 < 9 || hpFrac < 0.75 || d > 2200) continue;
+        final drake = m.def == Monsters.wyrm;
+        final need = drake && _drakeDrive ? 7 : 9;
+        if (strength + allies * 2 < need || hpFrac < (drake ? 0.6 : 0.75) || d > (drake && _drakeDrive ? 3600 : 2200)) continue;
       } else if (d > me.visionRadius + 200) {
         continue;
       }
@@ -744,6 +793,31 @@ class BotBrain {
     if (_unstuck > 0) {
       mx = math.cos(_unstuckAngle);
       my = math.sin(_unstuckAngle);
+    }
+    // Walk around enemy bases (barrier + fountain) in the MOBA phase.
+    if (w.basesOn) {
+      for (final b in w.map.bases) {
+        if (b.id == me.team || b.id >= w.baseActive.length || !w.baseActive[b.id]) continue;
+        final bx = me.x - b.x, by = me.y - b.y;
+        final bd = math.sqrt(bx * bx + by * by);
+        const keep = GameConfig.fountainRange + 70;
+        if (bd > keep + 120 || bd < 1) continue;
+        final ox = bx / bd, oy = by / bd;
+        final into = -(mx * ox + my * oy); // > 0: heading toward the base
+        if (bd < GameConfig.fountainRange + 30) {
+          // Inside the fountain's reach: straight out.
+          mx = ox;
+          my = oy;
+        } else if (bd < keep && into > -0.2) {
+          mx = ox * 0.8 + mx * 0.2;
+          my = oy * 0.8 + my * 0.2;
+        } else if (into > 0) {
+          // Slide along the edge instead of walking in.
+          final side = (-oy * mx + ox * my) >= 0 ? 1.0 : -1.0;
+          mx = -oy * side;
+          my = ox * side;
+        }
+      }
     }
     inp.moveX = mx;
     inp.moveY = my;

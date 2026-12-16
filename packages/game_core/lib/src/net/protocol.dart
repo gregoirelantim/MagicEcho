@@ -6,7 +6,7 @@ import '../map/game_map.dart';
 import '../sim/input.dart';
 import 'binary.dart';
 
-const int protocolVersion = 12;
+const int protocolVersion = 13;
 
 /// Message type ids (first byte of every message).
 class Msg {
@@ -75,7 +75,7 @@ class InputCodec {
       ..i16(i.aimX.round())
       ..i16(i.aimY.round())
       ..i8(i.use)
-      ..u8((i.interact ? 1 : 0) | (i.charging ? 2 : 0) | (i.aiming ? 4 : 0) | (i.probe ? 8 : 0))
+      ..u8((i.interact ? 1 : 0) | (i.charging ? 2 : 0) | (i.aiming ? 4 : 0) | (i.probe ? 8 : 0) | (i.recall ? 16 : 0))
       ..i8(i.upgrade)
       ..i8(i.pick)
       ..u8(i.ping)
@@ -116,6 +116,7 @@ class InputCodec {
       charging: flags & 2 != 0,
       aiming: flags & 4 != 0,
       probe: flags & 8 != 0,
+      recall: flags & 16 != 0,
       ping: ping,
       pingX: pingX,
       pingY: pingY,
@@ -362,6 +363,12 @@ class MapCodec {
         ..f32(p.y)
         ..f32(p.angle);
     }
+    w.u8(m.bases.length);
+    for (final b in m.bases) {
+      w
+        ..f32(b.x)
+        ..f32(b.y);
+    }
   }
 
   static GameMap read(BinReader r) {
@@ -398,6 +405,7 @@ class MapCodec {
     final camps = [for (var i = 0, n = r.u8(); i < n; i++) CampSpot(i, r.u8(), r.f32(), r.f32())];
     final lairs = [for (var i = 0, n = r.u8(); i < n; i++) CampSpot(i, r.u8(), r.f32(), r.f32())];
     final props = [for (var i = 0, n = r.u16(); i < n; i++) PropSpot(i, r.u8(), r.f32(), r.f32(), r.f32())];
+    final bases = [for (var i = 0, n = r.u8(); i < n; i++) BaseSpot(i, r.f32(), r.f32())];
     return GameMap(
       width: width,
       height: height,
@@ -409,6 +417,7 @@ class MapCodec {
       camps: camps,
       lairs: lairs,
       props: props,
+      bases: bases,
     );
   }
 }

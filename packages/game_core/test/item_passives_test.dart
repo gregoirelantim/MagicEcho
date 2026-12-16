@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 void main() {
   World setup() {
     final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
-    final w = World(map: map, mode: GameMode.solo, seed: 9)..jungleEnabled = false;
+    final w = World(map: map, mode: GameMode.solo, seed: 9)..basesEnabled = false..jungleEnabled = false;
     w.addPlayer('A', 0, Heroes.kael);
     w.addPlayer('B', 1, Heroes.brann);
     while (!w.started) {

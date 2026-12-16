@@ -143,11 +143,16 @@ class PlayerSim {
       sink?.onInteract(p);
     }
 
+    // Recall: any cast or movement cancels it.
+    if (p.channel == Channel.recall && (inp.cast >= 0 || inp.use >= 0 || inp.probe)) p.channel = Channel.none;
+
     if (inp.cast >= 0 && inp.cast <= 5 && canAct && p.dashTimer <= 0 && p.windupTimer <= 0) {
       _tryCast(p, inp, col, sink);
     }
 
+    final bx = p.x, by = p.y;
     _move(p, inp, col, sink);
+    if (p.channel == Channel.recall && (p.x - bx).abs() + (p.y - by).abs() > 0.5) p.channel = Channel.none;
   }
 
   static void _advanceOwnTimers(Player p) {

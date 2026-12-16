@@ -6,7 +6,7 @@ import 'package:game_core/game_core.dart';
 void main(List<String> args) {
   final players = args.isNotEmpty ? int.parse(args[0]) : 10;
   final mode = GameMode.solo;
-  final map = MapGenerator.generate(77, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10);
+  final map = MapGenerator.generate(77, size: mode.mapSize, spawns: mode.teamCount);
   final w = World(map: map, mode: mode, seed: 77);
   final brains = <BotBrain>[];
   for (var i = 0; i < players; i++) {

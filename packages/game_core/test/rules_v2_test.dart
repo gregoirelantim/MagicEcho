@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 void main() {
   World setup() {
     final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
-    final w = World(map: map, mode: GameMode.solo, seed: 9)..jungleEnabled = false;
+    final w = World(map: map, mode: GameMode.solo, seed: 9)..basesEnabled = false..jungleEnabled = false;
     w.addPlayer('A', 0, Heroes.glacius);
     w.addPlayer('B', 1, Heroes.pyra);
     while (!w.started) {
@@ -103,7 +103,7 @@ void main() {
 
   test('écho de ralliement: 2 s channel, once per player, enemies deny it', () {
     final map = MapGenerator.generate(9, size: GameMode.duos.mapSize, spawns: 16);
-    final w = World(map: map, mode: GameMode.duos, seed: 9)..jungleEnabled = false;
+    final w = World(map: map, mode: GameMode.duos, seed: 9)..basesEnabled = false..jungleEnabled = false;
     final a = w.addPlayer('A', 0, Heroes.glacius);
     final b = w.addPlayer('B', 0, Heroes.pyra);
     final c = w.addPlayer('C', 1, Heroes.kael);
@@ -165,7 +165,7 @@ void main() {
 
   test('first blood and kill-streak bounty', () {
     final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
-    final w = World(map: map, mode: GameMode.solo, seed: 9)..jungleEnabled = false;
+    final w = World(map: map, mode: GameMode.solo, seed: 9)..basesEnabled = false..jungleEnabled = false;
     final a = w.addPlayer('A', 0, Heroes.brann);
     final b = w.addPlayer('B', 1, Heroes.pyra);
     final c = w.addPlayer('C', 2, Heroes.brann);

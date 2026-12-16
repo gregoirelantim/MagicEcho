@@ -132,20 +132,54 @@ class GameConfig {
   static const double zoneInitialFraction = 0.74;
 
   static const List<ZonePhase> zonePhases = [
-    // ~16 min to full closure: matches last ~11-12 min (farm first),
-    // up to ~15 min between even players. Mid game (kills pay more, first
-    // epic) at 4:30, late game at 8:15.
-    ZonePhase(180, 90, 0.70, 15),
-    ZonePhase(150, 75, 0.48, 30),
-    ZonePhase(120, 60, 0.30, 50),
-    ZonePhase(70, 55, 0.17, 80),
-    ZonePhase(45, 40, 0.07, 120),
-    ZonePhase(30, 35, 0.0, 200),
+    // MOBA phase first: the map stays full size until 8:30 (bases, recall,
+    // respawns, drakes at 5:00 and 9:00), then the battle royale endgame
+    // closes the zone by ~15:30 (third drake at 13:00 near the centre).
+    ZonePhase(510, 70, 0.60, 15),
+    ZonePhase(35, 55, 0.40, 30),
+    ZonePhase(30, 50, 0.25, 50),
+    ZonePhase(25, 45, 0.13, 80),
+    ZonePhase(20, 40, 0.05, 120),
+    ZonePhase(15, 35, 0.0, 200),
   ];
 
-  /// Start of the mid game (zone phase 1) and late game (phase 2), seconds.
-  static double get midGameStart => zonePhases[0].wait + zonePhases[0].shrink;
-  static double get lateGameStart => midGameStart + zonePhases[1].wait + zonePhases[1].shrink;
+  /// Start of the mid game (first drake: kills pay more) and late game (bases
+  /// off, final deaths), seconds (x the mode pace in game).
+  static const double midGameStart = 300;
+  static const double lateGameStart = respawnCutoff;
+
+  // ---- bases (MOBA phase, until [respawnCutoff]): one per team on a ring
+  // near the map edge. Enemy heroes cannot enter; the fountain shoots enemy
+  // heroes in range; allies heal fast and may shop even in combat.
+  static const double baseRadius = 240;
+
+  /// Base centres sit this far from the map edge (on a ring).
+  static const double baseEdgeMargin = 330;
+  static const double fountainRange = 520;
+  static const double fountainInterval = 0.5;
+
+  /// Fountain shot: share of the target's max HP, true damage.
+  static const double fountainDamage = 0.35;
+
+  /// Allies inside their base: share of max HP and mana per second.
+  static const double baseRegen = 0.10;
+
+  /// Recall ("retour à la base"): channel time.
+  static const double recallTime = 3;
+
+  // ---- drake (map centre): fixed spawns, each one stronger with a bigger
+  // team bonus. An uncontested drake evolves in place at the next time.
+  static const List<double> drakeTimes = [300, 540, 780];
+  static const List<double> drakeHpMul = [1.0, 1.45, 2.0];
+  static const List<double> drakeDamageMul = [1.0, 1.2, 1.4];
+
+  /// Team bonus per drake tier: duration (<= 0: rest of the match), damage,
+  /// move speed, and (soul) HP regeneration (share of max HP per second,
+  /// even in combat).
+  static const List<double> drakeBuffDuration = [90, 120, 0];
+  static const List<double> drakeDamageBonus = [0.08, 0.15, 0.20];
+  static const List<double> drakeSpeedBonus = [0.0, 0.10, 0.10];
+  static const double drakeSoulRegen = 0.006;
 
   /// "4:30".
   static String clock(double s) => '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';
@@ -195,7 +229,7 @@ class GameConfig {
   // ---- gold (shop)
   static const double passiveGoldPerSecond = 0.8;
 
-  /// Kill gold by zone phase (0, 1, 2+): base and per victim level, then
+  /// Kill gold by game phase (0, 1 from [midGameStart], 2 from [lateGameStart]): base and per victim level, then
   /// multiplied by the victim's form ([killFormStreak] / [killFormDeaths]).
   static const List<double> killGoldBaseByPhase = [40, 70, 150];
   static const List<double> killGoldPerLevelByPhase = [0, 6, 12];
@@ -230,8 +264,9 @@ class GameConfig {
   static const int signatureLevel = 6;
   static const double monsterScalePerMinute = 0.08;
 
-  /// First spawn time of each epic lair (colossus, wyrm) and respawn delay.
-  static const List<double> epicFirstSpawn = [270, 495];
+  /// First spawn time of each epic lair type (colossus, drake) and the
+  /// colossus respawn delay (the drake follows [drakeTimes]).
+  static const List<double> epicFirstSpawn = [390, 300];
 
   /// Brann's Rempart: share of the damage taken sent back to the attacking
   /// hero, and his slow while it is up.
@@ -263,7 +298,7 @@ class GameConfig {
   static const double spareLifeDamage = 0.06;
   static const double killXpBase = 50;
   static const double killXpPerLevel = 15;
-  /// Kill value ramp by zone phase (0, 1, 2+): base XP and XP per victim
+  /// Kill value ramp by game phase (0, 1, 2): base XP and XP per victim
   /// level (then x the victim's form, like gold).
   static const List<double> killXpBaseByPhase = [30, 60, 150];
   static const List<double> killXpPerLevelByPhase = [8, 15, 35];

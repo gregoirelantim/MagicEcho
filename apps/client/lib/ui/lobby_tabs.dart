@@ -7,7 +7,9 @@ import 'package:game_core/data.dart';
 import '../app/display.dart';
 import '../app/settings.dart';
 import '../audio/sound.dart';
+import '../game/art/base_art.dart';
 import '../game/art/icons.dart';
+import '../game/art/monster_art.dart';
 import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
@@ -1891,6 +1893,27 @@ class _GuideEntry {
   const _GuideEntry(this.title, this.text, this.color, {this.art, this.icon});
 }
 
+/// Guide art: a team base (platform + fountain), scaled into [r].
+void paintBaseIcon(Canvas c, Rect r) {
+  c.save();
+  c.translate(r.center.dx, r.center.dy + r.height * 0.06);
+  c.scale(r.width / 560);
+  BaseArt.platform(c, 0, 0, BaseArt.ownRgb, 1.2, active: true);
+  BaseArt.fountain(c, 0, 0, BaseArt.ownRgb, 1.2, active: true);
+  c.restore();
+}
+
+/// Guide art: the drake.
+void paintDrakeIcon(Canvas c, Rect r) {
+  c.save();
+  c.translate(r.center.dx, r.center.dy);
+  c.scale(r.width / 210);
+  MonsterArt.paint(c, Monsters.wyrm.index, 0, 0, math.pi / 2, 0.5);
+  c.restore();
+}
+
+String _pct(double v) => '${(v * 100).round()} %';
+
 /// "1,5 s", "4 s".
 String _secs(double v) => '${v == v.roundToDouble() ? v.round() : v.toString().replaceAll('.', ',')} s';
 
@@ -1911,17 +1934,49 @@ final List<_GuideEntry> _guide = [
   ),
   _GuideEntry(
     'La zone',
-    'Le brouillard arcanique se referme en ${GameConfig.zonePhases.length} phases, de plus en plus vite. '
+    'La carte reste entière jusqu\'à ${GameConfig.clock(GameConfig.zonePhases[0].wait)} (phase MOBA). Puis le '
+        'brouillard arcanique se referme en ${GameConfig.zonePhases.length} phases, de plus en plus vite, autour du centre. '
         'Hors de la zone vous perdez des PV toutes les ${_secs(GameConfig.zoneDamageInterval)}. Le cercle pointillé '
         'montre la prochaine zone, une flèche au bord de l\'écran indique le chemin quand vous en êtes dehors.',
     Color(0xFFB24BFF),
     art: paintZoneIcon,
   ),
   _GuideEntry(
+    'Bases',
+    'Chaque équipe démarre dans sa base, au bord de la carte : une plateforme gardée par une fontaine. '
+        'Une barrière empêche les ennemis d\'entrer et arrête leurs tirs ; la fontaine foudroie tout ennemi à moins de '
+        '${GameConfig.fountainRange.round()} unités (${_pct(GameConfig.fountainDamage)} de ses PV max par tir, '
+        'deux tirs par seconde). Dans ta base, tu récupères ${_pct(GameConfig.baseRegen)} de tes PV et de ton mana '
+        'par seconde, tu ne peux pas être touché et tu peux acheter même en combat. Tu réapparais dans ta base. '
+        'À ${GameConfig.clock(GameConfig.respawnCutoff)} (${GameConfig.clock(GameConfig.respawnCutoff * 0.5)} en partie '
+        'rapide), les bases s\'éteignent : fin des réapparitions, place au battle royale.',
+    const Color(0xFF6CC8FF),
+    art: paintBaseIcon,
+  ),
+  _GuideEntry(
+    'Retour à la base',
+    'Le bouton maison (touche B au clavier) te ramène à ta base après ${_secs(GameConfig.recallTime)} immobile : '
+        'bouger, lancer un sort ou subir des dégâts l\'annule. Pratique après un combat pour te soigner, acheter '
+        'et revenir. Indisponible une fois les bases éteintes.',
+    const Color(0xFF8FD8FF),
+    icon: Glyph.home,
+  ),
+  _GuideEntry(
+    'Le drake',
+    'Au centre de la carte, le drake apparaît à ${GameConfig.drakeTimes.map(GameConfig.clock).join(', ')} '
+        '(deux fois plus tôt en partie rapide), plus fort à chaque fois ; s\'il n\'a pas été tué, il évolue. '
+        'L\'équipe qui l\'abat gagne : ${Monsters.drakeBuffNames[0]} (${Monsters.drakeBuffDescriptions[0]}), puis '
+        '${Monsters.drakeBuffNames[1]} (${Monsters.drakeBuffDescriptions[1]}), enfin ${Monsters.drakeBuffNames[2]} '
+        '(${Monsters.drakeBuffDescriptions[2]}). Il est annoncé 30 s avant. Les camps de la jungle sont plus forts '
+        'et plus riches vers le centre : lisière près des bases, sous-bois, puis cœur.',
+    const Color(0xFFC07CFF),
+    art: paintDrakeIcon,
+  ),
+  _GuideEntry(
     'Or & boutique',
     "Tout s'achète avec l'or : créatures de la jungle, éliminations, coffres, tas d'or et un revenu passif. "
         "Six composants se combinent en objets complets (5 emplacements). L'objet suivant de ton build s'affiche "
-        "à gauche : touche-le pour l'acheter, hors combat. Le sac ouvre la boutique complète (achat, vente). "
+        "à gauche : touche-le pour l'acheter, hors combat (ou dans ta base). Le sac ouvre la boutique complète (achat, vente). "
         'Prépare ton build par héros dans l\'onglet BUILD.',
     const Color(0xFFFFD45C),
     art: (c, r) => ShopIcons.paint(c, r, 6),
@@ -2012,7 +2067,7 @@ final List<_GuideEntry> _guide = [
   _GuideEntry(
     'Réapparition et primes',
     'Jusqu\'à ${GameConfig.clock(GameConfig.respawnCutoff)} (${GameConfig.clock(GameConfig.respawnCutoff * 0.5)} en partie rapide), '
-        'chaque mort te fait réapparaître après ${_secs(GameConfig.respawnDelay)}, protégé ${_secs(GameConfig.spawnShield)} '
+        'chaque mort te fait réapparaître dans ta base après ${_secs(GameConfig.respawnDelay)}, protégé ${_secs(GameConfig.spawnShield)} '
         'tant que tu n\'attaques pas. Ensuite, chaque mort est définitive. Un kill rapporte or et XP selon la forme de la '
         'victime : jusqu\'à x${GameConfig.killFormStreak.last.toStringAsFixed(1).replaceAll('.', ',')} sur un joueur en série, '
         'jusqu\'à x${GameConfig.killFormDeaths.last.toStringAsFixed(1).replaceAll('.', ',')} sur un joueur qui enchaîne les morts, '

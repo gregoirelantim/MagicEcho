@@ -60,7 +60,27 @@ class ClientSession {
         myId = start.yourId,
         roster = {for (final e in start.roster) e.id: e} {
     predicted = SnapshotCodec.playerFor(roster[myId]!);
-    collider = SimCollider(map, []);
+    collider = SimCollider(map, [])
+      ..team = roster[myId]!.team
+      ..activeBases = [for (var i = 0; i < map.bases.length; i++) start.roster.any((e) => e.team == i)];
+  }
+
+  /// Off in the tutorial and on the training ground.
+  bool basesEnabled = true;
+
+  /// MOBA phase: bases (barrier, fountain, recall) work until the cutoff.
+  bool get basesOn =>
+      basesEnabled &&
+      map.bases.isNotEmpty && (latest?.time ?? 0) < GameConfig.respawnCutoff * start.mode.pace && !ended;
+
+  /// Base of team [team] if it is in play, else null.
+  BaseSpot? baseOf(int team) =>
+      team >= 0 && team < map.bases.length && collider.activeBases[team] ? map.bases[team] : null;
+
+  /// The local player stands in its own base (shop in combat, regen).
+  bool get inOwnBase {
+    final b = baseOf(myTeam);
+    return basesOn && b != null && dist2(predicted.x, predicted.y, b.x, b.y) < sqr(GameConfig.baseRadius);
   }
 
   RosterEntry? entry(int id) => roster[id];
@@ -118,6 +138,7 @@ class ClientSession {
         )
     ];
 
+    collider.basesOn = basesOn;
     final self = s.self;
     if (s.perspective == myId && self != null) {
       final bx = predicted.x, by = predicted.y;

@@ -56,7 +56,7 @@ class GameRoom {
   static const int maxInputsPerTick = 3;
 
   GameRoom({required this.seed, required this.mode, GameMap? map})
-      : map = map ?? MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount > 10 ? mode.teamCount : 10),
+      : map = map ?? MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount),
         _rng = Rng(seed * 7 + 3) {
     world = World(map: this.map, mode: mode, seed: seed);
   }
@@ -244,6 +244,7 @@ class LocalHost {
       final w = room.world;
       w
         ..zoneEnabled = false
+        ..basesEnabled = false
         ..endless = true
         ..time = 0; // no start countdown on the training ground
       for (final m in room.members) {
