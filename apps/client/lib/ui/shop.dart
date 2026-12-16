@@ -8,6 +8,7 @@ import 'package:game_core/game_core.dart';
 import '../app/settings.dart';
 import '../audio/sound.dart';
 import '../game/art/icons.dart';
+import '../game/art/shop_item_art.dart';
 import '../game/match_controller.dart';
 import 'theme.dart';
 
@@ -47,8 +48,75 @@ class ShopIcons {
     if (shop == ShopItems.buyHeal) return ItemIcons.paint(c, r, Items.indexOf(Items.healPotion));
     if (shop == ShopItems.buyShield) return ItemIcons.paint(c, r, Items.indexOf(Items.shieldPotion));
     if (!ShopItems.valid(shop)) return;
+    final id = ShopItems.byIndex(shop).id;
+    if (ShopItemArt.has(id)) return ShopItemArt.paint(c, r, id);
     ItemIcons.paint(c, r, _itemFor(shop));
   }
+}
+
+/// Long-press info card for a shop item: stats, unique effect, recipe.
+void showItemInfo(BuildContext context, int item) {
+  if (!ShopItems.valid(item)) return;
+  final d = ShopItems.byIndex(item);
+  HapticFeedback.selectionClick();
+  final w = MediaQuery.of(context).size;
+  final u = (math.min(w.width, w.height) / 390).clamp(0.8, 1.6);
+  showDialog<void>(
+    context: context,
+    barrierColor: const Color(0x99000000),
+    builder: (ctx) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => Navigator.of(ctx).pop(),
+      child: Center(
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            width: 300 * u,
+            padding: EdgeInsets.all(14 * u),
+            decoration: BoxDecoration(
+              color: const Color(0xF0101622),
+              borderRadius: BorderRadius.circular(14 * u),
+              border: Border.all(color: Color(d.color).withOpacity(0.8), width: 1.5),
+              boxShadow: [BoxShadow(color: Color(d.color).withOpacity(0.35), blurRadius: 18)],
+            ),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                ShopTile(item, size: 48 * u),
+                SizedBox(width: 10 * u),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(d.name, style: titleStyle(14 * u, color: Colors.white, spacing: 0.5)),
+                    SizedBox(height: 2 * u),
+                    Row(children: [
+                      GoldCoin(11 * u),
+                      SizedBox(width: 4 * u),
+                      Text('${d.total}', style: uiStyle(11 * u, color: MagicColors.goldLight, weight: FontWeight.w700)),
+                      Text(d.component ? '  ·  composant' : '  ·  objet complet',
+                          style: uiStyle(10 * u, color: MagicColors.textDim, weight: FontWeight.w600)),
+                    ]),
+                  ]),
+                ),
+              ]),
+              SizedBox(height: 8 * u),
+              for (final l in d.statLines)
+                Text(l, style: uiStyle(11.5 * u, color: MagicColors.goldLight, weight: FontWeight.w600)),
+              if (d.unique.isNotEmpty) ...[
+                SizedBox(height: 5 * u),
+                Text(d.unique, style: uiStyle(11 * u, color: MagicColors.text, weight: FontWeight.w500, height: 1.25)),
+              ],
+              if (d.components.isNotEmpty) ...[
+                SizedBox(height: 8 * u),
+                Text('Recette : ${[for (final cp in d.components) cp.name].join(' + ')} + ${d.cost}',
+                    style: uiStyle(10 * u, color: MagicColors.textDim, weight: FontWeight.w600)),
+              ],
+              SizedBox(height: 8 * u),
+              Text('Touche pour fermer', style: capsStyle(7.5 * u, spacing: 1)),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// One item tile (icon in a frame), optional price under it.
@@ -103,8 +171,11 @@ class ShopTile extends StatelessWidget {
               style: uiStyle(size * 0.25, weight: FontWeight.w700, color: labelColor ?? MagicColors.goldLight)),
         ),
     ]);
-    if (onTap == null) return tile;
-    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: tile);
+    return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: ShopItems.valid(item) ? () => showItemInfo(context, item) : null,
+        child: tile);
   }
 }
 
@@ -188,9 +259,20 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
+  double _autoAt = -10;
+
   void _tick() {
     final me = c.me;
     final next = _next();
+    // Achat auto: the next build step as soon as it is affordable (and the
+    // shop is usable: out of combat or while waiting to respawn).
+    if (Settings.autoBuy && next != null && c.tutorial == null && c.time - _autoAt > 1.2) {
+      final alive = c.session.alive || _respawning(c);
+      if (alive && _canShop && me.gold >= ShopItems.costFor(next, me.inv) && ShopItems.canHold(next, me.inv)) {
+        _autoAt = c.time;
+        _buy(next.index + 1);
+      }
+    }
     final sig = '${me.gold ~/ 10}|${me.inv.join(',')}|${me.combatTimer > 0}|${c.session.alive}|${next?.index}|'
         '${me.downed}|${me.potionCount}';
     if (sig != _sig) {
@@ -628,6 +710,33 @@ class _BuildEditorState extends State<BuildEditor> {
       Wrap(spacing: 6 * u, runSpacing: 4 * u, children: [
         for (var k = 0; k < presets.length; k++) _presetChip(k, presets[k].$1, build, u),
       ]),
+      SizedBox(height: 6 * u),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          Sound.I.play(Sfx.uiSelect);
+          setState(() => Settings.autoBuy = !Settings.autoBuy);
+          Settings.save();
+        },
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 16 * u,
+            height: 16 * u,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Settings.autoBuy ? MagicColors.gold : const Color(0x22000000),
+              borderRadius: BorderRadius.circular(4 * u),
+              border: Border.all(color: Settings.autoBuy ? MagicColors.goldLight : MagicColors.line, width: 1.3),
+            ),
+            child: Settings.autoBuy ? Icon(Icons.check, size: 12 * u, color: const Color(0xFF1A1206)) : null,
+          ),
+          SizedBox(width: 7 * u),
+          Text('ACHAT AUTO', style: capsStyle(8.5 * u, color: Settings.autoBuy ? MagicColors.goldLight : MagicColors.textDim, spacing: 1)),
+          SizedBox(width: 6 * u),
+          Text('achète le prochain objet dès que tu as l\'or',
+              style: uiStyle(9.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+        ]),
+      ),
       SizedBox(height: 6 * u),
       Row(children: [
         Expanded(

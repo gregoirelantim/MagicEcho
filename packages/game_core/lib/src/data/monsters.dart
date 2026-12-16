@@ -200,7 +200,7 @@ class Levels {
 
   /// Max HP and damage gained per level above 1.
   static const double hpPerLevel = 0.04;
-  static const double damagePerLevel = 0.05;
+  static const double damagePerLevel = 0.06;
 
   /// Against monsters, levels add only this much damage.
   static const double monsterDamagePerLevel = 0.05;

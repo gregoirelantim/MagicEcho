@@ -149,10 +149,10 @@ class TutorialDirector {
         '${_secs(GameConfig.rallyTime)} sur l\'écho pour le ramener (une fois par partie) : un coup reçu remet '
         'le compteur à zéro. Un ennemi qui porte déjà un écho le détruit en ${_secs(GameConfig.rallyDenyTime)}.',
         manual: true),
-    TutStep('Deux vies',
-        'Pendant la première phase de zone, tomber n\'est pas la fin : tu réapparais après '
+    TutStep('Réapparition',
+        'Jusqu\'à ${GameConfig.clock(GameConfig.respawnCutoff)}, tomber n\'est pas la fin : tu réapparais après '
         '${_secs(GameConfig.respawnDelay)} avec ${(GameConfig.respawnHp * 100).round()} % de PV (niveau, objets et or '
-        'conservés). Ensuite, ta vie restante devient Dernier souffle, un petit bonus permanent.',
+        'conservés). Ensuite, chaque mort est définitive : le dernier en vie gagne.',
         manual: true),
     TutStep('Attaques chargées',
         'Certaines attaques de base se chargent : Kael maintient le bouton d\'attaque pour un tir plus long et plus '

@@ -1958,19 +1958,27 @@ class WorldRenderer implements EventListener, CastSink {
       }
     }
     final area = view.inflate(60);
-    srcs.removeWhere((f) => !Rect.fromCircle(center: Offset(f.$1, f.$2), radius: f.$3 * 1.08).overlaps(area));
+    srcs.removeWhere((f) =>
+        !Rect.fromCircle(center: Offset(f.$1, f.$2), radius: f.$3 * _fogRim * _spriteExt).overlaps(area));
     if (srcs.isEmpty) {
       canvas.drawRect(area, _paint..color = _fogDark);
       return;
     }
+    if (_fogSprite == null) _makeFogSprites();
     if (srcs.length == 1) {
-      // Fast path: one radial gradient, no offscreen work, then the sight
-      // shadows behind obstacles drawn as vector wedges.
+      // Fast path: one draw of the cached noisy-rim sprite (clamped image
+      // shader: its edge pixels are full fog), no offscreen work, then the
+      // sight shadows behind obstacles drawn as vector wedges.
       final f = srcs.first;
-      _fogPaint.shader = ui.Gradient.radial(Offset(f.$1, f.$2), f.$3 * 1.08, _fogStops, _fogPos);
+      final rim = f.$3 * _fogRim;
+      final sp = _fogSprite;
+      _fogPaint.shader = sp != null
+          ? ImageShader(sp, TileMode.clamp, TileMode.clamp, _spriteMatrix(f.$1, f.$2, rim, _rimSpin(0)),
+              filterQuality: FilterQuality.low)
+          : ui.Gradient.radial(Offset(f.$1, f.$2), rim, _fogStops, _fogPos);
       canvas.drawRect(area, _fogPaint);
       _fogPaint.shader = null;
-      if (f.$4) _drawSightShadows(canvas, f.$1, f.$2, f.$3 * 1.08);
+      if (f.$4) _drawSightShadows(canvas, f.$1, f.$2, rim);
       return;
     }
     final img = _fogImg;
@@ -1996,11 +2004,73 @@ class WorldRenderer implements EventListener, CastSink {
   /// Fog image resolution (pixels per world unit): the edges are soft
   /// anyway, bilinear scaling hides it.
   static const double _fogRes = 0.2;
-  // Saturated navy fog (never black): clear core, soft ramp, then the fog.
-  static const List<Color> _fogStops = [Color(0x000B1236), Color(0x000B1236), Color(0x700B1236), _fogDark];
-  static const List<double> _fogPos = [0, 0.72, 0.90, 1.0];
-  // punch-out alpha so that baked fog matches the ramp (0x70 of 0xB8 at 0.90)
-  static const List<Color> _holeStops = [Color(0xFF000000), Color(0xFF000000), Color(0x64000000), Color(0x00000000)];
+
+  // Vision edge: saturated navy fog (never black), clear core, then a wide
+  // smoothstep ramp (no Mach band at its ends) from [_rampIn] of the rim to
+  // the rim ([_fogRim] vision radii), the rim radius wobbling by ±[_rimNoise]
+  // (low-frequency angular noise, slowly turning) so it never reads as a
+  // crisp disc. Baked once into two small sprites (fog colour / hole mask).
+  static const double _fogRim = 1.10;
+  static const double _rampIn = 0.62;
+  static const double _rimNoise = 0.03;
+  static const double _spriteExt = 1.045; // sprite half-size in rims
+  static const int _spriteN = 256;
+
+  /// Fog fraction (0 clear .. 1 full fog) at [p] = distance / rim.
+  static double _rampF(double p) {
+    final t = clampD((p - _rampIn) / (1 - _rampIn), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  /// Rim wobble in [-1, 1] at angle [a]: three low harmonics.
+  static double _rimWobble(double a) =>
+      0.5 * math.sin(3 * a + 1.3) + 0.32 * math.sin(5 * a + 4.1) + 0.18 * math.sin(7 * a + 2.2);
+
+  static final List<double> _fogPos = [0, for (var k = 0; k <= 8; k++) _rampIn + (1 - _rampIn) * k / 8];
+  // gradient fallback until the sprites are decoded
+  static final List<Color> _fogStops = [
+    for (final p in _fogPos) Color.fromARGB((_rampF(p) * 0xB8).round(), 0x0B, 0x12, 0x36)
+  ];
+
+  static ui.Image? _fogSprite, _holeSprite;
+  static bool _spriteBusy = false;
+
+  static void _makeFogSprites() {
+    if (_spriteBusy) return;
+    _spriteBusy = true;
+    const n = _spriteN;
+    final fog = Uint8List(n * n * 4), hole = Uint8List(n * n * 4);
+    for (var y = 0; y < n; y++) {
+      final v = ((y + 0.5) / n * 2 - 1) * _spriteExt;
+      for (var x = 0; x < n; x++) {
+        final u = ((x + 0.5) / n * 2 - 1) * _spriteExt;
+        final d = math.sqrt(u * u + v * v);
+        final f = _rampF(d / (1 + _rimNoise * _rimWobble(math.atan2(v, u))));
+        final a = (f * 0xB8).round(), i = (y * n + x) * 4;
+        // premultiplied navy
+        fog[i] = (0x0B * a / 255).round();
+        fog[i + 1] = (0x12 * a / 255).round();
+        fog[i + 2] = (0x36 * a / 255).round();
+        fog[i + 3] = a;
+        hole[i + 3] = ((1 - f) * 255).round();
+      }
+    }
+    ui.decodeImageFromPixels(fog, n, n, ui.PixelFormat.rgba8888, (img) => _fogSprite = img);
+    ui.decodeImageFromPixels(hole, n, n, ui.PixelFormat.rgba8888, (img) => _holeSprite = img);
+  }
+
+  /// Slow drift of each vision rim (radians), [i] = source index.
+  double _rimSpin(int i) => c.time * 0.045 + i * 2.3;
+
+  /// Sprite pixels -> world: centred on ([cx], [cy]), the rim at [rim],
+  /// turned by [ang].
+  static Float64List _spriteMatrix(double cx, double cy, double rim, double ang) {
+    final k = 2 * _spriteExt * rim / _spriteN, h = _spriteN / 2;
+    final a = k * math.cos(ang), b = k * math.sin(ang);
+    return Float64List.fromList([a, b, 0, 0, -b, a, 0, 0, 0, 0, 1, 0, cx - (a - b) * h, cy - (b + a) * h, 0, 1]);
+  }
+
+  static final List<Color> _holeStops = [for (final p in _fogPos) Color.fromARGB(((1 - _rampF(p)) * 255).round(), 0, 0, 0)];
   static final Paint _bakeDark = Paint()..color = _fogDark;
   static final Paint _bakeHole = Paint()..blendMode = BlendMode.dstOut;
   static final Paint _bakeMask = Paint();
@@ -2016,21 +2086,26 @@ class WorldRenderer implements EventListener, CastSink {
     cv.scale(_fogRes);
     cv.translate(-rect.left, -rect.top);
     cv.drawRect(rect, _bakeDark);
-    for (final f in srcs) {
-      final r = f.$3 * 1.08;
-      final shader = ui.Gradient.radial(Offset(f.$1, f.$2), r, _holeStops, _fogPos);
+    final hs = _holeSprite;
+    for (var i = 0; i < srcs.length; i++) {
+      final f = srcs[i];
+      final r = f.$3 * _fogRim, rs = r * _spriteExt;
+      final shader = hs != null
+          ? ImageShader(hs, TileMode.clamp, TileMode.clamp, _spriteMatrix(f.$1, f.$2, r, _rimSpin(i)),
+              filterQuality: FilterQuality.low)
+          : ui.Gradient.radial(Offset(f.$1, f.$2), r, _holeStops, _fogPos);
       if (!f.$4 || !_buildSightShadows(f.$1, f.$2, r, bake: true)) {
         _bakeHole.shader = shader;
-        cv.drawCircle(Offset(f.$1, f.$2), r, _bakeHole);
+        cv.drawCircle(Offset(f.$1, f.$2), rs, _bakeHole);
         continue;
       }
       // This viewer's visibility = its circle minus the shadows behind the
       // obstacles (always seen up close), punched out of the fog.
-      cv.saveLayer(Rect.fromCircle(center: Offset(f.$1, f.$2), radius: r), _bakeLayer);
+      cv.saveLayer(Rect.fromCircle(center: Offset(f.$1, f.$2), radius: rs), _bakeLayer);
       _bakeMask
         ..blendMode = BlendMode.srcOver
         ..shader = shader;
-      cv.drawCircle(Offset(f.$1, f.$2), r, _bakeMask);
+      cv.drawCircle(Offset(f.$1, f.$2), rs, _bakeMask);
       cv.drawPath(_shadowA, _bakeErase);
       _bakeMask.shader = ui.Gradient.radial(Offset(f.$1, f.$2), _sightNear + 40, _nearStops, _nearPos);
       cv.drawCircle(Offset(f.$1, f.$2), _sightNear + 40, _bakeMask);
@@ -2086,21 +2161,18 @@ class WorldRenderer implements EventListener, CastSink {
     if (_shadowShader == null || (_shadowShaderR - rOut).abs() > 2) {
       // per-pass alpha p of two stacked passes: 1 - (1 - p)^2 = target,
       // target = what brings the fog ramp up to the fog darkness.
-      final n0 = math.min(0.64, _sightNear / rOut), n1 = math.min(0.7, (_sightNear + 40) / rOut);
-      _shadowShader = ui.Gradient.radial(Offset.zero, 1, const [
-        Color(0x000B1236),
-        Color(0x000B1236),
-        Color(0x780B1236), // p = 0.471 -> 0.72 (fog darkness)
-        Color(0x780B1236),
-        Color(0x4B0B1236), // p = 0.294 over the 0x70 ramp -> 0.72
-        Color(0x000B1236),
+      // Over the fog ramp f(p): p = 1 - sqrt(0.2784 / (1 - 0.7216 f)).
+      final n0 = math.min(_rampIn - 0.08, _sightNear / rOut), n1 = math.min(_rampIn, (_sightNear + 40) / rOut);
+      _shadowShader = ui.Gradient.radial(Offset.zero, 1, [
+        const Color(0x000B1236),
+        const Color(0x000B1236),
+        for (final p in _fogPos.skip(1))
+          Color.fromARGB((255 * (1 - math.sqrt(0.2784 / (1 - 0.7216 * _rampF(p))))).round(), 0x0B, 0x12, 0x36),
       ], [
         0,
         n0,
         n1,
-        0.72,
-        0.90,
-        1.0
+        ..._fogPos.skip(2),
       ]);
       _shadowShaderR = rOut;
     }
@@ -2522,8 +2594,8 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onPickup(e.x, e.y, 2);
         if (e.a == my) {
           final sw = e.value >= 1 || MatchController.secondWind(s.predicted);
-          _float(sw ? 'SECOND SOUFFLE' : 'DERNIER SOUFFLE', e.x, e.y - 50,
-              sw ? const Color(0xFF7FE3FF) : const Color(0xFFFFC94D),
+          _float(sw ? 'SECOND SOUFFLE' : 'DERNIÈRE VIE', e.x, e.y - 50,
+              sw ? const Color(0xFF7FE3FF) : const Color(0xFFFF6A7A),
               size: 18, life: 2);
           if (sw) _stop(0.06);
         }

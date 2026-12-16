@@ -746,7 +746,10 @@ class _CardArtPainter extends CustomPainter {
     final r = Offset.zero & size;
     final c = Offset(size.width / 2, size.height * focusY);
     final rad =
-        math.sqrt(math.pow(math.max(c.dx, size.width - c.dx), 2) + math.pow(math.max(c.dy, size.height - c.dy), 2)) + 6;
+        // zoomed out a little (0.82) so hats, helms and hoods stay in frame;
+        // the bottom fades out, so the circle may stop short of it
+        (math.sqrt(math.pow(math.max(c.dx, size.width - c.dx), 2) + math.pow(math.max(c.dy, size.height - c.dy), 2)) + 6) *
+            0.82;
     canvas.save();
     canvas.clipRect(r);
     final layer = Paint();

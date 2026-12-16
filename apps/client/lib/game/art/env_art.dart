@@ -220,15 +220,32 @@ class EnvArt {
         p.shader = rg(Offset(x, y), r, [col.withOpacity(alphas[k]), col.withOpacity(0)]);
         c.drawCircle(Offset(x, y), r, p);
       }
+      // large soft patches on a jittered checkerboard (radius 200-400):
+      // lighter warm green / cooler dark, so open ground is never one
+      // uniform texture between landmarks
+      const cell = 560.0;
+      final cn = (span / cell).ceil();
+      for (var gy = 0; gy < cn; gy++) {
+        for (var gx = 0; gx < cn; gx++) {
+          final warm = (gx + gy).isEven;
+          final x = ((gx + 0.5) * cell + rng.signed() * cell * 0.3) / span * ms;
+          final y = ((gy + 0.5) * cell + rng.signed() * cell * 0.3) / span * ms;
+          final r = rng.range(200, 400) / span * ms;
+          final col = Color(warm ? 0xFF4E7A3A : 0xFF24483A);
+          final a = warm ? 0.18 : 0.2;
+          p.shader = rg(Offset(x, y), r, [col.withOpacity(a), col.withOpacity(a * 0.8), col.withOpacity(0)], const [0, 0.5, 1]);
+          c.drawCircle(Offset(x, y), r, p);
+        }
+      }
     });
 
     // mud texture for paths
     const dt = 128.0;
     _dirtTile = _bakeImage(dt, dt, 2, (c) {
-      c.drawRect(const Rect.fromLTWH(0, 0, dt, dt), Paint()..color = const Color(0xFF7A6646));
+      c.drawRect(const Rect.fromLTWH(0, 0, dt, dt), Paint()..color = const Color(0xFF7A6242));
       final p = Paint();
       // packed light dirt: sun-dried, darker damp, mossy and sandy patches
-      const cols = [0xFF8E7A56, 0xFF66553C, 0xFF6E7448, 0xFF968460];
+      const cols = [0xFF8C7450, 0xFF62503A, 0xFF6E6C46, 0xFF94805C];
       const alphas = [0.5, 0.45, 0.25, 0.4];
       for (var i = 0; i < 52; i++) {
         final k = rng.nextInt(cols.length);
@@ -413,16 +430,16 @@ class EnvArt {
     // one path per layer so crossings and merges never double-blend.
     final p = _pathAll;
     _s
-      ..strokeWidth = width + 14
-      ..color = const Color(0x224A4030);
+      ..strokeWidth = width + 16
+      ..color = const Color(0x333A2E22);
     c.drawPath(p, _s);
     _s
       ..strokeWidth = width
-      ..color = const Color(0x994A4030);
+      ..color = const Color(0xD83A2E22);
     c.drawPath(p, _s);
     _dirtPaint
-      ..strokeWidth = width * 0.7
-      ..color = const Color(0xE6FFFFFF);
+      ..strokeWidth = width * 0.72
+      ..color = const Color(0xFFFFFFFF);
     c.drawPath(p, _dirtPaint);
     _s
       ..strokeWidth = width * 0.3

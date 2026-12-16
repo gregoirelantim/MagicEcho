@@ -924,11 +924,9 @@ class MatchController extends ChangeNotifier {
     streaks[e.b] = ks;
     final killer = nameOf(e.b), victim = nameOf(e.a);
     final kh = session.entry(e.b)?.hero ?? -1, vh = session.entry(e.a)?.hero ?? e.extra;
-    final kp = session.zone.phase.clamp(0, 2);
-    final bs = math.min(victimStreak, 5);
-    final bounty = victimStreak >= 2 && kp > 0
-        ? 'Prime : +${(GameConfig.streakXpByPhase[kp] * bs).round()} XP, '
-            '+${(GameConfig.streakGoldByPhase[kp] * bs).round()} or'
+    final bs = math.min(victimStreak, GameConfig.killFormStreak.length - 1);
+    final bounty = victimStreak >= 2
+        ? 'Prime : or et XP x${GameConfig.killFormStreak[bs].toStringAsFixed(1).replaceAll('.', ',')}'
         : null;
     if (e.b == myId) {
       final now = time;
@@ -1110,9 +1108,8 @@ class MatchController extends ChangeNotifier {
             _showBanner('SECOND SOUFFLE !', 2.2);
             _push('Second souffle : un coup mortel évité', 0xFF7FE3FF);
           } else {
-            _showBanner('Plus de réapparition : vie convertie en Dernier souffle', 3.5);
-            _push('Dernier souffle : +${(GameConfig.spareLifeHp * 100).round()} % PV, '
-                '+${(GameConfig.spareLifeDamage * 100).round()} % dégâts', 0xFFFFC94D);
+            _showBanner('Plus de réapparition : chaque mort est définitive', 3.5);
+            _push('Dernière vie : la survie compte maintenant', 0xFFFFC94D);
           }
         }
       case EventType.downed:

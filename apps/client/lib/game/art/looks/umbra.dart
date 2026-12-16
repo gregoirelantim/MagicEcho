@@ -44,8 +44,8 @@ const HeroLook umbraLook = HeroLook(
   hand: _leather,
   handR: 0.95,
   glows: [
-    GlowPt(Anchor.head, 12.2, -2.5, 2.5, 0xC77DFF, a: 0.95, pulse: 0.2),
-    GlowPt(Anchor.head, 12.2, 2.5, 2.5, 0xC77DFF, a: 0.95, pulse: 0.2),
+    GlowPt(Anchor.head, 12.8, -2.8, 3.2, 0xC79BFF, a: 0.95, pulse: 0.2),
+    GlowPt(Anchor.head, 12.8, 2.8, 3.2, 0xC79BFF, a: 0.95, pulse: 0.2),
     GlowPt(Anchor.body, -7, 0, 6, 0x8A50E0, a: 0.25),
   ],
 );
@@ -148,13 +148,26 @@ void _hood(Canvas c) {
     Cel.stroke(c, Bk.curve([9, s * 7.5, 2, s * 7, -6, s * 4.5, -11, s * 1.5]), 0xFF16101E, 0.9);
     Cel.stroke(c, Bk.curve([8, s * 9.5, 0, s * 9.6, -7, s * 7]), Cel.hi(_cloth, 0.2), 0.5);
   }
-  // opening rim with violet trim
-  final rim = Bk.curve([13.5, -6, 11.6, -2.6, 11.2, 0, 11.6, 2.6, 13.5, 6]);
-  Cel.stroke(c, rim, kInk, 2.4);
-  Cel.stroke(c, rim, _violet, 1.0);
-  // the inside shadow shows past the brim
-  Cel.fill(c, Bk.oval(13.6, 0, 1.6, 4.6), 0xFF06040A);
-  Cel.spec(c, 2, -8, 3, 0.9, 0.1, 0x66FFFFFF);
+  // deep opening read from above: a dark cowl mouth cut into the front of
+  // the hood (ink: exempt from the head value floor), violet-trimmed brim,
+  // two violet eyes in the dark
+  final open = Path()
+    ..moveTo(15.2, -6.2)
+    ..quadraticBezierTo(8.6, -6.6, 5.6, -2.8)
+    ..quadraticBezierTo(4.6, 0, 5.6, 2.8)
+    ..quadraticBezierTo(8.6, 6.6, 15.2, 6.2)
+    ..quadraticBezierTo(16.4, 0, 15.2, -6.2)
+    ..close();
+  Cel.fill(c, open, kInk);
+  final brim = Bk.curve([14.4, -7.2, 8.4, -7.4, 4.6, -3, 3.8, 0, 4.6, 3, 8.4, 7.4, 14.4, 7.2]);
+  Cel.stroke(c, brim, kInk, 2.6);
+  Cel.stroke(c, brim, _violet, 1.2);
+  Cel.stroke(c, brim.shift(const Offset(-0.9, 0)), Cel.hi(_violet, 0.4), 0.5);
+  for (final s in const [-1.0, 1.0]) {
+    Cel.emit(c, Bk.oval(11.4, s * 2.5, 1.5, 1.05), 0xC79BFF, 1.8);
+    Cel.fill(c, Bk.oval(11.6, s * 2.5, 0.7, 0.45), 0xFFF4EAFF);
+  }
+  Cel.spec(c, 0, -8, 3, 0.9, 0.1, 0x66FFFFFF);
 }
 
 void _hoodTip(Canvas c) {

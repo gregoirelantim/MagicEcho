@@ -13,6 +13,7 @@ const int _navy = 0xFF1E2A5A;
 const int _deep = 0xFF0E1430;
 const int _gold = 0xFFE8C060;
 const int _mask = 0xFFF0EEE6;
+const int _maskTop = 0xFFE8ECFF;
 const int _void = 0x8C9CFF;
 const double _pi = math.pi;
 
@@ -50,7 +51,7 @@ const HeroLook nyxLook = HeroLook(
   glows: [
     GlowPt(Anchor.head, 12.8, -2.6, 2.2, 0xBFC8FF, a: 0.95, pulse: 0.2),
     GlowPt(Anchor.head, 12.8, 2.6, 2.2, 0xBFC8FF, a: 0.95, pulse: 0.2),
-    GlowPt(Anchor.head, 4, 0, 4.5, 0xE8C060, a: 0.45),
+    GlowPt(Anchor.head, 3.4, 0, 4.5, 0xE8C060, a: 0.35),
     GlowPt(Anchor.body, 2, 0, 5, _void, a: 0.35),
   ],
 );
@@ -143,14 +144,17 @@ void _hood(Canvas c) {
   for (final s in const [-1.0, 1.0]) {
     Cel.stroke(c, Bk.curve([9, s * 8, 2, s * 7.6, -6, s * 5, -11, s * 1.5]), _deep, 0.8);
   }
-  final rim = Bk.curve([13.5, -6.5, 11.6, -2.6, 11.2, 0, 11.6, 2.6, 13.5, 6.5]);
-  Cel.stroke(c, rim, kInk, 2.4);
-  Cel.stroke(c, rim, _gold, 1.0);
-  // crescent diadem lying on the crown
-  final cres = Path.combine(PathOperation.difference, Bk.circle(4, 0, 5.4), Bk.circle(5.8, 0, 4.6));
-  Cel.ink(c, cres, 0.5);
+  // pale porcelain mask disc seen from above, framed by the hood: the head
+  // read on the dark cloak, gold crescent diadem lying on it
+  final disc = Bk.oval(5.2, 0, 7.4, 7.0);
+  Cel.part(c, disc, _maskTop, ow: 1.3, d: 1.8, h: 0.9, hiC: 0xFFFFFFFF);
+  final rim = Bk.curve([7.2, -8.4, 0.6, -7.4, -2.6, 0, 0.6, 7.4, 7.2, 8.4]);
+  Cel.stroke(c, rim, kInk, 2.2);
+  Cel.stroke(c, rim, _gold, 0.9);
+  final cres = Path.combine(PathOperation.difference, Bk.circle(4.4, 0, 5.0), Bk.circle(6.4, 0, 4.1));
+  Cel.ink(c, cres, 0.6);
   Cel.part(c, cres, _gold, ow: 0, d: 0.6, h: 0.4, hiC: 0xFFFFF0C0);
-  Cel.emit(c, Bk.circle(-1.4, 0, 1.2), 0xE8C060, 1.4);
+  Cel.emit(c, Bk.circle(-4.6, 0, 1.2), 0xE8C060, 1.4);
 }
 
 void _hoodTip(Canvas c) {

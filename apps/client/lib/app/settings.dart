@@ -85,6 +85,9 @@ class Settings {
   /// Spends skill points automatically (ultimate first, then spell 1, 2, 3).
   static bool autoUpgrade = false;
 
+  /// Buys the next item of the build as soon as it is affordable.
+  static bool autoBuy = false;
+
   // Display.
   /// Camera zoom: 0 close, 1 standard, 2 wide.
   static int cameraZoom = 1;
@@ -157,6 +160,7 @@ class Settings {
     aimSensitivity = (p?.getDouble('aimSensitivity') ?? 1.0).clamp(0.6, 1.5);
     haptics = p?.getBool('haptics') ?? true;
     autoUpgrade = p?.getBool('autoUpgrade2') ?? false;
+    autoBuy = p?.getBool('autoBuy') ?? false;
     cameraZoom = (p?.getInt('cameraZoom') ?? 1).clamp(0, 2);
     graphics = (p?.getInt('graphics') ?? 1).clamp(0, 1);
     colorBlind = p?.getBool('colorBlind') ?? false;
@@ -206,6 +210,7 @@ class Settings {
     await p.setDouble('aimSensitivity', aimSensitivity);
     await p.setBool('haptics', haptics);
     await p.setBool('autoUpgrade2', autoUpgrade);
+    await p.setBool('autoBuy', autoBuy);
     await p.setInt('cameraZoom', cameraZoom);
     await p.setInt('graphics', graphics);
     await p.setBool('colorBlind', colorBlind);

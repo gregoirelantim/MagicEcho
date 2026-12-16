@@ -256,6 +256,17 @@ class Player {
   int volleyHits = 0;
   bool lastStand = false;
 
+  /// Spawn protection after a respawn (no damage taken; ends early on the
+  /// first damage dealt).
+  double spawnShieldTimer = 0;
+
+  /// Deaths in a row without a kill or assist (devalues the kill bounty).
+  int deathStreak = 0;
+
+  /// Last enemy that killed this player and when (repeat-kill farming).
+  int lastKillerId = -1;
+  double lastKilledAt = -1000;
+
   /// Dead but coming back.
   bool get respawning => !alive && respawnTimer > 0;
 
@@ -544,6 +555,10 @@ class Player {
     spareLives = o.spareLives;
     respawnTimer = o.respawnTimer;
     lastStand = o.lastStand;
+    spawnShieldTimer = o.spawnShieldTimer;
+    deathStreak = o.deathStreak;
+    lastKillerId = o.lastKillerId;
+    lastKilledAt = o.lastKilledAt;
     rankStreak = o.rankStreak;
     orbs = o.orbs;
     augPicks = o.augPicks;

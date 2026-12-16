@@ -9,7 +9,7 @@ void main() {
     final session = ClientSession(start, interpDelay: 1);
     var bytes = 0, n = 0, maxBytes = 0;
     MatchEndMsg? end;
-    for (var t = 0; t < 30 * 60 * 8 && end == null; t++) {
+    for (var t = 0; t < 30 * 60 * 14 && end == null; t++) {
       final inp = session.makeInput(PlayerInput(moveX: t % 200 < 100 ? 1 : -1, moveY: 0.3,
           cast: t % 20 == 0 ? 0 : -1, aimX: 100, aimY: 0));
       host.sendInput(InputCodec.encode(inp));

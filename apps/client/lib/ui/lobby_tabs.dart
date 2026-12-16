@@ -2005,9 +2005,19 @@ final List<_GuideEntry> _guide = [
     'Farmer ou combattre ?',
     "En début de partie, la jungle rapporte plus que les combats : farme pour prendre de l'or et "
         "des niveaux. Dès ${GameConfig.clock(GameConfig.midGameStart)}, les éliminations valent bien plus. Un ennemi de deux niveaux de plus est dangereux. "
-        'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort), '
-        'mais tu récupères ${(GameConfig.killHeal * 100).round()} % de tes PV.',
+        'Après une élimination, tu es révélé à tous pendant ${_secs(GameConfig.killRevealTime)} (Écho de mort).',
     Color(0xFFFF4D5E),
+    icon: Glyph.warning,
+  ),
+  _GuideEntry(
+    'Réapparition et primes',
+    'Jusqu\'à ${GameConfig.clock(GameConfig.respawnCutoff)} (${GameConfig.clock(GameConfig.respawnCutoff * 0.5)} en partie rapide), '
+        'chaque mort te fait réapparaître après ${_secs(GameConfig.respawnDelay)}, protégé ${_secs(GameConfig.spawnShield)} '
+        'tant que tu n\'attaques pas. Ensuite, chaque mort est définitive. Un kill rapporte or et XP selon la forme de la '
+        'victime : jusqu\'à x${GameConfig.killFormStreak.last.toStringAsFixed(1).replaceAll('.', ',')} sur un joueur en série, '
+        'jusqu\'à x${GameConfig.killFormDeaths.last.toStringAsFixed(1).replaceAll('.', ',')} sur un joueur qui enchaîne les morts, '
+        'et moitié moins si tu tues la même personne deux fois en ${_secs(GameConfig.repeatKillWindow)}.',
+    const Color(0xFFFFC94D),
     icon: Glyph.warning,
   ),
 ];

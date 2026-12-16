@@ -11,6 +11,7 @@ import 'emblems.dart';
 import 'glyphs.dart';
 import 'home_screen.dart' show SpellIcon;
 import 'play_pages.dart' show HeroCardArt, modeBlurb;
+import 'shop.dart' show BuildEditor;
 import 'splash.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -264,7 +265,22 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
                 child: SpellIcon(spell: h.spells[slot].index, size: 24 * u, ultimate: slot == 3)),
           ),
       ]),
-      SizedBox(height: 8 * u),
+      SizedBox(height: 6 * u),
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _buildSheet(shown, u),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 12 * u, vertical: 5 * u),
+          decoration: BoxDecoration(
+            color: const Color(0x33000000),
+            borderRadius: BorderRadius.circular(20 * u),
+            border: Border.all(color: MagicColors.gold.withOpacity(0.7)),
+          ),
+          child: Text(Settings.autoBuy ? 'BUILD · ACHAT AUTO' : 'BUILD',
+              style: capsStyle(9 * u, color: MagicColors.goldLight, spacing: 1.5)),
+        ),
+      ),
+      SizedBox(height: 6 * u),
       SizedBox(
         width: 240 * u,
         child: locked
@@ -301,6 +317,33 @@ class _DraftScreenState extends State<DraftScreen> with SingleTickerProviderStat
                       ),
       ),
     ]);
+  }
+
+  /// Build editor for [hero] in a bottom sheet (set it up before the match).
+  void _buildSheet(int hero, double u) {
+    Sound.I.play(Sfx.uiSelect);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xF20E141E),
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16 * u))),
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.9),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16 * u, 12 * u, 16 * u, 12 * u),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('BUILD · ${Heroes.byIndex(hero).name.toUpperCase()}',
+                  style: capsStyle(10 * u, color: MagicColors.goldLight, spacing: 2)),
+              SizedBox(height: 8 * u),
+              BuildEditor(hero: hero, u: u),
+            ]),
+          ),
+        ),
+      ),
+    ).then((_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Widget _grid(double u, DraftInfo d, int shown) {

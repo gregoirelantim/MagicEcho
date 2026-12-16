@@ -141,6 +141,7 @@ class PlayerSim {
     }
     if (p.probeCooldown > 0) p.probeCooldown = math.max(0, p.probeCooldown - dt);
     if (p.underdogTimer > 0) p.underdogTimer = math.max(0, p.underdogTimer - dt);
+    if (p.spawnShieldTimer > 0) p.spawnShieldTimer = math.max(0, p.spawnShieldTimer - dt);
     if (p.lungeCooldown > 0) p.lungeCooldown = math.max(0, p.lungeCooldown - dt);
     if (p.empowerTimer > 0) {
       p.empowerTimer -= dt;

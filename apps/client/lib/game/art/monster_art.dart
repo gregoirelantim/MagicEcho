@@ -165,9 +165,12 @@ class MonsterArt {
   }
 
   // ================================================================ wolf / alpha
-  static int _fur(bool a) => a ? 0xFF5E6C8A : 0xFF8A9AB8;
-  static int _furD(bool a) => a ? 0xFF3A4468 : 0xFF56648A;
-  static int _furL(bool a) => a ? 0xFFCCD4E2 : 0xFFD4E0F0;
+  // Grey wolf: dark slate coat, pale dorsal stripe / ruff / muzzle and
+  // big amber eyes, so heads, backs and tails separate inside a pack.
+  static int _fur(bool a) => a ? 0xFF5E6C8A : 0xFF3E4A66;
+  static int _furD(bool a) => a ? 0xFF3A4468 : 0xFF272F46;
+  static int _furL(bool a) => a ? 0xFFCCD4E2 : 0xFFC9D6F0;
+  static const int _wolfEye = 0xFFD23A;
 
   static void _wolf(Canvas c, double t, double w, double mv, double e, bool a) {
     c.scale(a ? 1.33 * 1.12 : 1.12);
@@ -192,11 +195,16 @@ class MonsterArt {
     final hx = 14 + cx * 1.5 + math.sin(w * 2) * 0.7 * mv;
     final hr = math.sin(t * 0.9) * 0.12 * (1 - mv) * (1 - e);
     Rig.d(c, _wolfHead(a, e > 0.3), hx, 0, rot: hr, sx: 1.22 - 0.05 * e, sy: 1.22 - 0.05 * e);
-    final eye = a ? 0x5FFFE8 : 0xCFF6FF;
+    final eye = a ? 0x5FFFE8 : _wolfEye;
     final ch = math.cos(hr), sh = math.sin(hr);
     for (final s in _sides) {
-      final ex = hx + 13.6 * ch - s * 5.4 * sh, ey = 13.6 * sh + s * 5.4 * ch;
-      Fx.glow(c, ex, ey, 3.8 + 2.6 * e, eye, 0.9 + 0.1 * e);
+      if (a) {
+        final ex = hx + 13.6 * ch - s * 5.4 * sh, ey = 13.6 * sh + s * 5.4 * ch;
+        Fx.glow(c, ex, ey, 3.8 + 2.6 * e, eye, 0.9 + 0.1 * e);
+      } else {
+        final ex = hx + 14.2 * ch - s * 5.6 * sh, ey = 14.2 * sh + s * 5.6 * ch;
+        Fx.glow(c, ex, ey, 6.4 + 3 * e, eye, 0.75 + 0.2 * e);
+      }
     }
     // mist
     final mist = a ? 0x3FC8B8 : 0x9AB0C8;
@@ -230,6 +238,8 @@ class MonsterArt {
         c.clipPath(p);
         Cel.fill(c, Bk.oval(-28, 0, 7, 9), _furL(a));
         Cel.fill(c, Bk.oval(-6, 0, 9, 2.4), _furD(a));
+        // the pale dorsal stripe runs on to the tip
+        if (!a) Cel.fill(c, Bk.smooth([1, 0, -6, -1.5, -18, -1.9, -25, 0, -18, 1.9, -6, 1.5]), _furL(a));
         c.restore();
         for (var i = 0; i < 6; i++) {
           final xx = -6.0 - i * 3.6, yy = (i.isEven ? 1 : -1) * (2 + i * 0.35);
@@ -244,7 +254,7 @@ class MonsterArt {
         c.save();
         c.clipPath(p);
         for (final s in _sides) {
-          Cel.fill(c, Bk.oval(-3, s * 11.5, 23, 4.6), withA(lt, 0.6));
+          Cel.fill(c, Bk.oval(-3, s * 11.5, 23, 4.6), withA(lt, a ? 0.6 : 0.28));
         }
         Cel.fill(c, Bk.smooth([13, 0, 6, -4.8, -6, -4.3, -18, -5.2, -25, 0, -18, 5.2, -6, 4.3, 6, 4.8]), dk);
         c.restore();
@@ -252,12 +262,20 @@ class MonsterArt {
         for (var i = 0; i < 44; i++) {
           final xx = -23 + rng.next() * 38, yy = rng.signed() * 9.5;
           Cel.stroke(c, Bk.curve([xx, yy, xx - 3, yy * 1.08, xx - 5.6, yy * 1.16]),
-              withA(yy.abs() > 5.5 ? lt : (i.isEven ? dk : Cel.hi(fur, 0.3)), 0.8), 0.8);
+              withA(yy.abs() > 5.5 ? (a ? lt : mixC(fur, lt, 0.4)) : (i.isEven ? dk : Cel.hi(fur, 0.3)), 0.8), 0.8);
         }
         // shoulder blades / haunch volumes
         for (final s in _sides) {
           Cel.stroke(c, Bk.curve([9, s * 3, 4, s * 8, -2, s * 9]), withA(dk, 0.7), 0.9);
           Cel.stroke(c, Bk.curve([-12, s * 4, -18, s * 8.5, -23, s * 6]), withA(dk, 0.7), 0.9);
+        }
+        if (!a) {
+          // pale dorsal stripe from the nape to the tail root, fur-edged
+          Cel.fill(c, Bk.smooth([16, 0, 9, -2.6, -4, -2.1, -16, -2.9, -25.5, 0, -16, 2.9, -4, 2.1, 9, 2.6]), lt);
+          for (var i = 0; i < 9; i++) {
+            final xx = 10 - i * 4.0, s = i.isEven ? 1.0 : -1.0;
+            Cel.stroke(c, Bk.curve([xx, s * 1.6, xx - 2.4, s * 2.6, xx - 4.4, s * 3.4]), withA(lt, 0.8), 0.7);
+          }
         }
         Cel.fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(Cel.lx * 3.4, Cel.ly * 3.4))),
             withA(Cel.sh(fur, 0.6), 0.45));
@@ -304,7 +322,7 @@ class MonsterArt {
   static Sprite _wolfHead(bool a, bool snarl) =>
       _g('${a ? 'a' : 'w'}_head${snarl ? 'S' : ''}', const Rect.fromLTRB(-28, -26, 26, 26), (c) {
         final fur = _fur(a), dk = _furD(a), lt = _furL(a);
-        final eye = a ? 0x5FFFE8 : 0xCFF6FF;
+        final eye = a ? 0x5FFFE8 : _wolfEye;
         if (a) {
           // bone crown: tapered curved horns sweeping back
           for (final s in _sides) {
@@ -341,7 +359,7 @@ class MonsterArt {
           ..quadraticBezierTo(18, 3.8, 9, 4.8)
           ..close();
         Cel.part(c, mz, lt, d: 1.6, h: 0.8);
-        Cel.fill(c, Bk.oval(15.4, 0, 5.6, 1.4), withA(fur, 0.85));
+        Cel.fill(c, Bk.oval(15.4, 0, 5.6, 1.4), withA(fur, a ? 0.85 : 0.45));
         if (snarl) {
           for (var i = 0; i < 3; i++) {
             Cel.seg(c, 12.5 + i * 1.8, -2.4, 13.2 + i * 1.8, 2.4, kInk, 0.7);
@@ -355,9 +373,18 @@ class MonsterArt {
         Cel.part(c, Bk.oval(21.6, 0, 1.7, 1.9), 0xFF120E16, ow: 0.6, d: 0.6, h: 0.3);
         Cel.spec(c, 21.2, -0.8, 0.6, 0.4);
         for (final s in _sides) {
-          Cel.fill(c, Bk.oval(11.2, s * 4.4, 2.3, 1.4), kInk);
-          Cel.emit(c, Bk.oval(11.5, s * 4.4, 1.6, 0.95), eye, 1.0);
-          Cel.stroke(c, Bk.curve([8.4, s * 2.2, 10.6, s * 3.2, 13.2, s * 6]), kInk, snarl ? 1.3 : 0.9);
+          if (a) {
+            Cel.fill(c, Bk.oval(11.2, s * 4.4, 2.3, 1.4), kInk);
+            Cel.emit(c, Bk.oval(11.5, s * 4.4, 1.6, 0.95), eye, 1.0);
+            Cel.stroke(c, Bk.curve([8.4, s * 2.2, 10.6, s * 3.2, 13.2, s * 6]), kInk, snarl ? 1.3 : 0.9);
+          } else {
+            // amber eyes, twice the old size, slit pupil, brow above
+            Cel.fill(c, Bk.oval(11.4, s * 4.6, 3.9, 2.5), kInk);
+            Cel.emit(c, Bk.oval(11.7, s * 4.6, 3.2, 1.9), eye, 1.2);
+            Cel.fill(c, Bk.oval(12.1, s * 4.6, 0.6, 1.5), kInk);
+            Cel.spec(c, 10.9, s * 4.0, 0.7, 0.45);
+            Cel.stroke(c, Bk.curve([7.6, s * 1.8, 10.4, s * 2.0, 14.6, s * 3.4]), kInk, snarl ? 1.3 : 1.0);
+          }
         }
         if (a) {
           Cel.stroke(c, Bk.curve([8, -8, 11, -5, 14.5, -1.5]), 0xFFE0B6B6, 0.8);
@@ -778,7 +805,6 @@ class MonsterArt {
   static const int _scale = 0xFF6A4AA8;
   static const int _plate = 0xFF9A7CD8;
   static const int _bone = 0xFFD6CBB6;
-  static const int _membrane = 0xFFB04A8A;
   static const int _scaleHi = 0xFFC4ACF0;
   static const int _scaleLine = 0xFF3A2A7A;
   static const int _tailN = 11;
@@ -952,16 +978,34 @@ class MonsterArt {
           ..quadraticBezierTo(-14, 6, 0, 0)
           ..close();
         Cel.ink(c, m, 1.3);
-        Cel.tone(c, m, _membrane, d: 5, h: 2.4, hiC: 0xFFE896C4);
-        c.save();
-        c.clipPath(m);
-        Cel.fill(c, Bk.oval(-20, 60, 50, 40), 0x22B070FF);
-        c.restore();
+        // membrane: deep plum at the bones (arm and wrist) to bright orchid
+        // at the trailing edge, then the cel crescents over it
+        c.drawPath(
+            m,
+            Paint()
+              ..shader = rg(const Offset(wx - 4, wy - 10), 84, const [
+                Color(0xFF5A1E6E),
+                Color(0xFF5A1E6E),
+                Color(0xFF8E32A4),
+                Color(0xFFC84BD0),
+              ], const [
+                0,
+                0.2,
+                0.55,
+                0.92
+              ]));
+        Cel.fill(c, Path.combine(PathOperation.difference, m, m.shift(Offset(Cel.lx * 6, Cel.ly * 6))), 0x662B1D6C);
+        Cel.fill(c, Path.combine(PathOperation.difference, m, m.shift(Offset(-Cel.lx * 3, -Cel.ly * 3))), 0x88F4B0F0);
+        // leading-edge finger (bone), then three darker finger bones
         for (var i = 0; i < 4; i++) {
           final f = Bk.curve([wx, wy, (wx + tips[i * 2]) / 2 + 3, (wy + tips[i * 2 + 1]) / 2, tips[i * 2], tips[i * 2 + 1]]);
-          Cel.emitLine(c, f, 0xB070FF, 0.9);
-          Cel.stroke(c, f, kInk, 2.8);
-          Cel.stroke(c, f, 0xFF7A5AB0, 1.6);
+          if (i == 0) {
+            Cel.stroke(c, f, kInk, 3.2);
+            Cel.stroke(c, f, 0xFF6A4AA8, 1.8);
+          } else {
+            Cel.stroke(c, f, withA(0xFF2A0C38, 0.9), 2.6);
+            Cel.stroke(c, f, 0xFF431656, 1.3);
+          }
         }
         final arm = Bk.curve([0, 0, 6, 26, wx, wy]);
         Cel.stroke(c, arm, kInk, 6);

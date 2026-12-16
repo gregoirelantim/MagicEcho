@@ -76,6 +76,9 @@ class PortraitArt {
 
   /// Paints portrait [i] in a 100x100 box (dev renders / tests).
   static void paintRaw(Canvas c, int i) {
+    _wk = 1;
+    _skinMask = Path();
+    _keyL = _keyLights[i] ?? const Offset(-0.6, -0.8);
     c.save();
     c.clipPath(Path()..addOval(const Rect.fromLTWH(0, 0, 100, 100)));
     switch (i) {
@@ -120,9 +123,35 @@ class PortraitArt {
       math.sin(x * 0.27 - y * 0.91 + 4.1) * 0.45 +
       math.sin(x * 2.3 + y * 1.9) * 0.07;
 
+  /// Edge looseness by material: skin / metal tight, cloth 1, hair / fur loose.
+  static double _wk = 1;
+
+  /// Skin areas painted so far (in card space): less texture over them.
+  static Path _skinMask = Path();
+
+  /// Key light direction (unit-ish), per hero: outlines fade on lit edges.
+  static Offset _keyL = const Offset(-0.6, -0.8);
+  static const Map<int, Offset> _keyLights = {
+    0: Offset(-0.5, -0.85),
+    4: Offset(0.55, -0.8),
+    6: Offset(0.6, -0.8),
+    8: Offset(0.5, -0.85),
+    11: Offset(0.55, -0.8),
+  };
+
+  static T _mat<T>(double k, T Function() f) {
+    final o = _wk;
+    _wk = k;
+    try {
+      return f();
+    } finally {
+      _wk = o;
+    }
+  }
+
   static Path _wob(Path p, [double amp = 0.28]) {
     final b = p.getBounds();
-    final a = math.min(amp, b.shortestSide * 0.05);
+    final a = math.min(amp * _wk, b.shortestSide * 0.05);
     if (a < 0.05 || b.width > 150 || b.height > 150) return p;
     final out = Path()..fillType = p.fillType;
     for (final m in p.computeMetrics()) {
@@ -148,21 +177,29 @@ class PortraitArt {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..blendMode = BlendMode.overlay;
+    final skin = _skinMask;
     for (var k = 0; k < 520; k++) {
       final x = rng.next() * 100, y = rng.next() * 100;
       final a = _nz(x * 0.12 + i, y * 0.12) * 1.4 + 0.9;
       final l = 1.4 + rng.next() * 3.6;
+      final sk = skin.contains(Offset(x, y)) ? 0.4 : 1.0;
       p
         ..strokeWidth = 0.5 + rng.next() * 1.2
-        ..color = Color(rng.next() < 0.5 ? withA(0xFFFFF4E0, 0.05 + rng.next() * 0.07) : withA(0xFF000000, 0.06 + rng.next() * 0.08));
+        ..color = Color(rng.next() < 0.5
+            ? withA(0xFFFFF4E0, (0.05 + rng.next() * 0.07) * sk)
+            : withA(0xFF000000, (0.06 + rng.next() * 0.08) * sk));
       c.drawLine(Offset(x, y), Offset(x + math.cos(a) * l, y + math.sin(a) * l), p);
     }
     p
       ..style = PaintingStyle.fill
       ..blendMode = BlendMode.softLight;
     for (var k = 0; k < 1400; k++) {
-      p.color = Color(rng.next() < 0.5 ? 0x22FFFFFF : 0x2A000000);
-      c.drawCircle(Offset(rng.next() * 100, rng.next() * 100), 0.12 + rng.next() * 0.16, p);
+      final w = rng.next() < 0.5;
+      final o = Offset(rng.next() * 100, rng.next() * 100);
+      final r = 0.12 + rng.next() * 0.16;
+      if (skin.contains(o) && k.isOdd) continue;
+      p.color = Color(w ? 0x22FFFFFF : 0x2A000000);
+      c.drawCircle(o, r, p);
     }
   }
 
@@ -216,6 +253,14 @@ class PortraitArt {
       ..shader = null
       ..maskFilter = null
       ..color = const Color(0xD8120814);
+    // Lost edges: on big shapes the outline fades out where the key light
+    // hits (upper side toward the light), and is heaviest in the shadow.
+    final bb = q.getBounds();
+    final ctr = bb.center;
+    final rad = math.max(bb.width, bb.height) / 2;
+    final lose = rad > 7;
+    final ll = _keyL.distance;
+    final lx = _keyL.dx / ll, ly = _keyL.dy / ll;
     for (final m in q.computeMetrics()) {
       final n = math.max(3, (m.length / 1.1).ceil());
       Offset? prev;
@@ -225,9 +270,15 @@ class PortraitArt {
         final pos = t.position;
         if (prev != null) {
           final mid = (prev + pos) / 2;
-          final f = (0.7 + 0.55 * _nz(mid.dx * 1.9 + 3, mid.dy * 1.6)).clamp(0.2, 1.35);
-          _s.strokeWidth = w * 2 * f;
-          c.drawLine(prev, pos, _s);
+          var f = (0.7 + 0.55 * _nz(mid.dx * 1.9 + 3, mid.dy * 1.6)).clamp(0.2, 1.35);
+          if (lose) {
+            final d = ((mid.dx - ctr.dx) * lx + (mid.dy - ctr.dy) * ly) / rad;
+            f *= d > 0.35 ? (1 - (d - 0.35) / 0.4).clamp(0.0, 1.0) : (d < -0.3 ? 1.2 : 1.0);
+          }
+          if (f > 0.06) {
+            _s.strokeWidth = w * 2 * f;
+            c.drawLine(prev, pos, _s);
+          }
         }
         prev = pos;
       }
@@ -594,31 +645,34 @@ class PortraitArt {
       _rim(c, pd, 1.6, 0, 0xFF7FF4FF, 1.2);
     }
 
-    // beard: huge copper braids, lit sliver on the right
+    // beard: a dark mass, then copper clumps (outer first), two braids
     final beard = Path()
       ..moveTo(33, 50)
       ..cubicTo(30, 66, 34, 84, 40, 96)
-      ..lineTo(44, 90)
-      ..lineTo(47, 102)
-      ..lineTo(51, 92)
-      ..lineTo(55, 102)
-      ..lineTo(58, 90)
+      ..lineTo(47, 100)
+      ..lineTo(55, 100)
       ..lineTo(62, 96)
       ..cubicTo(68, 84, 71, 66, 67, 50)
       ..close();
     _ink(c, beard, 0.8);
-    _lin(c, beard, const Offset(32, 50), const Offset(70, 98), const [0xFF4A1C0A, 0xFF9A4418, 0xFFD87A3A],
-        const [0, 0.55, 1]);
-    for (var k = 0; k < 7; k++) {
-      final x = 37.0 + k * 4.3;
-      _line(c, Path()..moveTo(x, 56)..cubicTo(x - 1, 70, x + 1, 80, x + (k - 3) * 0.8, 92), k > 3 ? 0x88FFB070 : 0x55200A04,
-          0.6);
+    _lin(c, beard, const Offset(50, 50), const Offset(50, 98), const [0xFF3A1406, 0xFF6A260C]);
+    final brng = ArtRng(44);
+    final order = [0, 12, 1, 11, 2, 10, 3, 9, 4, 8, 5, 7, 6];
+    for (final k in order) {
+      final t = k / 12, m = 1 - (2 * t - 1) * (2 * t - 1);
+      final x0 = 34.5 + t * 31, y0 = 50 + 8 * m + brng.next() * 1.5;
+      final x3 = 50 + (x0 - 50) * 0.72 + brng.signed() * 2.4, y3 = 86 + 12 * m + brng.next() * 4;
+      final lit = x0 > 50;
+      _clump(c, Offset(x0, y0), Offset(x0 + (x0 - 50) * 0.16, y0 + 12), Offset(x3 + (x0 - 50) * 0.12, y3 - 12),
+          Offset(x3, y3), 6.2 + brng.next() * 2.2,
+          lit ? const [0xFF7A2E0E, 0xFFC85A1E, 0xFFF2994A] : const [0xFF5A200A, 0xFF9A4418, 0xFFC87038],
+          lit ? 0xFFFFC88A : 0xFFE89A5A,
+          rim: lit ? 0xFF7FF4FF : 0, rimDx: 1.0, gap: 0xFF2A0C04, band: 0.3 + brng.next() * 0.3);
     }
-    _rim(c, beard, 1.0, 0, 0xFF7FF4FF, 1.0, 0.8);
-    for (final bx in const [42.0, 58.0]) {
-      final r = Path()..addRect(Rect.fromLTWH(bx - 2.6, 84, 5.2, 3));
+    for (final bx in const [43.0, 57.0]) {
+      final r = Path()..addRRect(RRect.fromLTRBR(bx - 2.8, 84, bx + 2.8, 87.2, const Radius.circular(0.8)));
       _ink(c, r, 0.4);
-      _lin(c, r, Offset(bx - 2.6, 0), Offset(bx + 2.6, 0), const [0xFFB06A28, 0xFFFFD08A]);
+      _lin(c, r, Offset(bx - 2.8, 0), Offset(bx + 2.8, 0), const [0xFFB06A28, 0xFFFFD08A]);
     }
     // moustache + big ruddy nose (the only lit facial features)
     for (final s in const [-1.0, 1.0]) {
@@ -628,7 +682,9 @@ class PortraitArt {
         ..cubicTo(50 + s * 10, 61, 50 + s * 5, 60, 50, 59.5)
         ..close();
       _ink(c, mo, 0.5);
-      _lin(c, mo, const Offset(36, 0), const Offset(64, 0), const [0xFF5A240C, 0xFFB85A26]);
+      _lin(c, mo, const Offset(36, 0), const Offset(64, 0), const [0xFF5A240C, 0xFFC85A1E, 0xFFF2994A]);
+      _line(c, Path()..moveTo(50 + s * 3, 56.4)..cubicTo(50 + s * 7, 56.6, 50 + s * 11, 58.6, 50 + s * 13.4, 62.4),
+          s > 0 ? 0xAAFFC88A : 0x66E89A5A, 0.5);
     }
     final nose = Bk.oval(50.5, 52.4, 4.2, 3.6);
     _ink(c, nose, 0.5);
@@ -717,6 +773,9 @@ class PortraitArt {
       List<Offset> blush = const [],
       int blushCol = 0xFFE2604A,
       int ink = 0xE0200810}) {
+    final wk0 = _wk;
+    _wk = 0.3;
+    _skinMask.addPath(face.transform(c.getTransform()), Offset.zero);
     _line(c, face, ink, 1.2);
     _fill(c, face, k[2]);
     c.save();
@@ -735,6 +794,7 @@ class PortraitArt {
       _haze(c, b.dx, b.dy, 4.6, 3, withA(blushCol, 0.25), 2);
     }
     c.restore();
+    _wk = wk0;
   }
 
   /// Almond eye. [side] -1 = viewer-left eye, +1 = right (inner corner faces
@@ -751,6 +811,8 @@ class PortraitArt {
       int shade = 0xFF7A5262,
       int sclera = 0xFFEADBD0,
       bool lashes = true}) {
+    final wk0 = _wk;
+    _wk = 0.3;
     final ix0 = x - side * w / 2, iy0 = y; // inner corner
     final ox = x + side * w / 2, oy = y - tilt; // outer corner
     final topC = Offset(x - side * w * 0.05, y - h * 1.05);
@@ -813,11 +875,14 @@ class PortraitArt {
       k == 6 ? lo.moveTo(px, py) : lo.lineTo(px, py);
     }
     _line(c, lo, withA(shade, 0.7), 0.35);
+    _wk = wk0;
   }
 
   /// Filled tapered brow from the inner end (x0,y0) to the tail (x1,y1).
   static void _browV4(Canvas c, double x0, double y0, double x1, double y1, double arch, int col,
       {double t0 = 1.6, double t1 = 0.4}) {
+    final wk0 = _wk;
+    _wk = 0.3;
     final cx = (x0 + x1) / 2, cy = math.min(y0, y1) - arch;
     final a = <Offset>[], b = <Offset>[];
     for (var k = 0; k <= 10; k++) {
@@ -837,11 +902,14 @@ class PortraitArt {
     }
     p.close();
     _fill(c, p, col);
+    _wk = wk0;
   }
 
   /// Outline-free nose: shadow-side wedge (right of the bridge), nostrils,
   /// hard cast shadow under the tip, bridge highlight and tip dot.
   static void _noseV4(Canvas c, double x, double yTop, double yTip, List<int> k) {
+    final wk0 = _wk;
+    _wk = 0.3;
     final wedge = Path()
       ..moveTo(x + 0.4, yTop)
       ..quadraticBezierTo(x + 1.2, (yTop + yTip) / 2, x + 2.2, yTip - 0.2)
@@ -864,12 +932,15 @@ class PortraitArt {
     _fill(c, Bk.oval(x + 1.6, yTip + 0.85, 0.65, 0.28), withA(0xFF4A1E1A, 0.7));
     _line(c, Path()..moveTo(x - 0.5, yTop + 1)..lineTo(x - 0.7, yTip - 1.4), 0x66FFFFFF, 0.3);
     _fill(c, Bk.circle(x - 0.5, yTip - 0.3, 0.5), k[4]);
+    _wk = wk0;
   }
 
   /// Two-tone lips: darker upper, lit lower with a highlight, parting line
   /// with per-corner lift (expression), soft shadow under the lower lip.
   static void _mouthV4(Canvas c, double x, double y, double w, List<int> k,
       {int upper = 0xFF9A3A36, int lower = 0xFFCC5E4E, double liftL = 0, double liftR = 0, double open = 0}) {
+    final wk0 = _wk;
+    _wk = 0.3;
     final l = Offset(x - w / 2, y - liftL), r = Offset(x + w / 2, y - liftR);
     final up = Path()
       ..moveTo(l.dx, l.dy)
@@ -898,6 +969,7 @@ class PortraitArt {
     }
     _fill(c, Bk.oval(x - w * 0.06, y + 1.2 + open, 0.8, 0.22), 0x88FFD8C8);
     _line(c, Path()..moveTo(l.dx, l.dy)..quadraticBezierTo(x, y + 0.35, r.dx, r.dy), 0xFF3A1014, 0.45);
+    _wk = wk0;
   }
 
   /// Hair clump along a cubic spine: tapered body (root dark -> tip light),
@@ -905,6 +977,8 @@ class PortraitArt {
   /// side and an optional rim.
   static void _clump(Canvas c, Offset p0, Offset p1, Offset p2, Offset p3, double w0, List<int> ramp, int hi,
       {int rim = 0, double rimDx = 1.2, double rimDy = 0, int gap = 0xFF2A0C08, double band = 0.4}) {
+    final wk0 = _wk;
+    _wk = 1.5;
     Offset at(double t) {
       final u = 1 - t;
       return p0 * (u * u * u) + p1 * (3 * u * u * t) + p2 * (3 * u * t * t) + p3 * (t * t * t);
@@ -959,6 +1033,24 @@ class PortraitArt {
     }
     c.restore();
     if (rim != 0) _rim(c, body, rimDx, rimDy, rim, 1.0);
+    _wk = wk0;
+  }
+
+  /// Bends [p] down toward its ends (a sagging brim): y += amt * ((x-cx)/hw)^2.
+  static Path _sag(Path p, double cx, double hw, double amt) {
+    final out = Path();
+    for (final m in p.computeMetrics()) {
+      final n = math.max(8, (m.length / 0.8).ceil());
+      for (var k = 0; k <= n; k++) {
+        final t = m.getTangentForOffset(m.length * k / n);
+        if (t == null) continue;
+        final d = (t.position.dx - cx) / hw;
+        final q = t.position + Offset(0, amt * d * d);
+        k == 0 ? out.moveTo(q.dx, q.dy) : out.lineTo(q.dx, q.dy);
+      }
+      if (m.isClosed) out.close();
+    }
+    return out;
   }
 
   // ------------------------------------------------------------ shared bits
@@ -2121,11 +2213,8 @@ class PortraitArt {
     }
     _bloom(c, 66, 34, 46, 0xC0306A, 0.28);
     for (final g in const [
-      [12.0, 22.0, 5.0, 0.4],
       [86.0, 12.0, 4.0, -0.6],
-      [94.0, 44.0, 3.2, 1.2],
-      [8.0, 48.0, 3.6, -1.0],
-      [28.0, 8.0, 2.6, 0.9]
+      [8.0, 48.0, 3.6, -1.0]
     ]) {
       _glass(c, g[0], g[1], g[2], g[3], 0.8);
     }
@@ -2142,7 +2231,7 @@ class PortraitArt {
       ..cubicTo(76, 24, 68, 22, 60, 25)
       ..close();
     _ink(c, tail, 0.8);
-    _lin(c, tail, const Offset(60, 8), const Offset(92, 64), const [0xFF6A5468, 0xFF3A2C3E, 0xFF141018]);
+    _lin(c, tail, const Offset(60, 8), const Offset(92, 64), const [0xFF5A2A64, 0xFF2A1030, 0xFF12081A]);
     _rim(c, tail, 1.6, -0.6, 0xFFFF8AC0, 1.4);
     for (var k = 0; k < 4; k++) {
       _line(
@@ -2225,72 +2314,95 @@ class PortraitArt {
     // hair framing the mask
     final hair = Bk.smooth(const [50, 20, 66, 23, 70, 36, 69, 52, 66, 64, 60, 60, 50, 66, 40, 60, 34, 66, 31, 52, 30, 36, 34, 23]);
     _ink(c, hair, 0.7);
-    _lin(c, hair, const Offset(30, 20), const Offset(70, 66), const [0xFF5A4A5E, 0xFF2A2030, 0xFF100C14]);
-    _rim(c, hair, 1.4, -0.4, 0xFFFF8AC0, 1.2);
-    // porcelain mask, split-lit
-    final mask = Path()
-      ..moveTo(50, 27.5)
-      ..cubicTo(60, 27.5, 64.8, 34, 64.8, 44)
-      ..cubicTo(64.8, 54, 58, 63.6, 50, 67)
-      ..cubicTo(42, 63.6, 35.2, 54, 35.2, 44)
-      ..cubicTo(35.2, 34, 40, 27.5, 50, 27.5)
+    _lin(c, hair, const Offset(30, 20), const Offset(70, 66), const [0xFF3A1A44, 0xFF2A1030, 0xFF12081A]);
+    _rim(c, hair, -1.4, -0.4, 0xFFFF5FB0, 1.2);
+    // face (real skin, plum-rose ramp), lit from the upper right
+    const vk = [0xFF3A1E44, 0xFF7A4A72, 0xFFC99AB4, 0xFFF1DDE6, 0xFFFFF6FA];
+    final face = Path()
+      ..moveTo(50.5, 27.5)
+      ..cubicTo(60, 27.5, 64.6, 34, 64.4, 43)
+      ..cubicTo(64.2, 50, 61, 56, 56.6, 61.4)
+      ..quadraticBezierTo(52.6, 66.4, 50, 66.6)
+      ..quadraticBezierTo(46.6, 66.2, 43.2, 61.6)
+      ..cubicTo(38.6, 56, 35.4, 50, 35.4, 43)
+      ..cubicTo(35.4, 34, 40.6, 27.5, 50.5, 27.5)
       ..close();
-    _ink(c, mask, 0.7);
-    _lin(c, mask, const Offset(64, 32), const Offset(38, 58), const [0xFFF8EEEC, 0xFFD6C6CC, 0xFF76667A, 0xFF221A28],
-        const [0, 0.3, 0.62, 1]);
-    _line(c, Path()..moveTo(52, 28.6)..cubicTo(60, 29.4, 63.6, 36, 63.6, 44), 0xCCFFFFFF, 0.6);
-    _rim(c, mask, 1.4, -0.4, 0xFFFFD0E4, 1.2);
-    // fringe shadow on the mask
+    final fshadow = Path()
+      ..moveTo(41, 27)
+      ..cubicTo(38.6, 36, 40.4, 46, 43.6, 54)
+      ..quadraticBezierTo(46.4, 61.6, 50.4, 67.4)
+      ..lineTo(33, 68)
+      ..lineTo(33, 27)
+      ..close();
+    _faceSkin(c, face, vk,
+        shadow: fshadow,
+        light: const Offset(57.5, 40),
+        lightR: 15,
+        terminator: 0xFFB03A78,
+        blush: const [Offset(59.6, 53.4)],
+        blushCol: 0xFFE0608E,
+        ink: 0xE0240A1E);
     c.save();
-    c.clipPath(mask);
-    _haze(c, 46, 31, 16, 5, 0xAA1A1020, 2.5);
+    c.clipPath(face);
+    // fringe shadow, cheekbone planes
+    _haze(c, 49, 32.6, 17, 4.2, withA(vk[0], 0.55), 2.4);
+    _line(c, Path()..moveTo(62.4, 50.6)..quadraticBezierTo(60, 53.4, 56.8, 54.6), withA(vk[1], 0.55), 1.3, 1.0);
+    _line(c, Path()..moveTo(38.6, 51.4)..quadraticBezierTo(41, 54, 44.2, 55.2), withA(vk[0], 0.5), 1.3, 1.0);
+    _haze(c, 60.4, 48.6, 3.4, 1.6, withA(vk[4], 0.5), 1.4);
     c.restore();
-    // carved almond eye holes with the real eyes behind the porcelain
-    for (final e in const [
-      [43.4, 45.6, -1.0, 7.0, 3.6],
-      [56.6, 45.2, 1.0, 7.8, 3.8]
-    ]) {
-      final x = e[0], y = e[1], sd = e[2], w = e[3], h = e[4];
-      final hole = Path()
-        ..moveTo(x - sd * w / 2, y + 0.4)
-        ..quadraticBezierTo(x - sd * w * 0.1, y - h * 1.1, x + sd * w / 2, y - 1.2)
-        ..quadraticBezierTo(x + sd * w * 0.15, y + h * 0.9, x - sd * w / 2, y + 0.4)
-        ..close();
-      _fill(c, hole, 0xFF0A0408);
-      c.save();
-      c.clipPath(hole);
-      _eyeV4(c, x + sd * 0.2, y + 0.2, sd, w * 0.78,
-          h: h * 0.72, tilt: 0.7, look: -0.4, irisRim: 0xFF5A0A30, iris: 0xFFE05A9A, irisLow: 0xFFFFC0DC, glow: rose,
-          lid: 0xFF14080E, shade: 0xFF4A2A3A, sclera: 0xFFC8B4BE);
-      c.restore();
-      _line(c, hole, sd > 0 ? 0x99FFE0EC : 0x55201018, 0.5);
-    }
-    // painted teardrop + a thin rose mouth line
-    _line(c, Path()..moveTo(43, 49.4)..quadraticBezierTo(42.4, 52.4, 43.2, 54.8), 0x99A03060, 0.6);
-    _fill(c, Bk.oval(43.2, 55.4, 0.6, 0.9), 0xAAC0406E);
-    _line(c, Path()..moveTo(47.6, 60.2)..quadraticBezierTo(50, 59.4, 52.4, 60.2), 0xCC9A2A56, 0.7);
-    // glowing cracks
+    // features: three-quarter, the far (left) eye smaller
+    _browV4(c, 53.8, 40.6, 61.8, 39.2, 1.7, 0xFF2A1030, t0: 1.5, t1: 0.35);
+    _eyeV4(c, 57.2, 45.2, 1, 7.6,
+        h: 3.3, tilt: 0.8, look: 0.3, irisRim: 0xFF5A0A30, iris: 0xFFE05A9A, irisLow: 0xFFFFC0DC, glow: rose,
+        lid: 0xFF1A0816, shade: 0xFF6A3A5A, sclera: 0xFFF0E2EA);
+    _eyeV4(c, 43.8, 45.6, -1, 6.4,
+        h: 3.0, tilt: 0.7, look: 0.3, irisRim: 0xFF5A0A30, iris: 0xFFE05A9A, irisLow: 0xFFFFC0DC, glow: rose,
+        lid: 0xFF1A0816, shade: 0xFF6A3A5A, sclera: 0xFFD8C4D0);
+    _noseV4(c, 51.4, 47.2, 54.4, vk);
+    _mouthV4(c, 51.2, 59.6, 6.2, vk, upper: 0xFF7A2048, lower: 0xFFB8406E, liftL: -0.15, liftR: 0.55);
+    // broken porcelain half-mask over the shadow side, eye hole cut out
+    final hm = Path()
+      ..fillType = PathFillType.evenOdd
+      ..moveTo(51.2, 27.6)
+      ..cubicTo(42, 27.4, 35.3, 33.6, 35.3, 43)
+      ..cubicTo(35.3, 47, 36.1, 50.6, 37.6, 53.6)
+      ..lineTo(40.4, 51)
+      ..lineTo(42.2, 53.8)
+      ..lineTo(44.8, 50.2)
+      ..lineTo(47.6, 51.4)
+      ..lineTo(48.6, 47.2)
+      ..lineTo(51.2, 45.4)
+      ..lineTo(50.2, 41)
+      ..lineTo(52.8, 37.2)
+      ..lineTo(51.4, 33)
+      ..close()
+      ..moveTo(39.6, 46.2)
+      ..quadraticBezierTo(43.6, 41.2, 47.6, 44.8)
+      ..quadraticBezierTo(44, 49.2, 39.6, 46.2)
+      ..close();
+    final wk0 = _wk;
+    _wk = 0.3;
+    _ink(c, hm, 0.6);
+    _lin(c, hm, const Offset(52, 30), const Offset(37, 52), const [0xFFFAF2F6, 0xFFDCCCD8, 0xFF9A88A2], const [0, 0.45, 1]);
+    _rim(c, hm, -1.0, -0.6, 0xFFFFE6F2, 1.0);
+    _wk = wk0;
+    _line(c, Path()..moveTo(39.6, 46.2)..quadraticBezierTo(43.6, 41.2, 47.6, 44.8), 0xCC1A0816, 0.7);
+    // painted teardrop and cracks on the mask cheek only
+    _line(c, Path()..moveTo(42.6, 48.8)..quadraticBezierTo(41.8, 51, 42.4, 52.6), 0xCCA03060, 0.6);
     final crack = Path()
-      ..moveTo(61.6, 44.4)
-      ..lineTo(63.4, 40)
-      ..lineTo(62.2, 36.6)
-      ..lineTo(63.8, 32.6)
-      ..moveTo(62.2, 36.6)
-      ..lineTo(59.4, 33.4)
-      ..moveTo(58.4, 48.6)
-      ..lineTo(56.6, 53)
-      ..lineTo(58.2, 56.4)
-      ..lineTo(55.2, 61)
-      ..moveTo(56.6, 53)
-      ..lineTo(53.2, 54.2)
-      ..moveTo(38.2, 38)
-      ..lineTo(41.4, 40.2)
-      ..lineTo(40.6, 43);
-    _line(c, crack, 0xBBFF4A9A, 1.8, 1.1);
-    _line(c, crack, 0xFF3A0A20, 0.8);
-    _line(c, crack, 0xFFFFD6EA, 0.4);
-    _bloom(c, 62.6, 38, 6, rose, 0.7);
-    _bloom(c, 56.8, 55, 6, rose, 0.6);
+      ..moveTo(44.8, 50.2)
+      ..lineTo(43.4, 46.8)
+      ..moveTo(40.4, 51)
+      ..lineTo(38.8, 47.6)
+      ..lineTo(39.6, 44)
+      ..moveTo(38.8, 47.6)
+      ..lineTo(36.4, 46.4)
+      ..moveTo(48.6, 47.2)
+      ..lineTo(46.8, 46);
+    _line(c, crack, 0xBBFF4A9A, 1.6, 1.0);
+    _line(c, crack, 0xFF3A0A20, 0.7);
+    _line(c, crack, 0xFFFFD6EA, 0.35);
+    _bloom(c, 40, 49, 6, rose, 0.6);
     // swept fringe over the forehead
     final fringe = Path()
       ..moveTo(31, 36)
@@ -2304,8 +2416,8 @@ class PortraitArt {
       ..cubicTo(37, 35, 34, 38, 33, 44)
       ..close();
     _ink(c, fringe, 0.6);
-    _lin(c, fringe, const Offset(32, 22), const Offset(68, 38), const [0xFF6A5A6E, 0xFF3A2E42, 0xFF16101A]);
-    _rim(c, fringe, 1.2, -0.8, 0xFFFF9AC8, 1.1);
+    _lin(c, fringe, const Offset(68, 22), const Offset(32, 40), const [0xFF5A2A64, 0xFF2A1030, 0xFF12081A]);
+    _rim(c, fringe, -1.2, -0.8, 0xFFFF5FB0, 1.1);
     _line(c, Path()..moveTo(36, 32)..cubicTo(42, 25, 52, 23, 62, 25.6), 0x66FFB8D8, 0.5);
 
     // twin glass daggers
@@ -2316,17 +2428,13 @@ class PortraitArt {
         blade: const [0xDDFFF0F8, 0xAAFF7AB8, 0x88B04AE0], edge: 0xFFFFE0F0, guard: 0xFFD8B0C4, glass: true);
     _fist(c, 80, 90, -_pi / 2 + 0.5, 0xFF4A4252, 0xFFFF8AC0);
     for (final g in const [
-      [34.0, 82.0, 2.6, 2.2],
-      [72.0, 72.0, 2.2, -0.4],
-      [60.0, 90.0, 1.8, 1.0]
+      [72.0, 72.0, 2.2, -0.4]
     ]) {
       _glass(c, g[0], g[1], g[2], g[3]);
     }
     for (final pt in const [
-      [40.0, 90.0, 0.6],
       [88.0, 30.0, -0.8],
-      [16.0, 66.0, 1.4],
-      [66.0, 84.0, 2.4]
+      [16.0, 66.0, 1.4]
     ]) {
       _fill(c, Bk.leaf(pt[0], pt[1], pt[2], 3.6, 1.6), 0xDDFF7AB0);
       _line(c, Bk.leaf(pt[0], pt[1], pt[2], 3.6, 1.6), 0x88FFD0E4, 0.3);
@@ -2420,7 +2528,7 @@ class PortraitArt {
     }
 
     // neck + weathered face, three-quarter turn toward the key light
-    const sk = [0xFF3A2010, 0xFF7A4A2C, 0xFFC08058, 0xFFE0A47A, 0xFFF8D0A8];
+    const sk = [0xFF3A2010, 0xFF7A4A2C, 0xFFC98A5E, 0xFFE8AE84, 0xFFFAD4AC];
     _fill(c, Bk.poly([42, 62, 58, 62, 60, 78, 40, 78]), 0xFF6A3E24);
     final face = Path()
       ..moveTo(36, 40)
@@ -2437,12 +2545,12 @@ class PortraitArt {
       ..close();
     _faceSkin(c, face, sk,
         shadow: fshadow, light: const Offset(43, 56), lightR: 13, terminator: 0xFFC0502A, blush: const [Offset(42.6, 57)]);
-    _rim(c, face, 2.0, 0.4, 0xFFFFC870, 1.4, 0.8);
+    _rim(c, face, 2.0, 0.4, 0xFFFFB45C, 1.4, 0.8);
     c.save();
     c.clipPath(face);
     _fill(c, Path()..moveTo(30, 40)..lineTo(70, 40)..lineTo(70, 49.6)..quadraticBezierTo(50, 51, 30, 49.4)..close(), 0xA0201008);
     c.restore();
-    // stubble beard + moustache
+    // short full beard in clumps (outer first) + moustache
     final beard = Path()
       ..moveTo(37.5, 54)
       ..cubicTo(39, 63, 43, 70, 50, 72)
@@ -2451,20 +2559,34 @@ class PortraitArt {
       ..cubicTo(45, 58.5, 41, 58, 37.5, 54)
       ..close();
     _ink(c, beard, 0.5);
-    _lin(c, beard, const Offset(0, 54), const Offset(0, 72), const [0xFF5A3A24, 0xFF2A180C]);
+    _lin(c, beard, const Offset(0, 54), const Offset(0, 72), const [0xFF3A2414, 0xFF1A0E06]);
     final brng = ArtRng(5);
-    for (var k = 0; k < 18; k++) {
-      final x = 40 + brng.next() * 20, y = 58 + brng.next() * 11;
-      _line(c, Path()..moveTo(x, y)..lineTo(x + brng.signed() * 0.8, y + 2), 0x80A87850, 0.35);
+    for (final k in const [0, 10, 1, 9, 2, 8, 3, 7, 4, 6, 5]) {
+      final t = k / 10, m = 1 - (2 * t - 1) * (2 * t - 1);
+      final x0 = 38.6 + t * 22.8, y0 = 54.6 + 4 * m + brng.next();
+      final x3 = 50 + (x0 - 50) * 0.8 + brng.signed() * 1.2, y3 = y0 + 7 + 6 * m + brng.next() * 2;
+      final lit = x0 < 50;
+      _clump(c, Offset(x0, y0), Offset(x0 + (x0 - 50) * 0.1, y0 + 4), Offset(x3, y3 - 4), Offset(x3, y3),
+          3.6 + brng.next() * 1.3,
+          lit ? const [0xFF2B1A10, 0xFF5A3A22, 0xFF8A6238] : const [0xFF1E120A, 0xFF4A2E1A, 0xFF6A4A2A],
+          lit ? 0xFFC89A68 : 0xFF8A6A48,
+          gap: 0xFF140A04, band: 0.35);
     }
-    _line(c, Path()..moveTo(46.4, 63.4)..quadraticBezierTo(49.4, 64.2, 53, 63.2), 0xFF1A0C06, 0.7);
-    _line(c, Path()..moveTo(47.4, 64.8)..quadraticBezierTo(49.6, 65.4, 52, 64.6), 0x80B07850, 0.6);
+    _line(c, Path()..moveTo(46.6, 64.8)..quadraticBezierTo(49.6, 65.6, 53, 64.6), 0xFF140A04, 0.7);
+    _line(c, Path()..moveTo(47.6, 66.1)..quadraticBezierTo(49.8, 66.7, 52, 66), 0x80B07850, 0.6);
+    for (final sd in const [-1.0, 1.0]) {
+      _clump(c, Offset(50 + sd * 0.6, 60.2), Offset(50 + sd * 3.4, 60), Offset(50 + sd * 6.4, 61.6),
+          Offset(50 + sd * 8.6, 65.4), 3.0,
+          sd < 0 ? const [0xFF2B1A10, 0xFF5A3A22, 0xFF8A6238] : const [0xFF1E120A, 0xFF4A2E1A, 0xFF6A4A2A],
+          sd < 0 ? 0xFFC89A68 : 0xFF8A6A48,
+          gap: 0xFF140A04, band: 0.4);
+    }
     _noseV4(c, 48.8, 52.4, 56.6, sk);
     _line(c, Path()..moveTo(57, 50)..lineTo(60.5, 58), 0x90E8B898, 0.6);
 
     // brim: back half, crown, front half
     final brimR = Rect.fromCenter(center: const Offset(50, 40), width: 76, height: 17);
-    final brimBack = Path()..addArc(brimR, math.pi, math.pi);
+    final brimBack = _sag(Path()..addArc(brimR, math.pi, math.pi), 50, 38, 3);
     _ink(c, brimBack, 0.8);
     _lin(c, brimBack, const Offset(0, 31), const Offset(0, 40), const [0xFF8A5A32, 0xFF4A2C16]);
     final crown = Path()
@@ -2504,11 +2626,11 @@ class PortraitArt {
     _lin(c, fe, const Offset(62, 36), const Offset(78, 6), const [0xFF6A2A10, 0xFFE07A2A, 0xFFFFD08A]);
     _line(c, Path()..moveTo(61.5, 35.6)..cubicTo(68, 29, 73, 19, 77.4, 7), 0x80301008, 0.4);
     _fill(c, Bk.circle(56, 37.6, 1.6), 0xFFE8B84A);
-    final brimFront = Path()..addArc(brimR, 0, math.pi);
+    final brimFront = _sag(Path()..addArc(brimR, 0, math.pi), 50, 38, 3);
     _ink(c, brimFront, 0.8);
     _lin(c, brimFront, const Offset(0, 40), const Offset(0, 48.5), const [0xFF9A6638, 0xFF5A3418, 0xFF1E1008]);
-    _line(c, Path()..addArc(brimR.deflate(2.2), 0.15, math.pi - 0.3), 0x70E8C890, 0.35);
-    _rim(c, brimFront, 1.2, 0, 0xFFFFC870, 1.0);
+    _line(c, _sag(Path()..addArc(brimR.deflate(2.2), 0.15, math.pi - 0.3), 50, 38, 3), 0x70E8C890, 0.35);
+    _rim(c, brimFront, 1.2, 0, 0xFFFFB45C, 1.0);
     // brim shadow down to the upper lids, narrowed hunter's eyes in it
     for (final e in const [
       [43.0, 51.0, -1.0, 5.6, 2.3],
@@ -3130,43 +3252,100 @@ class PortraitArt {
     _line(c, open, 0xE0080408, 2.6);
     _line(c, open, 0xFFC89A40, 1.4);
     _line(c, open, 0x90FFF0B0, 0.5);
-    // porcelain mask
+    // porcelain mask, sculpted planes, tilted a little toward the light
+    c.save();
+    c.translate(50, 70);
+    c.rotate(-0.07);
+    c.translate(-50, -70);
     final mask = Path()
-      ..moveTo(50, 27.5)
-      ..cubicTo(59, 27.5, 63.5, 37, 63, 48)
-      ..cubicTo(62.5, 60, 56, 69, 50, 70)
-      ..cubicTo(44, 69, 37.5, 60, 37, 48)
-      ..cubicTo(36.5, 37, 41, 27.5, 50, 27.5)
+      ..moveTo(50.6, 27.5)
+      ..cubicTo(59.4, 27.5, 63.6, 37, 63.1, 48)
+      ..cubicTo(62.6, 60, 56.4, 69, 50.4, 70)
+      ..cubicTo(44.2, 69, 37.6, 60, 37.2, 48)
+      ..cubicTo(36.8, 37, 41.4, 27.5, 50.6, 27.5)
       ..close();
-    _rad(c, mask, const Offset(45, 40), 32, const [0xFFFFFFFF, 0xFFE8EAF4, 0xFF9098BC], const [0, 0.5, 1]);
-    _shadeIn(c, mask, 0, -2.4, 0xA0202860, 5, 2.6);
-    _shadeIn(c, mask, 2.4, 0, 0x80303A78, 4, 2.4);
+    final wk0 = _wk;
+    _wk = 0.3;
+    _rad(c, mask, const Offset(55, 38), 30, const [0xFFFFFFFF, 0xFFDDE2F6, 0xFF8E96CC], const [0, 0.55, 1]);
+    c.save();
+    c.clipPath(mask);
+    // brow band (carved ridge), cheek planes, nose bridge, under-lip shadow
+    final brow = Path()
+      ..moveTo(36, 39.6)
+      ..quadraticBezierTo(44, 36.4, 50.6, 40.2)
+      ..quadraticBezierTo(57, 36.4, 65, 39.2)
+      ..lineTo(65, 42.6)
+      ..quadraticBezierTo(57, 40.4, 50.6, 43.6)
+      ..quadraticBezierTo(44, 40.4, 36, 43)
+      ..close();
+    _f
+      ..shader = null
+      ..color = Color(withA(0xFF8E96CC, 0.7))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.9);
+    c.drawPath(brow, _f);
+    _f
+      ..color = Color(withA(0xFFB9C0E8, 0.9))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.8);
+    c.drawPath(Bk.poly([37.6, 50, 45, 51.4, 44.6, 58.4, 40.4, 59.4]), _f);
+    _f
+      ..color = Color(withA(0xFF8E96CC, 0.5))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.4);
+    c.drawPath(Bk.poly([37, 60, 44.6, 60.6, 48, 69, 40, 68]), _f);
+    _f
+      ..color = Color(withA(0xFFF4F6FF, 0.8))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 0.8);
+    c.drawPath(Bk.poly([55.4, 51.4, 61.6, 50, 60.2, 58.6, 55.8, 58]), _f);
+    _f.maskFilter = null;
+    _line(c, Path()..moveTo(37.4, 37.8)..quadraticBezierTo(44, 34.8, 50.6, 38.4), 0x99FFFFFF, 0.5, 0.3);
+    _line(c, Path()..moveTo(50.6, 38.4)..quadraticBezierTo(57, 34.8, 63.6, 37.4), 0xDDFFFFFF, 0.6, 0.3);
+    _line(c, Path()..moveTo(49.4, 45)..quadraticBezierTo(48.6, 51, 48.8, 55.6), withA(0xFF8E96CC, 0.9), 1.3, 0.8);
+    _line(c, Path()..moveTo(51, 43.6)..quadraticBezierTo(51.4, 50, 51.2, 55.2), 0xFFFFFFFF, 1.0, 0.35);
+    _haze(c, 50.4, 57.2, 2.4, 0.8, withA(0xFF6A72AA, 0.7), 0.6);
+    _haze(c, 50.4, 64, 2.8, 0.9, withA(0xFF6A72AA, 0.75), 0.7);
+    c.restore();
     _rim(c, mask, -1.0, 0.4, 0xFFC8D0FF, 0.8);
-    // nose plane + soft cheek planes
-    _line(c, Path()..moveTo(51.2, 45)..quadraticBezierTo(52.2, 52, 51.4, 56.2), 0x40606AA0, 1.4, 0.7);
-    _line(c, Path()..moveTo(49.4, 46)..lineTo(49.6, 55.2), 0x90FFFFFF, 0.6);
-    _haze(c, 42, 56, 3.2, 2, 0x18303A78, 1.4);
-    // eye holes: dark almonds with a void pin-light
+    _rim(c, mask, 1.3, -0.2, 0xFFFFE7A0, 1.0, 0.5);
+    _wk = wk0;
+    // carved almond slits: dark recess, glow deep inside, lit lower bevel
     for (final s in const [-1.0, 1.0]) {
-      final ex = 50 + s * 6.4;
-      const ey = 45.6;
+      final ex = 50.5 + s * 6.4, ey = 46.2 - (s > 0 ? 0.3 : 0);
+      final w = s < 0 ? 3.4 : 3.9;
       final eye = Path()
-        ..moveTo(ex - 3.8, ey + 0.4)
-        ..quadraticBezierTo(ex, ey - 2.6, ex + 3.8, ey + 0.4)
-        ..quadraticBezierTo(ex, ey + 2, ex - 3.8, ey + 0.4)
+        ..moveTo(ex - s * w, ey + 0.9)
+        ..quadraticBezierTo(ex - s * 0.4, ey - 2.8, ex + s * w, ey - 0.6)
+        ..quadraticBezierTo(ex + s * 0.4, ey + 2.2, ex - s * w, ey + 0.9)
         ..close();
-      _fill(c, eye, 0xFF05060F);
-      _bloom(c, ex, ey, 7, vd, 0.7);
-      _fill(c, Bk.circle(ex, ey, 0.9), 0xFFE0E6FF);
-      _line(c, Path()..moveTo(ex - 4.4, ey - 2.4)..quadraticBezierTo(ex, ey - 4.6, ex + 4.4, ey - 2.4), 0x70303A78, 0.5);
-      // gold kintsugi line + painted tear
-      _line(c, Path()..moveTo(ex + s * 0.8, ey + 2.4)..lineTo(ex + s * 1.6, ey + 6)..lineTo(ex + s * 0.6, ey + 9.4),
-          0xFFD8A848, 0.5);
+      _fill(c, eye, 0xFF141A44);
+      c.save();
+      c.clipPath(eye);
+      _bloom(c, ex, ey + 0.4, 5, 0x7FA8FF, 0.9);
+      _fill(c, Bk.oval(ex, ey + 0.2, 1.3, 0.8), 0xFF7FA8FF);
+      _fill(c, Bk.circle(ex - 0.3, ey, 0.45), 0xFFF0F4FF);
+      c.restore();
+      _line(c, Path()..moveTo(ex - s * w, ey + 0.9)..quadraticBezierTo(ex + s * 0.4, ey + 2.2, ex + s * w, ey - 0.6),
+          0xCCFFFFFF, 0.35);
+      _line(c, Path()..moveTo(ex - s * w, ey + 0.6)..quadraticBezierTo(ex - s * 0.4, ey - 3.2, ex + s * w, ey - 0.9),
+          0xAA1A2050, 0.6);
     }
-    _fill(c, Bk.poly([42.6, 50.6, 44.2, 50.6, 43.4, 55]), 0xFF2A3478);
+    _bloom(c, 56.9, 45.9, 9, vd, 0.35);
+    // gold kintsugi tear under the lit eye, painted tear under the other
+    _line(c, Path()..moveTo(57.6, 48.6)..lineTo(58.6, 52.4)..lineTo(57.4, 56)..lineTo(58.2, 59.2), 0xFFD8A848, 0.55);
+    _line(c, Path()..moveTo(57.6, 48.6)..lineTo(58.6, 52.4)..lineTo(57.4, 56), 0x88FFF0C0, 0.25);
+    _fill(c, Bk.poly([43, 50.6, 44.6, 50.6, 43.8, 55]), 0xFF2A3478);
+    // hairline crack across the forehead
+    final cr = Path()
+      ..moveTo(55.6, 28.2)
+      ..lineTo(54.4, 31.6)
+      ..lineTo(55.8, 34.4)
+      ..lineTo(54.6, 37.4)
+      ..moveTo(54.4, 31.6)
+      ..lineTo(52.6, 32.6);
+    _line(c, cr, 0xAA2A3060, 0.4);
+    _line(c, cr.shift(const Offset(0.3, 0.2)), 0x66FFFFFF, 0.25);
     // closed serene lips
-    _line(c, Path()..moveTo(47, 61.2)..quadraticBezierTo(50, 62.4, 53, 61.2), 0xFF6A6E9A, 0.7);
-    _fill(c, Bk.oval(50, 62.6, 2.2, 0.7), 0x30303A78);
+    _line(c, Path()..moveTo(47.6, 61.6)..quadraticBezierTo(50.6, 62.8, 53.6, 61.4), 0xFF5A5E92, 0.7);
+    _line(c, Path()..moveTo(48.6, 62.9)..quadraticBezierTo(50.6, 63.6, 52.8, 62.8), 0x99FFFFFF, 0.35);
+    c.restore();
     // crescent diadem
     final cres = Path.combine(PathOperation.difference, Bk.circle(50, 24, 6.4), Bk.circle(50, 20.6, 5.6));
     _bloom(c, 50, 27, 12, 0xFFD870, 0.5);

@@ -1411,8 +1411,8 @@ class World implements CastSink {
 
   int get aliveCount => players.where((p) => p.alive || p.respawning).length;
 
-  /// Respawns still possible (the zone is large enough).
-  bool get respawnAllowed => zone.phase < GameConfig.respawnPhases;
+  /// Respawns still possible (before the endgame cutoff).
+  bool get respawnAllowed => time < GameConfig.respawnCutoff * mode.pace;
   bool _livesConverted = false;
 
   void _updateLives() {
@@ -1422,14 +1422,11 @@ class World implements CastSink {
       if (p.respawnTimer <= 0) _respawn(p);
     }
     if (!_livesConverted && !respawnAllowed) {
+      // Endgame: from now on every death is final (announced to everyone).
       _livesConverted = true;
       for (final p in players) {
-        if (p.spareLives <= 0 || !p.alive) continue;
         p.spareLives = 0;
-        final before = p.maxHp;
-        p.lastStand = true;
-        p.hp += p.maxHp - before;
-        events.add(GameEvent(EventType.lastStand, a: p.id, x: p.x, y: p.y));
+        if (p.alive) events.add(GameEvent(EventType.lastStand, a: p.id, x: p.x, y: p.y));
       }
     }
   }
@@ -1474,7 +1471,8 @@ class World implements CastSink {
       ..stealthTimer = 0
       ..combatTimer = 0
       ..placement = 0
-      ..underdogTimer = GameConfig.underdogTime;
+      ..underdogTimer = GameConfig.underdogTime
+      ..spawnShieldTimer = GameConfig.spawnShield;
     // Cooldowns are kept: dying is a real setback.
     events.add(GameEvent(EventType.respawned, a: p.id, x: p.x, y: p.y));
   }
@@ -1646,6 +1644,9 @@ class World implements CastSink {
       {bool passive = false, bool ignoreShield = false}) {
     if (!t.alive || amount <= 0) return 0;
     if (src != null && src != t && src.team == t.team) return 0;
+    // Spawn protection: no damage taken; dealing damage ends it.
+    if (src != null && src != t) src.spawnShieldTimer = 0;
+    if (t.spawnShieldTimer > 0 && src != t) return 0;
     var amt = src != null ? amount * GameConfig.heroDamageScale : amount;
     if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
     var trueBonus = 0.0;
@@ -1881,8 +1882,10 @@ class World implements CastSink {
       // Assassin: a takedown resets Shadow Step (once per enemy).
       taker.cooldowns[1] = 0;
     }
+    // Before the respawn cutoff a death is a quick respawn: no downed state.
     if (!t.downed &&
         mode.teamSize > 1 &&
+        !(respawnAllowed && !ended) &&
         players.any((m) => m != t && m.team == t.team && m.active)) {
       t.downed = true;
       t.hp = GameConfig.downedHp;
@@ -1910,7 +1913,10 @@ class World implements CastSink {
   void _eliminate(Player t, Player? killer) {
     if (!t.alive) return;
     final victimStreak = t.streak;
+    final victimDeaths = t.deathStreak;
+    final comesBack = respawnAllowed && !ended;
     t.streak = 0;
+    t.deathStreak++;
     var firstBlood = false;
     t.alive = false;
     t.downed = false;
@@ -1925,9 +1931,28 @@ class World implements CastSink {
     if (killer != null && killer.team != t.team) {
       killer.kills++;
       killer.streak++;
+      killer.deathStreak = 0;
+      // An assist (teammate close by) also ends a bad run.
+      for (final m in players) {
+        if (m != killer && m.team == killer.team && m.alive && dist2(m.x, m.y, t.x, t.y) < sqr(GameConfig.assistRange)) {
+          m.deathStreak = 0;
+        }
+      }
       final kp = zone.phase.clamp(0, 2);
       var xp = GameConfig.killXpBaseByPhase[kp] + GameConfig.killXpPerLevelByPhase[kp] * t.level;
       var gold = GameConfig.killGoldBaseByPhase[kp] + GameConfig.killGoldPerLevelByPhase[kp] * t.level;
+      // Victim's form: a rampaging hero is worth more (shutdown), one having
+      // a bad game (deaths in a row) less; farming the same victim, half.
+      var form = victimStreak >= 2
+          ? GameConfig.killFormStreak[math.min(victimStreak, GameConfig.killFormStreak.length - 1)]
+          : GameConfig.killFormDeaths[math.min(victimDeaths, GameConfig.killFormDeaths.length - 1)];
+      if (t.lastKillerId == killer.id && time - t.lastKilledAt < GameConfig.repeatKillWindow) {
+        form *= GameConfig.repeatKillFactor;
+      }
+      xp *= form;
+      gold *= form;
+      t.lastKillerId = killer.id;
+      t.lastKilledAt = time;
       // First blood pays extra (pushes early fights).
       if (!firstBloodDone) {
         firstBloodDone = true;
@@ -1935,14 +1960,8 @@ class World implements CastSink {
         xp += GameConfig.firstBloodXp;
         gold += GameConfig.firstBloodGold;
       }
-      // Bounty: ending a kill streak (2+) pays more (comeback lever).
-      if (victimStreak >= 2 && kp > 0) {
-        final s = math.min(victimStreak, 5);
-        xp += GameConfig.streakXpByPhase[kp] * s;
-        gold += GameConfig.streakGoldByPhase[kp] * s;
-      }
       // Final death: part of the victim's unspent gold.
-      if (!(t.spareLives > 0 && respawnAllowed && !ended)) {
+      if (!comesBack) {
         gold += t.gold * GameConfig.killGoldSteal;
         t.gold *= 1 - GameConfig.killGoldSteal;
       }
@@ -1951,7 +1970,7 @@ class World implements CastSink {
       gold = gold.roundToDouble();
       _grantGold(killer, gold, share: GameConfig.assistGoldShare);
       events.add(GameEvent(EventType.goldGain, a: killer.id, x: t.x, y: t.y, value: gold, extra: 1));
-      if (!(t.spareLives > 0 && respawnAllowed && !ended)) _heal(killer, killer.maxHp * GameConfig.killHeal);
+      if (!comesBack) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.
       for (final o in players) {
         if (o.team != killer.team) killer.teamReveal[o.team] = GameConfig.killRevealTime;
@@ -1963,8 +1982,9 @@ class World implements CastSink {
       }
       _triggerWard(killer, 1);
     }
-    final comesBack = t.spareLives > 0 && respawnAllowed && !ended;
-    _dropLoot(t, keepPower: comesBack);
+    // A quick respawn keeps everything (items, potions); a final death drops
+    // the loot and the echo.
+    if (!comesBack) _dropLoot(t);
     // x2 = the victim's streak (bounty), y2 = the killer's streak after the
     // kill, + 1000 if this was the first blood.
     events.add(GameEvent(EventType.eliminated,
@@ -1977,10 +1997,8 @@ class World implements CastSink {
         extra: t.hero.index,
         value: comesBack ? 1 : 0));
     if (comesBack) {
-      // Second life: keeps level, ranks, items and gold; potions drop.
-      t
-        ..spareLives -= 1
-        ..respawnTimer = GameConfig.respawnDelay;
+      // Respawn: keeps level, ranks, items and gold.
+      t.respawnTimer = GameConfig.respawnDelay;
       return;
     }
 
@@ -1996,7 +2014,7 @@ class World implements CastSink {
     }
   }
 
-  void _dropLoot(Player t, {bool keepPower = false}) {
+  void _dropLoot(Player t) {
     final drops = <(int, int, int)>[]; // kind, index, hero
     for (final e in t.equip) {
       if (e >= 0) drops.add((LootDrop.item, e, 0));

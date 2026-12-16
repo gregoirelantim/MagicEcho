@@ -88,11 +88,11 @@ class GameConfig {
 
   // Ultimate charge
   /// No damage dealt/taken for this long = out of combat (regeneration).
-  static const double outOfCombatDelay = 4;
+  static const double outOfCombatDelay = 5;
 
   /// Base health regeneration (every hero): starts after this many seconds
   /// without taking damage, heals this fraction of max HP per second.
-  static const double hpRegenDelay = 5;
+  static const double hpRegenDelay = 6;
   static const double hpRegenRate = 0.008;
 
   /// Global multiplier on player damage to monsters.
@@ -100,10 +100,10 @@ class GameConfig {
 
   /// Hero-vs-hero damage multiplier: low at level 1 (long, tactical early
   /// fights); [Levels.damagePerLevel] brings it back up by level 11.
-  static const double heroDamageScale = 0.56;
+  static const double heroDamageScale = 0.72;
 
   /// Killers are revealed to every other team for this long.
-  static const double killRevealTime = 2.5;
+  static const double killRevealTime = 4;
 
   /// Share of max HP the killer gets back on a definitive elimination.
   static const double killHeal = 0.15;
@@ -112,7 +112,7 @@ class GameConfig {
   static const double wardCooldown = 40;
 
   /// Base ultimate cooldown (s); dealing/taking damage shortens it.
-  static const double ultCooldown = 80;
+  static const double ultCooldown = 60;
   static const double ultPerDamageDealt = 0.05;
   static const double ultPerDamageTaken = 0.025;
 
@@ -195,11 +195,22 @@ class GameConfig {
   // ---- gold (shop)
   static const double passiveGoldPerSecond = 0.8;
 
-  /// Kill gold by zone phase (0, 1, 2+): base, per victim level, per victim
-  /// streak kill (streak >= 2, capped at 5).
-  static const List<double> killGoldBaseByPhase = [30, 90, 150];
-  static const List<double> killGoldPerLevelByPhase = [0, 8, 12];
-  static const List<double> streakGoldByPhase = [0, 40, 60];
+  /// Kill gold by zone phase (0, 1, 2+): base and per victim level, then
+  /// multiplied by the victim's form ([killFormStreak] / [killFormDeaths]).
+  static const List<double> killGoldBaseByPhase = [40, 70, 150];
+  static const List<double> killGoldPerLevelByPhase = [0, 6, 12];
+
+  /// Kill value multiplier by the victim's kill streak (index = streak,
+  /// capped at 5): a hero on a rampage is worth up to 2.2x (shutdown).
+  static const List<double> killFormStreak = [1, 1, 1.3, 1.6, 1.9, 2.2];
+
+  /// Kill value multiplier by the victim's deaths in a row before this one
+  /// (capped at 4): a player having a bad game is worth less.
+  static const List<double> killFormDeaths = [1, 0.8, 0.6, 0.45, 0.3];
+
+  /// The same killer on the same victim again within this window: x0.5.
+  static const double repeatKillWindow = 30;
+  static const double repeatKillFactor = 0.5;
   static const double firstBloodGold = 20;
 
   /// Final death: the killer takes this share of the victim's gold.
@@ -235,24 +246,27 @@ class GameConfig {
   static const double pvpTruceFactor = 0.4;
   static const double passiveXpPerSecond = 0.6;
 
-  // ---- lives: one respawn per player while the zone is still large.
-  static const double respawnDelay = 14;
+  // ---- respawns: every death before [respawnCutoff] comes back after
+  // [respawnDelay]; from then on deaths are final (battle royale endgame).
+  static const double respawnDelay = 3;
+
+  /// Match time (s) after which nobody respawns (x the mode pace: 4:30 in
+  /// quick games).
+  static const double respawnCutoff = 540;
 
   /// HP share on respawn (cooldowns are kept).
-  static const double respawnHp = 0.6;
+  static const double respawnHp = 0.75;
 
-  /// Respawns are allowed during the first zone phases only; after that
-  /// the spare life becomes a small permanent bonus.
-  static const int respawnPhases = 1;
+  /// Spawn protection after a respawn (ends on the first damage dealt).
+  static const double spawnShield = 2.5;
   static const double spareLifeHp = 0.08;
   static const double spareLifeDamage = 0.06;
   static const double killXpBase = 50;
   static const double killXpPerLevel = 15;
-  /// Kill value ramp by zone phase (0, 1, 2+): base XP, XP per victim level,
-  /// streak bounty XP per streak kill.
-  static const List<double> killXpBaseByPhase = [40, 100, 150];
-  static const List<double> killXpPerLevelByPhase = [10, 25, 35];
-  static const List<double> streakXpByPhase = [0, 50, 70];
+  /// Kill value ramp by zone phase (0, 1, 2+): base XP and XP per victim
+  /// level (then x the victim's form, like gold).
+  static const List<double> killXpBaseByPhase = [30, 60, 150];
+  static const List<double> killXpPerLevelByPhase = [8, 15, 35];
 
   /// Extra kill XP per kill the victim had (bounty).
   static const double killXpBounty = 40; // (unused: replaced by the streak bounty)
@@ -267,7 +281,7 @@ class GameConfig {
   static const int streakBountyOrbsMax = 3;
 
   /// Respawn comeback buff: +15% speed for this long.
-  static const double underdogTime = 20;
+  static const double underdogTime = 6;
   static const double underdogSpeed = 0.15;
 
   /// Basic attacks plant the attacker for a short "attack pause" (Wild Rift

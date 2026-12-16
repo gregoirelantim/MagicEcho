@@ -117,18 +117,31 @@ void _body(Canvas c) {
 }
 
 void _face(Canvas c) {
-  // brow, nose, braided white beard spilling forward
+  // brow, red war-paint band across the eyes, braided white beard forward
   Cel.part(c, Bk.oval(9, 0, 6.4, 7.4), _skin, ow: 1.0, d: 1.8, h: 0.8, hiC: 0xFFFFFAF4);
-  final beard = Bk.smooth([17.5, 0, 15, -4.6, 10, -6, 8, 0, 10, 6, 15, 4.6]);
-  Cel.part(c, beard, _hair, ow: 1.0, d: 1.4, h: 0.8, hiC: 0xFFFFFFFF);
-  for (final y in const [-2.4, 0.0, 2.4]) {
-    Cel.stroke(c, Bk.curve([10, y * 1.4, 13.5, y * 1.1, 16.6, y * 0.5]), 0xFFB8B0A8, 0.5);
+  final band = Path()
+    ..moveTo(7.6, -7.2)
+    ..quadraticBezierTo(11.2, -3.6, 11.2, 0)
+    ..quadraticBezierTo(11.2, 3.6, 7.6, 7.2)
+    ..lineTo(10.6, 7.0)
+    ..quadraticBezierTo(14.2, 3.6, 14.2, 0)
+    ..quadraticBezierTo(14.2, -3.6, 10.6, -7.0)
+    ..close();
+  Cel.part(c, band, _red, ow: 0.9, d: 0.9, h: 0.5, hiC: 0xFFE8503A);
+  final beard = Bk.smooth([18.4, 0, 16.6, -3.6, 13.4, -4.2, 12.4, 0, 13.4, 4.2, 16.6, 3.6]);
+  Cel.part(c, beard, _hair, ow: 1.0, d: 1.2, h: 0.7, hiC: 0xFFFFFFFF);
+  for (final y in const [-2.0, 0.0, 2.0]) {
+    Cel.stroke(c, Bk.curve([13.6, y * 1.3, 15.6, y * 1.1, 17.6, y * 0.5]), 0xFFB8B0A8, 0.5);
   }
-  Cel.part(c, Bk.circle(16.6, 0, 1.1), _red, ow: 0.4, d: 0.3, h: 0.2);
+  Cel.part(c, Bk.circle(17.6, 0, 1.1), _red, ow: 0.4, d: 0.3, h: 0.2);
 }
 
 void _mane(Canvas c) {
-  // wild white mane: spiky locks swept back from the brow
+  // wild white mane: spiky locks swept back from the brow, kept compact
+  // (75 %) so the red face band and the painted shoulders show
+  c.save();
+  c.translate(-1.5, 0);
+  c.scale(0.75);
   final rng = ArtRng(9);
   for (var i = 0; i < 15; i++) {
     final a = _pi * 0.5 + i / 14 * _pi;
@@ -143,10 +156,7 @@ void _mane(Canvas c) {
     final yy = -5.0 + i * 5.0;
     Cel.stroke(c, Bk.curve([6, yy * 0.6, -1, yy, -8, yy * 1.1]), 0xFFC8C0B6, 0.5);
   }
-  // red headband
-  final band = Bk.curve([9.5, -6.5, 10.6, 0, 9.5, 6.5]);
-  Cel.stroke(c, band, kInk, 2.8);
-  Cel.stroke(c, band, _red, 1.6);
+  c.restore();
 }
 
 void _braid(Canvas c) {
@@ -204,9 +214,11 @@ void _warPaint(Canvas c, HeroVisual v, int stage) {
     }
     if (heat > 0.05) Fx.glow(c, 5, 0, 7, 0xFF3A2A, glowA * 0.5);
   } else {
-    // stripe across the brow over the mane
-    Cel.stroke(c, Bk.curve([6.5, -6, 8, 0, 6.5, 6]), col, 1.2);
-    if (heat > 0.05) Fx.glow(c, 8, 0, 6, 0xFF3A2A, glowA * 0.55);
+    // the face band heats up (over the baked red band, eyes level)
+    if (heat > 0.05) {
+      Cel.stroke(c, Bk.curve([10.6, -7.6, 14.4, 0, 10.6, 7.6]), withA(col, heat.clamp(0.0, 1.0)), 1.6);
+      Fx.glow(c, 13, 0, 6, 0xFF3A2A, glowA * 0.55);
+    }
     if (miss > 0.5) Fx.glow(c, 0, 0, 30, 0xFF2A1A, (miss - 0.5) * 0.35 * pulse);
   }
 }

@@ -112,29 +112,31 @@ class _HudPainter extends CustomPainter {
     }
   }
 
-  /// Remaining lives (hearts) under the counters, or the Dernier souffle tag.
+  /// Respawn status under the counters: time left with respawns (heart +
+  /// clock), then DERNIÈRE VIE once deaths are final.
   void _lives(Canvas canvas, double u, Player me) {
     if (c.tutorial != null) return;
     final y = 18 * u;
-    if (me.lastStand) {
-      _t.get('DERNIER SOUFFLE', 9.5 * u, const Color(0xFFFFC94D), weight: FontWeight.w900)
+    final t = c.session.latest?.time ?? 0;
+    final cut = GameConfig.respawnCutoff * c.mode.pace;
+    final left = math.min(cut, cut - t);
+    if (left <= 0) {
+      _t.get('DERNIÈRE VIE', 9.5 * u, const Color(0xFFFF6A7A), weight: FontWeight.w900)
           .paint(canvas, Offset(162 * u, y));
       return;
     }
-    final total = 1 + me.spareLives;
-    for (var i = 0; i < 2; i++) {
-      final full = i < total;
-      final cx = 168 * u + i * 18 * u, cy = y + 7 * u;
-      final heart = Path()
-        ..moveTo(cx, cy + 6 * u)
-        ..cubicTo(cx - 9 * u, cy - 1 * u, cx - 5 * u, cy - 8 * u, cx, cy - 3 * u)
-        ..cubicTo(cx + 5 * u, cy - 8 * u, cx + 9 * u, cy - 1 * u, cx, cy + 6 * u)
-        ..close();
-      canvas.drawPath(heart, _fill(full ? const Color(0xFFFF4D6A) : const Color(0x55FFFFFF)));
-      canvas.drawPath(
-          heart,
-          _line(const Color(0xAA000000), 1.2 * u));
-    }
+    final cx = 168 * u, cy = y + 7 * u;
+    final heart = Path()
+      ..moveTo(cx, cy + 6 * u)
+      ..cubicTo(cx - 9 * u, cy - 1 * u, cx - 5 * u, cy - 8 * u, cx, cy - 3 * u)
+      ..cubicTo(cx + 5 * u, cy - 8 * u, cx + 9 * u, cy - 1 * u, cx, cy + 6 * u)
+      ..close();
+    canvas.drawPath(heart, _fill(const Color(0xFFFF4D6A)));
+    canvas.drawPath(heart, _line(const Color(0xAA000000), 1.2 * u));
+    final urgent = left <= 30;
+    _t.get('RÉAP. ${GameConfig.clock(left)}', 9.5 * u, urgent ? const Color(0xFFFFC94D) : const Color(0xCCFFFFFF),
+            weight: FontWeight.w800)
+        .paint(canvas, Offset(180 * u, y + 1 * u));
   }
 
   void _respawnPanel(Canvas canvas, Size size, double u, Player self) {
@@ -146,7 +148,7 @@ class _HudPainter extends CustomPainter {
         _line(const Color(0xFFC9A24A), 1.5 * u));
     _t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900)
         .paint(canvas, center + Offset(-_t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900).width / 2, -36 * u));
-    final txt = 'Réapparition dans ${self.respawnTimer.ceil()} s avec ${(GameConfig.respawnHp * 100).round()} % de PV · dernière vie';
+    final txt = 'Réapparition dans ${self.respawnTimer.ceil()} s avec ${(GameConfig.respawnHp * 100).round()} % de PV';
     final tp = _t.get(txt, 12 * u, const Color(0xFFFFFFFF), weight: FontWeight.w700);
     tp.paint(canvas, center + Offset(-tp.width / 2, -8 * u));
     final r0 = c.recap;
