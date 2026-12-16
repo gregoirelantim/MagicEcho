@@ -169,6 +169,83 @@ class WorldRenderer implements EventListener, CastSink {
     PropArt.warmUp();
     HeroArt.warmUp();
     VfxArt.warmUp();
+    _warmMap();
+  }
+
+  /// Sprites the map can show (foliage, obstacles, chests, loot, monsters,
+  /// bases), baked a few at a time from the start, nearest first: baked
+  /// lazily they cost a visible hitch the first time each one scrolls into
+  /// view.
+  final List<(double, void Function(Canvas))> _warmQ = [];
+  ui.PictureRecorder? _warmRec;
+  Canvas? _warmCanvas;
+  final Stopwatch _warmClock = Stopwatch();
+
+  void _warmMap() {
+    final map = s.map;
+    final q = _warmQ;
+    final px = s.predicted.x, py = s.predicted.y;
+    // near the spawn first; global sprite sets right after
+    void at(double x, double y, void Function(Canvas) f) => q.add((dist2(x, y, px, py), f));
+    for (var v = 0; v < 7; v++) {
+      at(px, py, (cv) => env.drawCanopy(cv, 0, 0, 40, v, 0));
+    }
+    for (var v = 0; v < 4; v++) {
+      at(px, py, (cv) => env.drawBush(cv, 0, 0, 60, v, 0));
+    }
+    at(px, py, (_) => MonsterArt.warmUp());
+    at(px + 1, py, (cv) {
+      env.drawChest(cv, 0, 0, opened: false, time: 0);
+      env.drawChest(cv, 0, 0, opened: true, openProgress: 1, time: 0);
+    });
+    for (var i = 0; i < Items.all.length; i++) {
+      at(px + 2, py, (cv) => env.drawLoot(cv, 0, 0, i, 0));
+    }
+    for (var h = 0; h < Heroes.all.length; h++) {
+      at(px + 2, py, (cv) => env.drawEchoOrb(cv, 0, 0, h, 0));
+    }
+    map.forEachNear(-1e6, -1e6, 1e6, 1e6, (o) {
+      if (o.style == ObstacleStyle.runestone) {
+        at(o.x, o.y, (cv) {
+          env.drawRunestone(cv, o.x, o.y, o.r, o.variant, 0, charge: 1);
+          env.drawRunestone(cv, o.x, o.y, o.r, o.variant, 0, charge: 0);
+        });
+      } else {
+        at(o.x, o.y, (cv) {
+          env.drawObstacle(cv, o.style.index, o.x, o.y, r: o.r, hw: o.hw, hh: o.hh, variant: o.variant, time: 0);
+          if (o.style == ObstacleStyle.tree) env.drawCanopy(cv, o.x, o.y, o.r, o.variant, 0);
+        });
+      }
+    });
+    for (final b in map.bases) {
+      at(b.x, b.y, (cv) {
+        for (final on in const [true, false]) {
+          BaseArt.platform(cv, b.x, b.y, _baseRgb(b.id), 0, active: on);
+          BaseArt.fountain(cv, b.x, b.y, _baseRgb(b.id), 0, active: on);
+        }
+      });
+    }
+    for (final lr in map.lairs) {
+      if (lr.type == 1) at(lr.x, lr.y, (cv) => BaseArt.drakePit(cv, lr.x, lr.y, 0, up: true));
+    }
+    q.sort((a, b) => b.$1.compareTo(a.$1)); // nearest last: popped first
+  }
+
+  /// Runs queued bakes for at most [budgetMs] this frame.
+  void _warmStep(double budgetMs) {
+    if (_warmQ.isEmpty) return;
+    final cv = _warmCanvas ??= Canvas(_warmRec = ui.PictureRecorder());
+    _warmClock
+      ..reset()
+      ..start();
+    while (_warmQ.isNotEmpty && _warmClock.elapsedMicroseconds < budgetMs * 1000) {
+      _warmQ.removeLast().$2(cv);
+    }
+    if (_warmQ.isEmpty) {
+      _warmRec?.endRecording().dispose();
+      _warmRec = null;
+      _warmCanvas = null;
+    }
   }
 
   ClientSession get s => c.session;
@@ -187,7 +264,25 @@ class WorldRenderer implements EventListener, CastSink {
 
   // ================================================================ update
 
+  /// Heroes whose portraits (overhead bars, minimap, HUD) still need their
+  /// first raster: one per frame from the start (each is a heavy painting,
+  /// a visible hitch if it happens the first time an enemy shows up).
+  final List<int> _portraitWarm = [];
+  bool _portraitWarmSet = false;
+
+  void _warmPortraits() {
+    if (!_portraitWarmSet && s.roster.isNotEmpty) {
+      _portraitWarmSet = true;
+      final mine = s.entry(c.myId)?.hero;
+      final heroes = <int>{if (mine != null) mine, for (final e in s.roster.values) e.hero};
+      _portraitWarm.addAll(heroes);
+    }
+    if (_portraitWarm.isNotEmpty) PortraitCache.round(_portraitWarm.removeAt(0));
+  }
+
   void update(double dt) {
+    _warmPortraits();
+    _warmStep(4);
     final lowFx = Settings.graphics == 0;
     EnvArt.lowQuality = lowFx;
     VfxSystem.lowQuality = lowFx;
@@ -474,7 +569,7 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.translate(-cx, -cy);
 
     env.drawGround(canvas, view, time);
-    env.drawPaths(canvas, _paths, 78);
+    env.drawPaths(canvas, _paths, 78, cull);
     env.drawDecor(canvas, view, time);
 
     // Team bases (platform, runes) and the drake pit: ground layer.
@@ -1975,32 +2070,57 @@ class WorldRenderer implements EventListener, CastSink {
 
   // ---------------------------------------------------------------- zone/fog
 
+  /// Nearest and farthest distances from (cx, cy) to [r].
+  static (double, double) _rectReach(Rect r, double cx, double cy) {
+    final nx = clampD(cx, r.left, r.right), ny = clampD(cy, r.top, r.bottom);
+    final fx = math.max((cx - r.left).abs(), (cx - r.right).abs());
+    final fy = math.max((cy - r.top).abs(), (cy - r.bottom).abs());
+    return (dist(cx, cy, nx, ny), math.sqrt(fx * fx + fy * fy));
+  }
+
   void _drawZone(Canvas canvas, Rect view) {
     final z = s.zone;
     final outer = view.inflate(400);
-    final path = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect(outer)
-      ..addOval(Rect.fromCircle(center: Offset(z.x, z.y), radius: math.max(z.r, 1)));
-    canvas.drawPath(path, _paint..color = const Color(0x6A5B1E8C));
-    final pulse = 0.6 + 0.4 * math.sin(time * 3);
-    _stroke
-      ..strokeWidth = 22
-      ..color = Color.fromRGBO(170, 80, 255, 0.18 * pulse);
-    canvas.drawCircle(Offset(z.x, z.y), z.r, _stroke);
-    _stroke
-      ..strokeWidth = 5
-      ..color = const Color(0xFFD08CFF);
-    canvas.drawCircle(Offset(z.x, z.y), z.r, _stroke);
-    // next zone (dashed)
+    // Huge circles are tessellated every frame: only draw what can show
+    // (the whole map is inside the zone for most of the MOBA phase).
+    final zr = math.max(z.r, 1.0);
+    final (near, far) = _rectReach(outer, z.x, z.y);
+    _paint.color = const Color(0x6A5B1E8C);
+    if (near >= zr) {
+      canvas.drawRect(outer, _paint); // the view is all outside the zone
+    } else if (far > zr) {
+      final path = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(outer)
+        ..addOval(Rect.fromCircle(center: Offset(z.x, z.y), radius: zr));
+      canvas.drawPath(path, _paint);
+    }
+    final (vn, vf) = _rectReach(view, z.x, z.y);
+    if (vn <= z.r + 20 && vf >= z.r - 20) {
+      final pulse = 0.6 + 0.4 * math.sin(time * 3);
+      _stroke
+        ..strokeWidth = 22
+        ..color = Color.fromRGBO(170, 80, 255, 0.18 * pulse);
+      canvas.drawCircle(Offset(z.x, z.y), z.r, _stroke);
+      _stroke
+        ..strokeWidth = 5
+        ..color = const Color(0xFFD08CFF);
+      canvas.drawCircle(Offset(z.x, z.y), z.r, _stroke);
+    }
+    // next zone (dashed): only the dashes near the view
     if (z.toR > 1 && (z.toR - z.r).abs() > 2) {
+      final (dn, df) = _rectReach(view, z.toX, z.toY);
+      if (dn > z.toR + 10 || df < z.toR - 10) return;
       _stroke
         ..strokeWidth = 3
         ..color = const Color(0xCCFFFFFF);
       const seg = 40;
       final rect = Rect.fromCircle(center: Offset(z.toX, z.toY), radius: z.toR);
+      final reach = view.inflate(z.toR * math.pi / seg + 10);
       for (var i = 0; i < seg; i++) {
         final a = i * math.pi * 2 / seg + time * 0.05;
+        final mid = a + math.pi / seg / 2;
+        if (!reach.contains(Offset(z.toX + math.cos(mid) * z.toR, z.toY + math.sin(mid) * z.toR))) continue;
         canvas.drawArc(rect, a, math.pi / seg, false, _stroke);
       }
     }
@@ -2052,7 +2172,15 @@ class WorldRenderer implements EventListener, CastSink {
           ? ImageShader(sp, TileMode.clamp, TileMode.clamp, _spriteMatrix(f.$1, f.$2, rim, _rimSpin(0)),
               filterQuality: FilterQuality.low)
           : ui.Gradient.radial(Offset(f.$1, f.$2), rim, _fogStops, _fogPos);
-      canvas.drawRect(area, _fogPaint);
+      // The sprite is fully clear inside ~0.6 rim (ramp start minus the rim
+      // wobble and a bilinear texel): fill only around that clear core.
+      final clearR = rim * (_rampIn * (1 - _rimNoise) - 0.02);
+      final ring = _fogRing
+        ..reset()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(area)
+        ..addOval(Rect.fromCircle(center: Offset(f.$1, f.$2), radius: clearR));
+      canvas.drawPath(sp != null ? ring : (Path()..addRect(area)), _fogPaint);
       _fogPaint.shader = null;
       if (f.$4) _drawSightShadows(canvas, f.$1, f.$2, rim);
       return;
@@ -2071,6 +2199,7 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   final List<(double, double, double, bool)> _fogSrcs = [];
+  final Path _fogRing = Path();
   final Paint _fogPaint = Paint()..filterQuality = FilterQuality.low;
   ui.Image? _fogImg;
   Rect _fogRect = Rect.zero;
@@ -2427,13 +2556,22 @@ class WorldRenderer implements EventListener, CastSink {
   final Paint _vigPaint = Paint();
   Size _vigSize = Size.zero;
 
+  /// Screen minus the vignette's clear centre (no fill where it is clear).
+  Path _vigRing = Path(), _hurtRing = Path();
+
+  static Path _ring(Size size, double clearR) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addOval(Rect.fromCircle(center: size.center(Offset.zero), radius: clearR));
+
   void _drawVignette(Canvas canvas, Size size) {
     if (size != _vigSize) {
       _vigSize = size;
       _vigPaint.shader = ui.Gradient.radial(size.center(Offset.zero), size.longestSide * 0.62,
           const [Color(0x00060818), Color(0x00060818), Color(0x66060818)], const [0, 0.6, 1]);
+      _vigRing = _ring(size, size.longestSide * 0.62 * 0.6 - 1);
     }
-    canvas.drawRect(Offset.zero & size, _vigPaint);
+    canvas.drawPath(_vigRing, _vigPaint);
   }
 
   /// Damage vignette: one cached gradient per screen size, faded with the
@@ -2446,9 +2584,10 @@ class WorldRenderer implements EventListener, CastSink {
       _hurtSize = size;
       _hurtPaint.shader = ui.Gradient.radial(size.center(Offset.zero), size.longestSide * 0.6,
           const [Color(0x00FF0000), Color.fromRGBO(200, 0, 20, 0.45)], const [0.55, 1]);
+      _hurtRing = _ring(size, size.longestSide * 0.6 * 0.55 - 1);
     }
     _hurtPaint.color = Color.fromRGBO(255, 255, 255, clampD(_hurt, 0, 1));
-    canvas.drawRect(Offset.zero & size, _hurtPaint);
+    canvas.drawPath(_hurtRing, _hurtPaint);
   }
 
   // ================================================================ events

@@ -241,8 +241,10 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
   MatchController get c => widget.controller;
   String _sig = '';
   bool _open = false;
+  // Runs only while the quick-buy glow shows (a running controller asks
+  // for a frame at every vsync, whatever the game's frame cap).
   late final AnimationController _pulse =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
 
   @override
   void initState() {
@@ -307,6 +309,11 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
     final next = _next();
     final cost = next == null ? 0 : ShopItems.costFor(next, me.inv);
     final ready = next != null && alive && _canShop && me.gold >= cost && ShopItems.canHold(next, me.inv);
+    if (ready && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    } else if (!ready && _pulse.isAnimating) {
+      _pulse.stop();
+    }
     // keep clear of the camera cutout: safe-area inset on the shop side
     final vp = MediaQuery.of(context).viewPadding;
     ShopHud.inset = math.min(Settings.leftHanded ? vp.right : vp.left, 64.0);

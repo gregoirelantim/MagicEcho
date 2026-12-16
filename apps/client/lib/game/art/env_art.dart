@@ -342,8 +342,14 @@ class EnvArt {
   int _pathsHash = 0;
   double _pathsWidth = 0;
   final List<Path> _pathLines = [];
-  Path _pathAll = Path();
   final List<_PathChunk> _pathChunks = [];
+
+  /// The stroked path network cut into square cells: each cell holds every
+  /// curve piece whose stroke can reach it, and is drawn clipped to its
+  /// square, so the result is pixel-identical to stroking the whole network
+  /// while only the visible cells are tessellated each frame.
+  static const double _pathCell = 640;
+  final List<(Rect, Path)> _pathCells = [];
 
   int _hashPaths(List<List<Offset>> paths) {
     var h = paths.length;
@@ -407,44 +413,88 @@ class EnvArt {
       }
     }
     _pathChunks.addAll(chunks.values);
-    _pathAll = Path();
-    for (final l in _pathLines) {
-      _pathAll.addPath(l, Offset.zero);
-    }
+    _buildPathCells(paths, width);
     _pathsWidth = width;
     _hideOnPaths(_pathLines, width);
   }
 
+  void _buildPathCells(List<List<Offset>> paths, double width) {
+    _pathCells.clear();
+    final reach = width + 16; // a full stroke width of margin (smooth joins)
+    final cells = <int, (Rect, Path)>{};
+    // Pieces of one polyline, in order: the same quadratic pieces as the
+    // whole path (start, control, end). Consecutive pieces in a cell stay
+    // one connected subpath so joins render exactly as in the full stroke.
+    final last = <int, Offset>{};
+    for (final pts in paths) {
+      if (pts.length < 2) continue;
+      last.clear();
+      var from = pts[0];
+      for (var i = 1; i < pts.length; i++) {
+        final ctrl = pts[i];
+        final to = i < pts.length - 1 ? Offset((pts[i].dx + pts[i + 1].dx) / 2, (pts[i].dy + pts[i + 1].dy) / 2) : pts[i];
+        final straight = i == pts.length - 1;
+        final l = math.min(from.dx, math.min(ctrl.dx, to.dx)) - reach;
+        final t = math.min(from.dy, math.min(ctrl.dy, to.dy)) - reach;
+        final r = math.max(from.dx, math.max(ctrl.dx, to.dx)) + reach;
+        final b = math.max(from.dy, math.max(ctrl.dy, to.dy)) + reach;
+        for (var cx = (l / _pathCell).floor(); cx <= (r / _pathCell).floor(); cx++) {
+          for (var cy = (t / _pathCell).floor(); cy <= (b / _pathCell).floor(); cy++) {
+            final key = (cx + 512) * 4096 + (cy + 512);
+            final cell = cells.putIfAbsent(
+                key, () => (Rect.fromLTWH(cx * _pathCell, cy * _pathCell, _pathCell, _pathCell), Path()));
+            final p = cell.$2;
+            if (last[key] != from) p.moveTo(from.dx, from.dy);
+            if (straight) {
+              p.lineTo(to.dx, to.dy);
+            } else {
+              p.quadraticBezierTo(ctrl.dx, ctrl.dy, to.dx, to.dy);
+            }
+            last[key] = to;
+          }
+        }
+        from = to;
+      }
+    }
+    _pathCells.addAll(cells.values);
+  }
+
   /// Muddy paths with puddles and sunk flagstones, under everything.
-  void drawPaths(Canvas c, List<List<Offset>> paths, double width) {
+  void drawPaths(Canvas c, List<List<Offset>> paths, double width, [Rect? view]) {
     final h = _hashPaths(paths);
     if (!identical(paths, _pathsKey) || h != _pathsHash || width != _pathsWidth) {
       _pathsKey = paths;
       _pathsHash = h;
       _buildPaths(paths, width);
     }
-    final clip = c.getLocalClipBounds();
+    final clip = view ?? c.getLocalClipBounds();
     _s.shader = null;
     // Paths are the lightest large ground shape: a soft trodden margin, a
     // darker dirt edge band, then the light packed-dirt core. All lines are
-    // one path per layer so crossings and merges never double-blend.
-    final p = _pathAll;
-    _s
-      ..strokeWidth = width + 16
-      ..color = const Color(0x333A2E22);
-    c.drawPath(p, _s);
-    _s
-      ..strokeWidth = width
-      ..color = const Color(0xD83A2E22);
-    c.drawPath(p, _s);
-    _dirtPaint
-      ..strokeWidth = width * 0.72
-      ..color = const Color(0xFFFFFFFF);
-    c.drawPath(p, _dirtPaint);
-    _s
-      ..strokeWidth = width * 0.3
-      ..color = const Color(0x1CFFF2D0);
-    c.drawPath(p, _s);
+    // one path per layer (per visible cell, clipped to it) so crossings and
+    // merges never double-blend.
+    for (final (cell, p) in _pathCells) {
+      if (!cell.overlaps(clip)) continue;
+      c.save();
+      c.clipRect(cell, doAntiAlias: false);
+      _s
+        ..strokeWidth = width + 16
+        ..color = const Color(0x333A2E22);
+      c.drawPath(p, _s);
+      _s
+        ..strokeWidth = width
+        ..color = const Color(0xD83A2E22);
+      c.drawPath(p, _s);
+      _dirtPaint
+        ..strokeWidth = width * 0.72
+        ..color = const Color(0xFFFFFFFF);
+      c.drawPath(p, _dirtPaint);
+      _s
+        ..strokeWidth = width * 0.3
+        ..color = const Color(0x1CFFF2D0);
+      c.drawPath(p, _s);
+      c.restore();
+    }
     for (final ch in _pathChunks) {
       if (!ch.bounds.overlaps(clip)) continue;
       _f.color = const Color(0x664A3C28);

@@ -54,6 +54,13 @@ class _HudPainter extends CustomPainter {
   static ui.Image? _miniFog;
   static double _miniFogAt = -1;
 
+  /// Minimap objectives (camps, bases, epic crests) baked at device
+  /// resolution, re-baked only when one of them changes.
+  static ui.Image? _miniObj;
+  static String _miniObjSig = '';
+  static double _miniObjDpr = 3;
+  static final StringBuffer _sigBuf = StringBuffer();
+
   _HudPainter(this.c) : super(repaint: c.frame);
 
   static Paint _fill(Color col) => _f
@@ -433,29 +440,70 @@ class _HudPainter extends CustomPainter {
     }
 
     if (snap != null) {
-      // Jungle camps: an icon per camp type while alive.
-      for (var i = 0; i < map.camps.length && i < snap.campTimers.length; i++) {
-        if (snap.campTimers[i] != 0) continue;
-        final cp = map.camps[i];
-        _campIcon(canvas, m(cp.x, cp.y), 3.4 * u, cp.type);
-      }
-      // Team bases: mine blue, enemies red (grey once they switch off).
+      // Camps, bases and epic crests: one cached image (they change a few
+      // times a minute), redrawn only when their state changes.
       final on = s.basesOn;
-      for (final b in map.bases) {
-        if (s.baseOf(b.id) == null) continue;
-        final mine = b.id == c.myTeam;
-        final col = !on ? const Color(0xFF7A7F88) : (mine ? TeamColors.ally : TeamColors.enemy);
-        final p = m(b.x, b.y);
-        canvas.drawCircle(p, 3.6 * u, _fill(const Color(0xE6070A0E)));
-        canvas.drawCircle(p, 2.6 * u, _fill(col));
-        if (mine) canvas.drawCircle(p, 5 * u, _line(TeamColors.ally, 1.1 * u));
+      final sig = _sigBuf..clear();
+      sig
+        ..write(rect.width.toStringAsFixed(1))
+        ..write(on ? 'B' : 'b')
+        ..write(c.myTeam)
+        ..write('|');
+      for (var i = 0; i < map.camps.length && i < snap.campTimers.length; i++) {
+        sig.write(snap.campTimers[i] == 0 ? '1' : '0');
       }
-      // Epic lairs: boss crest, respawn countdown (the drake: up to 3 min).
+      sig.write('|');
+      for (final b in map.bases) {
+        sig.write(s.baseOf(b.id) == null ? '0' : '1');
+      }
+      sig.write('|');
+      for (var i = 0; i < map.lairs.length && i < snap.epicTimers.length; i++) {
+        sig.write(snap.epicTimers[i] <= 0 ? '1' : '0');
+      }
+      final key = sig.toString();
+      if (_miniObj == null || key != _miniObjSig) {
+        _miniObjSig = key;
+        final dpr = ui.PlatformDispatcher.instance.views.firstOrNull?.devicePixelRatio ?? 3.0;
+        _miniObjDpr = dpr;
+        final rec = ui.PictureRecorder();
+        final oc = Canvas(rec);
+        oc.scale(dpr);
+        Offset mo(double x, double y) => Offset(x * k, y * k);
+        // Jungle camps: an icon per camp type while alive.
+        for (var i = 0; i < map.camps.length && i < snap.campTimers.length; i++) {
+          if (snap.campTimers[i] != 0) continue;
+          final cp = map.camps[i];
+          _campIcon(oc, mo(cp.x, cp.y), 3.4 * u, cp.type);
+        }
+        // Team bases: mine blue, enemies red (grey once they switch off).
+        for (final b in map.bases) {
+          if (s.baseOf(b.id) == null) continue;
+          final mine = b.id == c.myTeam;
+          final col = !on ? const Color(0xFF7A7F88) : (mine ? TeamColors.ally : TeamColors.enemy);
+          final p = mo(b.x, b.y);
+          oc.drawCircle(p, 3.6 * u, _fill(const Color(0xE6070A0E)));
+          oc.drawCircle(p, 2.6 * u, _fill(col));
+          if (mine) oc.drawCircle(p, 5 * u, _line(TeamColors.ally, 1.1 * u));
+        }
+        // Epic lairs: boss crest.
+        for (var i = 0; i < map.lairs.length && i < snap.epicTimers.length; i++) {
+          final l = map.lairs[i];
+          final drake = l.type == 1;
+          _epicIcon(oc, mo(l.x, l.y), (drake ? 7 : 6) * u, snap.epicTimers[i] <= 0, u, drake: drake);
+        }
+        _miniObj?.dispose();
+        final px = (side * dpr).ceil();
+        _miniObj = rec.endRecording().toImageSync(px, px);
+      }
+      final oi = _miniObj!;
+      canvas.drawImageRect(oi, Rect.fromLTWH(0, 0, oi.width.toDouble(), oi.height.toDouble()),
+          Rect.fromLTWH(rect.left, rect.top, oi.width / _miniObjDpr, oi.height / _miniObjDpr),
+          _fill(const Color(0xFFFFFFFF)));
+      // Epic respawn countdowns (the drake: up to 3 min), live.
       for (var i = 0; i < map.lairs.length && i < snap.epicTimers.length; i++) {
         final l = map.lairs[i];
         final t = snap.epicTimers[i];
         final drake = l.type == 1;
-        _epicIcon(canvas, m(l.x, l.y), (drake ? 7 : 6) * u, t <= 0, u, drake: drake);
         if (t > 0 && t < (drake ? 180 : 60)) {
           final label = t >= 60 ? GameConfig.clock(t) : '${t.ceil()}';
           final tp = _t.get(label, 7 * u, drake ? const Color(0xFFE6D2FF) : const Color(0xFFFFE6C8), weight: FontWeight.w900);

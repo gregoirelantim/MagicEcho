@@ -81,8 +81,11 @@ class _GameScreenState extends State<GameScreen> {
         fit: StackFit.expand,
         children: [
           GameView(controller: c),
-          HudOverlay(controller: c),
-          ControlsOverlay(controller: c),
+          // The HUD and the controls repaint every frame: their own layers,
+          // so the widgets above (feed, banners, shop) are not re-recorded
+          // and re-rasterised with them each frame.
+          RepaintBoundary(child: HudOverlay(controller: c)),
+          RepaintBoundary(child: ControlsOverlay(controller: c)),
           // kill feed: the 2 latest lines, at 60 % (the fight stays readable)
           Positioned(
             left: 14,
@@ -182,7 +185,7 @@ class _GameScreenState extends State<GameScreen> {
               child: TrainingPanel(controller: c),
             ),
           // shop: quick buy, gold, full shop
-          ShopHud(controller: c),
+          RepaintBoundary(child: ShopHud(controller: c)),
           // end of match
           ValueListenableBuilder<MatchEndMsg?>(
             valueListenable: c.end,
