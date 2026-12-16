@@ -50,8 +50,11 @@ class BotBrain {
   final Map<int, (double, double)> _lastPos = {};
   final Map<int, (double, double)> _vel = {};
 
-  BotBrain(this.playerId, int seed, {this.skill = 0.6}) : rng = Rng(seed) {
+  /// [build]: completed item indexes to buy in order (default: one of the
+  /// hero's presets).
+  BotBrain(this.playerId, int seed, {this.skill = 0.6, List<int>? build}) : rng = Rng(seed) {
     _drakeDrive = rng.chance(0.55);
+    _build = build;
   }
 
   /// This bot contests the drake (about half of them).
