@@ -147,8 +147,9 @@ class HeroArt {
     // life-cycle fade of the ground marks (death dissolve / respawn)
     final life = v.dying > 0 ? 1 - v.dying.clamp(0.0, 1.0) : v.spawn.clamp(0.0, 1.0);
     if (v.ring != 0 && life > 0.5) _ring(c, x, y, v.ring, v.aim, t, sc, mirror: v.mirror && v.ring == 3);
-    final shR = (beast ? 33.0 : 26.0) * sc;
-    Fx.shadow(c, x + 4.5, y + 6, shR * 1.08, shR * 0.92, (v.downed ? 0.6 : 0.95) * life);
+    // tight navy contact shadow, offset away from the top-left key light
+    final shR = (beast ? 25.0 : 19.0) * sc;
+    Fx.shadow(c, x + 6, y + 8, shR, shR * 16 / 19, (v.downed ? 0.6 : 0.95) * life);
     if (v.dashing) _dashGhosts(c, x, y, v, h);
 
     // ---------------- tone

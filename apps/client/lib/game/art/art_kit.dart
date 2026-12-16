@@ -241,12 +241,12 @@ class Fx {
   static void shadow(Canvas c, double x, double y, double rx, double ry, [double a = 1]) {
     final p = _shadow ??= Paint()
       ..shader = rg(Offset.zero, 1, const [
-        Color(0xA004070A),
-        Color(0x6604070A),
-        Color(0x0004070A),
+        Color(0x8C0A1030),
+        Color(0x500A1030),
+        Color(0x000A1030),
       ], const [
         0,
-        0.55,
+        0.6,
         1
       ]);
     p.color = Color.fromRGBO(255, 255, 255, a.clamp(0.0, 1.0));

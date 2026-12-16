@@ -151,9 +151,13 @@ class ShopHud extends StatefulWidget {
   /// Centre and radius of the quick-buy tile (tutorial highlight).
   static (Offset, double) quickBuy(Size size) {
     final u = (size.height / 400).clamp(0.75, 1.5);
-    final x = Settings.leftHanded ? size.width - 33 * u : 33 * u;
-    return (Offset(x, 137 * u), 28 * u);
+    final x = Settings.leftHanded ? size.width - 33 * u - inset : 33 * u + inset;
+    return (Offset(x, 121 * u), 28 * u);
   }
+
+  /// Horizontal safe-area inset on the shop side (iPhone camera cutout in
+  /// landscape), refreshed by the widget.
+  static double inset = 0;
 
   final MatchController controller;
   const ShopHud({super.key, required this.controller});
@@ -221,14 +225,17 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
     final next = _next();
     final cost = next == null ? 0 : ShopItems.costFor(next, me.inv);
     final ready = next != null && alive && _canShop && me.gold >= cost && ShopItems.canHold(next, me.inv);
-    final left = Settings.leftHanded ? null : 8 * u;
-    final right = Settings.leftHanded ? 8 * u : null;
+    // keep clear of the camera cutout: safe-area inset on the shop side
+    final vp = MediaQuery.of(context).viewPadding;
+    ShopHud.inset = math.min(Settings.leftHanded ? vp.right : vp.left, 64.0);
+    final left = Settings.leftHanded ? null : 8 * u + ShopHud.inset;
+    final right = Settings.leftHanded ? 8 * u + ShopHud.inset : null;
     return Stack(children: [
       if (alive)
         Positioned(
           left: left,
           right: right,
-          top: 112 * u,
+          top: 96 * u,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Quick buy: the next item of the build.
             if (next != null)

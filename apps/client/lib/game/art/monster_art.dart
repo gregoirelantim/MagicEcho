@@ -76,6 +76,8 @@ class MonsterArt {
 
     final sz = r / _design[ty];
     _shadow(c, ty, x, y, _design[ty], aim, t, op, sz);
+    // faint ground glow in the rim colour: monsters read on any ground
+    Fx.glow(c, x, y, r * 1.4, _rimRgb[ty], 0.10 * op);
     final layered = op < 0.995;
     if (layered) {
       _layer.color = Color.fromRGBO(255, 255, 255, op);
@@ -90,7 +92,7 @@ class MonsterArt {
       c.scale(1 - 0.2 * dd);
     }
     c.rotate(rot);
-    Rig.begin(rot, 1.7, 2.3, -1.3, -1.05, _rimRgb[ty], hit, 0.8);
+    Rig.begin(rot, 1.7, 2.3, -1.7, -1.4, _rimRgb[ty], hit, 0.95);
     switch (ty) {
       case 0:
         _wolf(c, t, w, mv, e, false);
@@ -163,9 +165,9 @@ class MonsterArt {
   }
 
   // ================================================================ wolf / alpha
-  static int _fur(bool a) => a ? 0xFF4C566A : 0xFF6E809A;
-  static int _furD(bool a) => a ? 0xFF262D3B : 0xFF3A465C;
-  static int _furL(bool a) => a ? 0xFFC2C8D0 : 0xFFAEBCD0;
+  static int _fur(bool a) => a ? 0xFF5E6C8A : 0xFF8A9AB8;
+  static int _furD(bool a) => a ? 0xFF3A4468 : 0xFF56648A;
+  static int _furL(bool a) => a ? 0xFFCCD4E2 : 0xFFD4E0F0;
 
   static void _wolf(Canvas c, double t, double w, double mv, double e, bool a) {
     c.scale(a ? 1.33 * 1.12 : 1.12);
@@ -194,7 +196,7 @@ class MonsterArt {
     final ch = math.cos(hr), sh = math.sin(hr);
     for (final s in _sides) {
       final ex = hx + 13.6 * ch - s * 5.4 * sh, ey = 13.6 * sh + s * 5.4 * ch;
-      Fx.glow(c, ex, ey, 3.4 + 2.6 * e, eye, 0.7 + 0.3 * e);
+      Fx.glow(c, ex, ey, 3.8 + 2.6 * e, eye, 0.9 + 0.1 * e);
     }
     // mist
     final mist = a ? 0x3FC8B8 : 0x9AB0C8;
@@ -406,7 +408,7 @@ class MonsterArt {
     }
     final pu = 0.5 + 0.5 * math.sin(t * 2.2);
     Fx.glow(c, -5, 0, 13 + pu * 3 + e * 12, 0x5CFFC8, 0.4 + 0.45 * e);
-    Fx.glow(c, 30.5 - 4 * e, 0, 6 + 2 * e, 0x5CFFC8, 0.8);
+    Fx.glow(c, 30.5 - 4 * e, 0, 7 + 2 * e, 0x5CFFC8, 0.95);
     c.restore();
   }
 
@@ -634,7 +636,7 @@ class MonsterArt {
     }
     Fx.glow(c, -14, 0, 26 + 14 * e, 0xFF9A30, 0.1 + 0.3 * e);
     for (final s in _sides) {
-      Fx.glow(c, 63.5 - 6 * e, s * 7.8, 6 + 2 * e, 0xFFC050, 0.9);
+      Fx.glow(c, 63.5 - 6 * e, s * 7.8, 7 + 2 * e, 0xFFC050, 1.0);
     }
     c.restore();
   }
@@ -773,10 +775,12 @@ class MonsterArt {
       }, 2);
 
   // ================================================================ wyrm
-  static const int _scale = 0xFF2E2440;
-  static const int _plate = 0xFF55446E;
+  static const int _scale = 0xFF6A4AA8;
+  static const int _plate = 0xFF9A7CD8;
   static const int _bone = 0xFFD6CBB6;
-  static const int _membrane = 0xFF3C2454;
+  static const int _membrane = 0xFFB04A8A;
+  static const int _scaleHi = 0xFFC4ACF0;
+  static const int _scaleLine = 0xFF3A2A7A;
   static const int _tailN = 11;
 
   static void _wyrm(Canvas c, double t, double w, double mv, double e) {
@@ -820,7 +824,7 @@ class MonsterArt {
     // eyes + violet fire
     final ch = math.cos(hr), sh = math.sin(hr);
     for (final s in _sides) {
-      Fx.glow(c, hx + 12 * ch - s * 6.2 * sh, hy + 12 * sh + s * 6.2 * ch, 4 + 2 * e, 0xD090FF, 0.85);
+      Fx.glow(c, hx + 12 * ch - s * 6.2 * sh, hy + 12 * sh + s * 6.2 * ch, 4.5 + 2 * e, 0xE0A8FF, 1.0);
     }
     final fx = hx + 31 * ch, fy = hy + 31 * sh;
     final fk = 0.5 + 0.5 * math.sin(t * 11) * math.sin(t * 6.3);
@@ -834,11 +838,11 @@ class MonsterArt {
   }
 
   static Sprite _ySeg() => _g('y_seg', const Rect.fromLTRB(-14, -14, 14, 14), (c) {
-        Cel.part(c, Bk.oval(0, 0, 11.5, 10.5), _scale, d: 2.8, h: 1.4, hiC: 0xFF5A4A78);
+        Cel.part(c, Bk.oval(0, 0, 11.5, 10.5), _scale, d: 2.8, h: 1.4, hiC: _scaleHi);
         Cel.part(c, Bk.poly([8, 0, 1, -4.4, -8, 0, 1, 4.4]), _plate, ow: 0.9, d: 1.4, h: 0.8);
         Cel.part(c, Bk.poly([6, 0, -9, -1.6, -11.5, 0, -9, 1.6]), _bone, ow: 0.8, d: 0.8, h: 0.5);
         for (final s in _sides) {
-          Cel.stroke(c, Bk.curve([4, s * 6.5, 0, s * 8.6, -5, s * 7]), 0xFF1A1428, 0.8);
+          Cel.stroke(c, Bk.curve([4, s * 6.5, 0, s * 8.6, -5, s * 7]), _scaleLine, 0.8);
         }
       }, 2.5);
 
@@ -857,7 +861,7 @@ class MonsterArt {
 
   static Sprite _yLeg() => _g('y_leg', const Rect.fromLTRB(-3, -7, 16, 7), (c) {
         Cel.part(c, Path()..addRRect(RRect.fromLTRBR(-1, -3.4, 9, 3.4, const Radius.circular(3))), _scale,
-            d: 1.4, h: 0.8, hiC: 0xFF5A4A78);
+            d: 1.4, h: 0.8, hiC: _scaleHi);
         for (final yy in const [-3.2, 0.0, 3.2]) {
           final cl = Bk.poly([8, yy - 1.2, 14.5, yy * 1.4, 8, yy + 1.2]);
           Cel.part(c, cl, _bone, ow: 0.7, d: 0.6, h: 0.4);
@@ -866,9 +870,9 @@ class MonsterArt {
 
   static Sprite _yBody() => _g('y_body', const Rect.fromLTRB(-38, -27, 32, 27), (c) {
         final p = Bk.smooth([28, 0, 22, -15, 6, -22, -14, -20, -30, -12, -35, 0, -30, 12, -14, 20, 6, 22, 22, 15]);
-        Cel.part(c, p, _scale, d: 4.4, h: 2.2, hiC: 0xFF5A4A78);
+        Cel.part(c, p, _scale, d: 4.4, h: 2.2, hiC: _scaleHi);
         for (final s in _sides) {
-          Cel.part(c, Bk.oval(6, s * 15, 8, 6), lightC(_scale, 0.06), ow: 0.9, d: 1.6, h: 0.9, hiC: 0xFF5A4A78);
+          Cel.part(c, Bk.oval(6, s * 15, 8, 6), lightC(_scale, 0.06), ow: 0.9, d: 1.6, h: 0.9, hiC: _scaleHi);
         }
         for (var i = 0; i < 6; i++) {
           final xx = 20 - i * 9.0;
@@ -879,7 +883,7 @@ class MonsterArt {
         for (final s in _sides) {
           for (var i = 0; i < 5; i++) {
             final xx = 14 - i * 9.0;
-            Cel.stroke(c, Bk.curve([xx + 3, s * 8, xx, s * 11, xx - 4, s * 9]), 0xFF1A1428, 0.9);
+            Cel.stroke(c, Bk.curve([xx + 3, s * 8, xx, s * 11, xx - 4, s * 9]), _scaleLine, 0.9);
           }
         }
       }, 2);
@@ -907,7 +911,7 @@ class MonsterArt {
           ..quadraticBezierTo(6, 11.4, -6, 9)
           ..quadraticBezierTo(-10, 0, -6, -9)
           ..close();
-        Cel.part(c, sk, _scale, d: 2.8, h: 1.4, hiC: 0xFF5A4A78);
+        Cel.part(c, sk, _scale, d: 2.8, h: 1.4, hiC: _scaleHi);
         Cel.part(c, Bk.poly([24, 0, 14, -3.6, 0, -4.4, -6, 0, 0, 4.4, 14, 3.6]), _plate, ow: 0.9, d: 1.4, h: 0.8);
         for (final s in _sides) {
           Cel.fill(c, Bk.oval(12, s * 6.2, 2.6, 1.5), kInk);
@@ -948,7 +952,7 @@ class MonsterArt {
           ..quadraticBezierTo(-14, 6, 0, 0)
           ..close();
         Cel.ink(c, m, 1.3);
-        Cel.tone(c, m, _membrane, d: 5, h: 2.4, hiC: 0xFF6A4890);
+        Cel.tone(c, m, _membrane, d: 5, h: 2.4, hiC: 0xFFE896C4);
         c.save();
         c.clipPath(m);
         Cel.fill(c, Bk.oval(-20, 60, 50, 40), 0x22B070FF);
@@ -957,12 +961,12 @@ class MonsterArt {
           final f = Bk.curve([wx, wy, (wx + tips[i * 2]) / 2 + 3, (wy + tips[i * 2 + 1]) / 2, tips[i * 2], tips[i * 2 + 1]]);
           Cel.emitLine(c, f, 0xB070FF, 0.9);
           Cel.stroke(c, f, kInk, 2.8);
-          Cel.stroke(c, f, 0xFF5E4C70, 1.6);
+          Cel.stroke(c, f, 0xFF7A5AB0, 1.6);
         }
         final arm = Bk.curve([0, 0, 6, 26, wx, wy]);
         Cel.stroke(c, arm, kInk, 6);
-        Cel.stroke(c, arm, 0xFF4A3A60, 3.8);
-        Cel.stroke(c, Bk.curve([-1, 2, 4.4, 26, 6.6, 50]), 0xFF8070A0, 0.9);
+        Cel.stroke(c, arm, 0xFF6A4AA8, 3.8);
+        Cel.stroke(c, Bk.curve([-1, 2, 4.4, 26, 6.6, 50]), 0xFFC4ACF0, 0.9);
         Cel.part(c, Bk.poly([wx + 1, wy - 2, wx + 9, wy - 5, wx + 3, wy + 2]), _bone, ow: 0.8, d: 0.8, h: 0.4);
       }, 2);
 }

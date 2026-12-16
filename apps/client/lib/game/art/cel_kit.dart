@@ -6,7 +6,7 @@ import 'dart:ui';
 
 import 'art_kit.dart';
 
-const int kInk = 0xFF140C18;
+const int kInk = 0xFF120A22;
 
 /// Cel-shading kit (bake time only).
 class Cel {
@@ -28,10 +28,51 @@ class Cel {
     ..isAntiAlias = true
     ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6);
 
-  static int sh(int c, [double k = 0.5]) => mixC(c, (c & 0xFF000000) | 0x1A1032, k);
-  static int hi(int c, [double k = 0.42]) => mixC(c, (c & 0xFF000000) | 0xFFF2DA, k);
+  // Shadows go violet-navy (never black), highlights warm cream.
+  static int sh(int c, [double k = 0.36]) => mixC(c, (c & 0xFF000000) | 0x2B1D6C, k);
+  static int hi(int c, [double k = 0.5]) => mixC(c, (c & 0xFF000000) | 0xFFF6D0, k);
 
-  static void fill(Canvas c, Path p, int col) {
+  /// In-game hero bake rules (set by HeroRig while baking parts): drop
+  /// strokes thinner than [minFeature] and shapes smaller than twice it
+  /// (stitches, studs, hairlines vanish at play size anyway), and normalise
+  /// outlines to two weights (outer silhouette 1.6, interior 0.8).
+  static double minFeature = 0;
+
+  static bool _tiny(Path p) => minFeature > 0 && p.getBounds().longestSide < minFeature * 2.3;
+
+  /// Hero bake value floor (0 = off): colours darker than [liftKnee] are
+  /// remapped into [liftLo, liftKnee] (hue and saturation kept), so base
+  /// colours land at 55-75 % and nothing but the ink drops under ~35 %.
+  static double liftLo = 0, liftKnee = 0.62;
+  static final Map<int, int> _liftMemo = {};
+
+  static int lift(int c) => liftLo <= 0 ? c : liftColor(c, liftLo, liftKnee);
+
+  static int liftColor(int c, double lo, double knee) {
+    if ((c & 0xFFFFFF) == (kInk & 0xFFFFFF)) return c;
+    // arithmetic key (web ints: no 64-bit shifts)
+    final key = (c & 0xFFFFFFFF) + ((lo * 1000).round() * 1024 + (knee * 1000).round()) * 4294967296;
+    final m = _liftMemo[key];
+    if (m != null) return m;
+    final r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+    final v = math.max(r, math.max(g, b)) / 255;
+    var out = c;
+    if (v < knee) {
+      final nv = lo + v * (knee - lo) / knee;
+      if (v < 0.04) {
+        // near black: a violet-navy of the target value
+        final k = nv / (0x6C / 255);
+        out = (c & 0xFF000000) | (((0x2B * k).round()) << 16) | (((0x1D * k).round()) << 8) | (0x6C * k).round();
+      } else {
+        final k = nv / v;
+        int ch(int x) => math.min(255, (x * k).round());
+        out = (c & 0xFF000000) | (ch(r) << 16) | (ch(g) << 8) | ch(b);
+      }
+    }
+    return _liftMemo[key] = out;
+  }
+
+  static void _fill(Canvas c, Path p, int col) {
     _f
       ..shader = null
       ..maskFilter = null
@@ -39,7 +80,13 @@ class Cel {
     c.drawPath(p, _f);
   }
 
+  static void fill(Canvas c, Path p, int col) {
+    if (_tiny(p)) return;
+    _fill(c, p, lift(col));
+  }
+
   static void ink(Canvas c, Path p, [double w = 1.3]) {
+    if (minFeature > 0) w = w >= 1.2 ? 1.6 : (w >= 0.55 ? 0.8 : w);
     _s
       ..shader = null
       ..maskFilter = null
@@ -48,13 +95,18 @@ class Cel {
     c.drawPath(p, _s);
   }
 
-  static void stroke(Canvas c, Path p, int col, double w) {
+  static void _stroke(Canvas c, Path p, int col, double w) {
     _s
       ..shader = null
       ..maskFilter = null
       ..color = Color(col)
       ..strokeWidth = w;
     c.drawPath(p, _s);
+  }
+
+  static void stroke(Canvas c, Path p, int col, double w) {
+    if (minFeature > 0 && w < minFeature) return;
+    _stroke(c, p, lift(col), w);
   }
 
   static void seg(Canvas c, double x1, double y1, double x2, double y2, int col, double w) =>
@@ -64,17 +116,21 @@ class Cel {
   static void tone(Canvas c, Path p, int base, {double d = 3, double h = 1.5, int? shC, int? hiC}) {
     d *= toneMul;
     h *= toneMul;
-    fill(c, p, base);
+    base = lift(base);
+    if (shC != null) shC = lift(shC);
+    if (hiC != null) hiC = lift(hiC);
+    _fill(c, p, base);
     if (d > 0) {
-      fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(lx * d, ly * d))), shC ?? sh(base));
+      _fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(lx * d, ly * d))), shC ?? sh(base));
     }
     if (h > 0) {
-      fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(-lx * h, -ly * h))), hiC ?? hi(base));
+      _fill(c, Path.combine(PathOperation.difference, p, p.shift(Offset(-lx * h, -ly * h))), hiC ?? hi(base));
     }
   }
 
   static void part(Canvas c, Path p, int base,
       {double ow = 1.3, double d = 3, double h = 1.5, int? shC, int? hiC}) {
+    if (_tiny(p)) return;
     if (ow > 0) ink(c, p, ow);
     tone(c, p, base, d: d, h: h, shC: shC, hiC: hiC);
     if (gloss) _gloss(c, p);
@@ -112,8 +168,8 @@ class Cel {
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 1.2);
     c.drawPath(p, _s);
     _s.maskFilter = null;
-    stroke(c, p, 0xFF000000 | rgb, w);
-    stroke(c, p, lightC(0xFF000000 | rgb, 0.6), w * 0.4);
+    _stroke(c, p, 0xFF000000 | rgb, w);
+    _stroke(c, p, lightC(0xFF000000 | rgb, 0.6), w * 0.4);
   }
 
   /// Emissive filled shape (gems, eyes).
@@ -124,7 +180,7 @@ class Cel {
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, halo);
     c.drawPath(p, _f);
     _f.maskFilter = null;
-    fill(c, p, 0xFF000000 | rgb);
+    _fill(c, p, 0xFF000000 | rgb);
   }
 }
 
@@ -134,7 +190,7 @@ class Rig {
   static final Paint p = Paint()..filterQuality = FilterQuality.low;
   static final Paint _drop = Paint()
     ..filterQuality = FilterQuality.low
-    ..colorFilter = const ColorFilter.mode(Color(0x6A05020C), BlendMode.srcIn);
+    ..colorFilter = const ColorFilter.mode(Color(0x6A0A1030), BlendMode.srcIn);
   static final Map<int, Paint> _rims = {};
   static final List<Paint> _flash = [
     for (var i = 1; i <= 6; i++)
@@ -272,7 +328,7 @@ class Rig {
     c.translate(dx, dy);
     _ls
       ..strokeWidth = w + 2.6
-      ..color = const Color(0x6A05020C);
+      ..color = const Color(0x6A0A1030);
     c.drawPath(_lp, _ls);
     c.restore();
     _ls

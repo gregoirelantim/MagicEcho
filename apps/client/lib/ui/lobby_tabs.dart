@@ -1360,7 +1360,7 @@ class SettingsTab extends StatelessWidget {
                 SettingSwitch(
                     u: u,
                     label: 'AMÉLIORER AUTOMATIQUEMENT',
-                    help: 'Dépense tes points seul : ultime d\'abord, puis sort 1, 2 et 3.',
+                    help: 'Si tu n\'as pas choisi après 6 s : ultime d\'abord, puis sort 1, 2 et 3.',
                     value: Settings.autoUpgrade,
                     onChanged: (v) => Settings.autoUpgrade = v),
               ]),
@@ -1955,7 +1955,10 @@ final List<_GuideEntry> _guide = [
         'pendant ${_secs(GameConfig.downedDuration)}. Restez ${_secs(GameConfig.reviveTime)} près de lui '
         'pour le relever. Éliminé, il laisse un écho : restez ${_secs(GameConfig.rallyTime)} sur l\'écho pour le '
         'rallier (une fois par partie, un coup reçu remet à zéro). Un ennemi qui porte déjà un écho le détruit en '
-        "${_secs(GameConfig.rallyDenyTime)}. L'équipe gagne tant qu'un membre est debout.",
+        "${_secs(GameConfig.rallyDenyTime)}. L'équipe gagne tant qu'un membre est debout. "
+        "L'expérience (monstres, éliminations) est partagée avec toute l'équipe, où qu'elle soit : "
+        "${(GameConfig.teamXpShare[2] * 100).round()} % chacun en Duos, ${(GameConfig.teamXpShare[4] * 100).round()} % "
+        'chacun en Escouades.',
     const Color(0xFFFF6B8B),
     art: (c, r) => ItemIcons.paint(c, r, _itemWhere((i) => i.effect == ConsumableEffect.heal)),
   ),

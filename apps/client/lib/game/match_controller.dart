@@ -55,6 +55,9 @@ class MatchController extends ChangeNotifier {
 
   double time = 0;
 
+  /// When the current unspent skill point appeared (-1: none).
+  double _pointSince = -1;
+
   /// Camera centre and half extents in world units (written by the renderer,
   /// read by the minimap frame).
   double camX = 0, camY = 0, camHalfW = 0, camHalfH = 0;
@@ -522,10 +525,16 @@ class MatchController extends ChangeNotifier {
       raw.interact = true;
       i.interact = false;
     }
+    if (me.skillPoints <= 0) {
+      _pointSince = -1;
+    } else if (_pointSince < 0) {
+      _pointSince = time;
+    }
     if (i.upgrade >= 0) {
       raw.upgrade = i.upgrade;
       i.upgrade = -1;
-    } else if (Settings.autoUpgrade && tutorial == null) {
+    } else if (Settings.autoUpgrade && tutorial == null && _pointSince >= 0 && time - _pointSince > 6) {
+      // the player gets 6 s to pick the spell before the auto spend
       raw.upgrade = autoUpgradeSlot(me);
     }
     if (i.pick >= 0) {

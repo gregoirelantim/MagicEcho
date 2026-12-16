@@ -326,13 +326,15 @@ extension _Jungle on World {
 
   void _grantXp(Player p, double amount, {bool share = false}) {
     if (!p.alive) return;
-    p.xp += amount * (1 + 0.15 * p.aug(Items.augHunter));
-    if (!share) return;
-    for (final o in players) {
-      if (o == p || o.team != p.team || !o.active) continue;
-      if (dist2(o.x, o.y, p.x, p.y) <= sqr(GameConfig.xpShareRange)) {
-        o.xp += amount * 0.5 * (1 + 0.15 * o.aug(Items.augHunter));
-      }
+    if (!share) {
+      p.xp += amount * (1 + 0.15 * p.aug(Items.augHunter));
+      return;
+    }
+    // shared with every teammate still in the match, anywhere on the map
+    final team = [for (final o in players) if (o == p || (o.team == p.team && o.active)) o];
+    final k = GameConfig.teamXpShare[math.min(team.length, GameConfig.teamXpShare.length - 1)];
+    for (final o in team) {
+      o.xp += amount * k * (1 + 0.15 * o.aug(Items.augHunter));
     }
   }
 

@@ -185,16 +185,35 @@ class HeroRig {
   static final Map<int, Sprite> _handSp = {};
   static Sprite? _bootDefault;
 
-  static Sprite _bake(PartDef p) {
+  /// Value floors per part (big-shape rule): body 36-62 %, the weapon one
+  /// step lighter, the head / hat the lightest shapes.
+  static Sprite _bake(PartDef p, [double lo = 0.36, double knee = 0.62]) {
     Cel.lx = 0.45;
     Cel.ly = -0.89;
-    return Sprite.bake(p.bounds, p.paint, res: 3);
+    // play-size readability: no sub-0.7 unit detail, two outline weights
+    Cel.minFeature = 0.7;
+    Cel.liftLo = lo;
+    Cel.liftKnee = knee;
+    try {
+      return Sprite.bake(p.bounds, p.paint, res: 3);
+    } finally {
+      Cel.minFeature = 0;
+      Cel.liftLo = 0;
+    }
   }
 
   static Sprite _sp(HeroLook l, int k, PartDef p) {
     final t = _parts[l] ??= List<Sprite?>.filled(10, null);
-    return t[k] ??= _bake(p);
+    return t[k] ??= (k == _kHead || k == _kTip
+        ? _bake(p, 0.5, 0.72)
+        : (k == _kWeapon ? _bake(p, 0.44, 0.68) : _bake(p)));
   }
+
+  /// Head parts are drawn larger (the head / hat is the biggest read).
+  static const double _headK = 1.12;
+
+  static final Map<int, int> _sleeves = {};
+  static int _sleeve(HeroLook l) => _sleeves[l.sleeve] ??= Cel.liftColor(l.sleeve, 0.36, 0.62);
 
   static Sprite _bead(PartDef p) => _beads[p] ??= _bake(p);
 
@@ -297,10 +316,10 @@ class HeroRig {
       _layerP.color = Color.fromRGBO(255, 255, 255, fade);
       c.saveLayer(Rect.fromCircle(center: Offset(x, y), radius: 100 * sc), _layerP);
     }
-    Fx.glow(c, x, y, 44 * sc, l.glow, v.downed ? 0.05 : 0.12);
+    Fx.glow(c, x, y, 44 * sc, l.glow, v.downed ? 0.05 : (v.ring == 1 ? 0.18 : 0.12));
     if (ground) {
       if (v.ring != 0) _ring(c, x, y, v.ring, 24 * math.max(1.0, sc));
-      Fx.shadow(c, x + 4, y + 6, 26 * sc, 23 * sc, 0.95);
+      Fx.shadow(c, x + 6, y + 8, 19 * sc, 16 * sc, 0.95);
     }
     final mv = v.downed || dying > 0 ? 0.0 : v.moveAmount.clamp(0.0, 1.0);
     final w = v.walkPhase;
@@ -317,7 +336,7 @@ class HeroRig {
     if (dying > 0) rot += 0.45 * _ease(dying);
     final mirror = v.mirror && v.ring == 3;
     // mirror enemy: a thicker, opaque team rim and a team tint on the body
-    Rig.begin(rot, 1.6, 2.2, mirror ? -2.4 : -1.25, mirror ? -2.0 : -1.0, v.ring != 0 ? teamColour(v.ring) : l.glow,
+    Rig.begin(rot, 1.6, 2.2, mirror ? -2.4 : -1.9, mirror ? -2.0 : -1.5, v.ring != 0 ? teamColour(v.ring) : l.glow,
         math.max(v.hitFlash, spawn < 1 ? 1 - spawn : 0.0), v.downed || v.frozen ? 0.35 : (mirror ? 1.0 : 0.92));
     if (frost > 0 || dark > 0) {
       Rig.tint(frost, dark);
@@ -463,17 +482,20 @@ class HeroRig {
     // idle look-around: the head turns one way, then the other
     final hr = _headRot = _idle >= 0 && _idleKind == 1 ? math.sin(_idle * 2 * _pi) * 0.55 * _ease(math.sin(_idle * _pi) * 2) : 0.0;
     final hc = math.cos(hr), hs = math.sin(hr);
-    Rig.d(c, _sp(l, _kFace, l.face), _hx, 0, useRim: false, rot: hr);
+    const hk2 = _headK;
+    Rig.d(c, _sp(l, _kFace, l.face), _hx, 0, useRim: false, rot: hr, sx: hk2, sy: hk2);
     if (l.lock != null) {
       final lk = _sp(l, _kLock, l.lock!);
       final bl = math.sin(t * 1.9) * 0.07 + math.sin(w + 1.4) * 0.13 * mv + hr;
-      Rig.d(c, lk, _hx + l.lockX * hc + l.lockY * hs, -l.lockY * hc + l.lockX * hs, rot: 0.16 + bl);
-      Rig.d(c, lk, _hx + l.lockX * hc - l.lockY * hs, l.lockY * hc + l.lockX * hs, rot: -0.16 + bl, sy: -1);
+      final lx = l.lockX * hk2, ly = l.lockY * hk2;
+      Rig.d(c, lk, _hx + lx * hc + ly * hs, -ly * hc + lx * hs, rot: 0.16 + bl, sx: hk2, sy: hk2);
+      Rig.d(c, lk, _hx + lx * hc - ly * hs, ly * hc + lx * hs, rot: -0.16 + bl, sx: hk2, sy: -hk2);
     }
-    Rig.d(c, _sp(l, _kHead, l.headgear), _hx, 0, rot: hr);
+    Rig.d(c, _sp(l, _kHead, l.headgear), _hx, 0, rot: hr, sx: hk2, sy: hk2);
     if (l.headTip != null) {
-      Rig.d(c, _sp(l, _kTip, l.headTip!), _hx + l.headTipX * hc - l.headTipY * hs, l.headTipY * hc + l.headTipX * hs,
-          rot: math.sin(t * 1.5 + 0.7) * 0.13 + math.sin(w + 2) * 0.12 * mv + hk * 0.2 + hr);
+      final tx = l.headTipX * hk2, ty = l.headTipY * hk2;
+      Rig.d(c, _sp(l, _kTip, l.headTip!), _hx + tx * hc - ty * hs, ty * hc + tx * hs,
+          rot: math.sin(t * 1.5 + 0.7) * 0.13 + math.sin(w + 2) * 0.12 * mv + hk * 0.2 + hr, sx: hk2, sy: hk2);
     }
     // ---- dangles + glows
     for (final d in l.dangles) {
@@ -575,6 +597,8 @@ class HeroRig {
         final xs = x * _ws;
         return Offset(_wx + xs * cr - y * sr, _wy + xs * sr + y * cr);
       case Anchor.head:
+        x *= _headK;
+        y *= _headK;
         if (_headRot == 0) return Offset(_hx + x, _hy + y);
         final hc = math.cos(_headRot), hs = math.sin(_headRot);
         return Offset(_hx + x * hc - y * hs, _hy + x * hs + y * hc);
@@ -663,8 +687,8 @@ class HeroRig {
     _ws = fs;
     Rig.d(c, _sp(l, _kWeapon, l.weapon), _wx, _wy, rot: _wr, sx: fs);
     final sy = l.shoulderY;
-    Rig.limb(c, 1, sy, 5, sy + 3, hx - 1.5, hy, l.armW, l.sleeve);
-    Rig.limb(c, 1, -sy, 6, -sy - 2, fx - 1, fy, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 5, sy + 3, hx - 1.5, hy, l.armW, _sleeve(l));
+    Rig.limb(c, 1, -sy, 6, -sy - 2, fx - 1, fy, l.armW, _sleeve(l));
     _hands(c, l, hx, hy, fx, fy);
     // free hand: live spell flame in the signature colour
     final fl = 0.5 + 0.5 * math.sin(t * 13) * math.sin(t * 7.3);
@@ -740,8 +764,8 @@ class HeroRig {
     final lhx = gx + (fx - gx) * free, lhy = gy + (fy - gy) * free;
     Rig.d(c, _sp(l, _kWeapon, l.weapon), wx, wy, rot: wr, sx: fs);
     final sy = l.shoulderY;
-    Rig.limb(c, 1, sy, 3, sy + 1, tx - 1, ty, l.armW, l.sleeve);
-    Rig.limb(c, 1, -sy, 9, -sy + 2, lhx - 1, lhy, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 3, sy + 1, tx - 1, ty, l.armW, _sleeve(l));
+    Rig.limb(c, 1, -sy, 9, -sy + 2, lhx - 1, lhy, l.armW, _sleeve(l));
     _hands(c, l, tx, ty, lhx, lhy);
     if (free > 0.05 && pose != Pose.crouch) {
       Fx.glow(c, lhx + 3, lhy, 6 + 8 * free, l.glow, 0.5 * free);
@@ -829,8 +853,8 @@ class HeroRig {
     final h2x = ox + 9 * ca * fs, h2y = oy + 9 * sa * fs;
     Rig.d(c, _sp(l, _kWeapon, l.weapon), ox, oy, rot: hr, sx: fs);
     final sy = l.shoulderY;
-    Rig.limb(c, 1, sy, 4, sy, h1x, h1y, l.armW, l.sleeve);
-    Rig.limb(c, 1, -sy, 12, -10, h2x, h2y, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 4, sy, h1x, h1y, l.armW, _sleeve(l));
+    Rig.limb(c, 1, -sy, 12, -10, h2x, h2y, l.armW, _sleeve(l));
     _hands(c, l, h1x, h1y, h2x, h2y);
     final im = (pose == Pose.raise || pose == Pose.slam) ? _impact(l, pose, slot, ct) : 0.0;
     if (im > 0.02) {
@@ -891,8 +915,8 @@ class HeroRig {
         }
     }
     final sy = l.shoulderY;
-    Rig.limb(c, 1, sy, 6, sy + 2.5, hx - 1, hy, l.armW, l.sleeve);
-    Rig.limb(c, 1, -sy, 6, -sy - 2.5, fx - 1, fy, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 6, sy + 2.5, hx - 1, hy, l.armW, _sleeve(l));
+    Rig.limb(c, 1, -sy, 6, -sy - 2.5, fx - 1, fy, l.armW, _sleeve(l));
     final h = _hand(l.hand);
     Rig.d(c, h, hx, hy, useRim: false, sx: l.handR, sy: l.handR);
     if (l.aux != null) {
@@ -947,7 +971,7 @@ class HeroRig {
     _wy = by;
     _wr = 0;
     // bow arm (left) then the bow
-    Rig.limb(c, 1, -sy, 9, -sy + 1, bx - 1.5, by - 0.5, l.armW, l.sleeve);
+    Rig.limb(c, 1, -sy, 9, -sy + 1, bx - 1.5, by - 0.5, l.armW, _sleeve(l));
     Rig.d(c, _sp(l, _kWeapon, l.weapon), bx, by, sy: bsy);
     final nx = bx - 7 - draw * 13 * (1 - 0.4 * up), ny = by;
     // string (tips at -5.5, +-28.5 in bow space)
@@ -973,7 +997,7 @@ class HeroRig {
       if (chg > 0.6) Fx.flare(c, tx, ny, 7 + chg * 5, 0xFFF0C0, chg * 0.6, t * 1.5);
     }
     // string arm (right)
-    Rig.limb(c, 1, sy, 3 - draw * 3, sy - 1, nx - 0.5, ny + 1.8, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 3 - draw * 3, sy - 1, nx - 0.5, ny + 1.8, l.armW, _sleeve(l));
     _hands(c, l, bx - 0.5, by, nx - 0.5, ny + 1.4);
   }
 
@@ -1043,8 +1067,8 @@ class HeroRig {
         }
     }
     final sy = l.shoulderY;
-    Rig.limb(c, 1, sy, 6, sy + 2.5, rx - 1, ry, l.armW, l.sleeve);
-    Rig.limb(c, 1, -sy, 6, -sy - 2.5, lx - 1, ly, l.armW, l.sleeve);
+    Rig.limb(c, 1, sy, 6, sy + 2.5, rx - 1, ry, l.armW, _sleeve(l));
+    Rig.limb(c, 1, -sy, 6, -sy - 2.5, lx - 1, ly, l.armW, _sleeve(l));
     final wp = _sp(l, _kWeapon, l.weapon);
     Rig.d(c, wp, rx, ry, rot: rr);
     Rig.d(c, wp, lx, ly, rot: lr, sy: -1);

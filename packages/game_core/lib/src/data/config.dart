@@ -278,7 +278,11 @@ class GameConfig {
 
   /// Hard CC diminishing returns window after a CC ends.
   static const double ccResistTime = 1.5;
-  static const double xpShareRange = 900;
+  /// Team XP (duo / squad): every XP gain (monsters, kills) is shared with
+  /// all teammates still in the match, wherever they are. Each member gets
+  /// this fraction of the base amount (index = members still in the match),
+  /// so the team earns more in total than a solo player (1.3x in duo).
+  static const List<double> teamXpShare = [1, 1, 0.65, 0.5, 0.42];
 
   // Orbs → augment choices
   static const int orbsFirstChoice = 3;

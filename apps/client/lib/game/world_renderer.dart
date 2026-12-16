@@ -8,6 +8,7 @@ import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
+import 'art/art_kit.dart' show Fx;
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
 import 'art/hero_looks.dart';
@@ -437,7 +438,7 @@ class WorldRenderer implements EventListener, CastSink {
       _joyMirror = Settings.leftHanded;
       _joyZone = ControlsLayout.joystickZone(size, _joyMirror);
     }
-    env.groundGain = 1.15;
+    env.groundGain = 1.0;
     final sx = (_rng.nextDouble() - 0.5) * vfx.shake;
     final sy = (_rng.nextDouble() - 0.5) * vfx.shake;
     final cx = camX + sx, cy = camY + sy;
@@ -533,6 +534,12 @@ class WorldRenderer implements EventListener, CastSink {
       final grow = pr.id < snap.propGrow.length ? snap.propGrow[pr.id] : 1.0;
       PropArt.paint(canvas, pr.type, pr.x, pr.y, time,
           grow: grow, fuse: snap.propFuse[pr.id] ?? 0, angle: pr.angle, seed: pr.id);
+    }
+
+    // Warm key-light pool around the local player (additive).
+    if (s.alive && !EnvArt.lowQuality) {
+      Fx.glow(canvas, s.selfX, s.selfY, 300, 0xFFE6B8, 0.10);
+      Fx.glow(canvas, s.selfX, s.selfY, 140, 0xFFE6B8, 0.08);
     }
 
     // Loot: rarity beam + pulsing ground glow, then the item.
@@ -751,6 +758,7 @@ class WorldRenderer implements EventListener, CastSink {
     }
     canvas.restore();
 
+    _drawVignette(canvas, size);
     if (_hurt > 0) _drawHurt(canvas, size);
     if (_dmgDirs.isNotEmpty) _drawDmgDirs(canvas, size);
   }
@@ -1988,9 +1996,11 @@ class WorldRenderer implements EventListener, CastSink {
   /// Fog image resolution (pixels per world unit): the edges are soft
   /// anyway, bilinear scaling hides it.
   static const double _fogRes = 0.2;
-  static const List<Color> _fogStops = [Color(0x00060A10), Color(0x00060A10), Color(0x88060A10), _fogDark];
-  static const List<double> _fogPos = [0, 0.80, 0.93, 1.0];
-  static const List<Color> _holeStops = [Color(0xFF000000), Color(0xFF000000), Color(0x30000000), Color(0x00000000)];
+  // Saturated navy fog (never black): clear core, soft ramp, then the fog.
+  static const List<Color> _fogStops = [Color(0x000B1236), Color(0x000B1236), Color(0x700B1236), _fogDark];
+  static const List<double> _fogPos = [0, 0.72, 0.90, 1.0];
+  // punch-out alpha so that baked fog matches the ramp (0x70 of 0xB8 at 0.90)
+  static const List<Color> _holeStops = [Color(0xFF000000), Color(0xFF000000), Color(0x64000000), Color(0x00000000)];
   static final Paint _bakeDark = Paint()..color = _fogDark;
   static final Paint _bakeHole = Paint()..blendMode = BlendMode.dstOut;
   static final Paint _bakeMask = Paint();
@@ -2037,7 +2047,7 @@ class WorldRenderer implements EventListener, CastSink {
     _shadowX = double.nan; // the wedge paths now hold baked geometry
   }
 
-  static const _fogDark = Color(0x99060A10);
+  static const _fogDark = Color(0xB80B1236);
 
   // ------------------------------------------------------- sight shadows
   // Walls, rocks and pillars cut the sight line (GameMap.sightBlocked): the
@@ -2076,20 +2086,20 @@ class WorldRenderer implements EventListener, CastSink {
     if (_shadowShader == null || (_shadowShaderR - rOut).abs() > 2) {
       // per-pass alpha p of two stacked passes: 1 - (1 - p)^2 = target,
       // target = what brings the fog ramp up to the fog darkness.
-      final n0 = math.min(0.7, _sightNear / rOut), n1 = math.min(0.78, (_sightNear + 40) / rOut);
+      final n0 = math.min(0.64, _sightNear / rOut), n1 = math.min(0.7, (_sightNear + 40) / rOut);
       _shadowShader = ui.Gradient.radial(Offset.zero, 1, const [
-        Color(0x00060A10),
-        Color(0x00060A10),
-        Color(0x5E060A10), // p = 0.3675 -> 0.6 (fog darkness)
-        Color(0x5E060A10),
-        Color(0x13060A10), // p = 0.074 over the 0x88 ramp -> 0.6
-        Color(0x00060A10),
+        Color(0x000B1236),
+        Color(0x000B1236),
+        Color(0x780B1236), // p = 0.471 -> 0.72 (fog darkness)
+        Color(0x780B1236),
+        Color(0x4B0B1236), // p = 0.294 over the 0x70 ramp -> 0.72
+        Color(0x000B1236),
       ], [
         0,
         n0,
         n1,
-        0.80,
-        0.93,
+        0.72,
+        0.90,
         1.0
       ]);
       _shadowShaderR = rOut;
@@ -2264,6 +2274,19 @@ class WorldRenderer implements EventListener, CastSink {
     ..lineTo(-8, 38)
     ..quadraticBezierTo(2, 26, 14, 0)
     ..close();
+
+  /// Soft navy screen vignette (cached per screen size).
+  final Paint _vigPaint = Paint();
+  Size _vigSize = Size.zero;
+
+  void _drawVignette(Canvas canvas, Size size) {
+    if (size != _vigSize) {
+      _vigSize = size;
+      _vigPaint.shader = ui.Gradient.radial(size.center(Offset.zero), size.longestSide * 0.62,
+          const [Color(0x00060818), Color(0x00060818), Color(0x66060818)], const [0, 0.6, 1]);
+    }
+    canvas.drawRect(Offset.zero & size, _vigPaint);
+  }
 
   /// Damage vignette: one cached gradient per screen size, faded with the
   /// paint alpha.

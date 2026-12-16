@@ -1001,19 +1001,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       SizedBox(height: 8 * u),
       Row(children: [
         Expanded(
+          flex: 3,
           child: MagicButton(
-            label: 'ENTRAÎNEMENT',
-            glyph: Glyph.dummy,
+            label: 'ENTRAÎNER',
             secondary: true,
             height: 38 * u,
             onTap: _training,
           ),
         ),
         SizedBox(width: 8 * u),
-        Tooltip(
-          message: 'Entraînement libre (mannequins)',
-          child: SizedBox(
-            width: 70 * u,
+        Expanded(
+          flex: 2,
+          child: Tooltip(
+            message: 'Entraînement libre (mannequins)',
             child: MagicButton(label: 'LIBRE', secondary: true, height: 38 * u, onTap: _freeTraining),
           ),
         ),

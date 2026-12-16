@@ -15,14 +15,15 @@ import 'package:game_core/data.dart';
 import 'art_kit.dart';
 
 // palette
-const int _stone = 0xFF464A46;
-const int _stoneLight = 0xFF6A6E66;
-const int _stoneDark = 0xFF262928;
-const int _moss = 0xFF33422B;
+// props sit at 20-50 % value: warm key light, cool navy shadows
+const int _stone = 0xFF62645C;
+const int _stoneLight = 0xFFB8B09A;
+const int _stoneDark = 0xFF3A4468;
+const int _moss = 0xFF46683A;
 const int _rune = 0xFF5CE6DC;
 const int _runeGlow = 0x3FD8EE;
-const int _iron = 0xFF3E4348;
-const int _mortar = 0xFF141615;
+const int _iron = 0xFF525A62;
+const int _mortar = 0xFF2A2E40;
 
 class _Decor {
   final double x, y, scale, rot;
@@ -66,7 +67,8 @@ class EnvArt {
   // biome zones (jittered Voronoi): 0 forest, 1 ruins, 2 marsh, 3 barrens
   final List<double> _zx = [], _zy = [];
   final List<int> _zt = [];
-  static const List<int> _tintCols = [0x2E2C4A1E, 0x3046463C, 0x520A262C, 0x3A4A3A22];
+  // forest moss, ochre ruins, teal marsh, violet crystal barrens (hue shifts, not darkening)
+  static const List<int> _tintCols = [0x2C3E6A30, 0x386A5A34, 0x401E5A5A, 0x324A3A7A];
   final Paint _groundPaint = Paint();
   final Paint _dirtPaint = Paint()
     ..style = PaintingStyle.stroke
@@ -103,7 +105,7 @@ class EnvArt {
     final rng = ArtRng(seed * 31 + 5);
     const t = _tileSize;
     _tile = _bakeImage(t, t, 2, (c) {
-      c.drawRect(const Rect.fromLTWH(0, 0, t, t), Paint()..color = const Color(0xFF1E2822));
+      c.drawRect(const Rect.fromLTWH(0, 0, t, t), Paint()..color = const Color(0xFF2F4A38));
       void wrap(double x, double y, double r, void Function(double, double) fn) {
         for (final dx in [-t, 0.0, t]) {
           for (final dy in [-t, 0.0, t]) {
@@ -115,8 +117,8 @@ class EnvArt {
       }
 
       final p = Paint();
-      // big soft blotches: moss, cold shadow, dark earth, olive, wet stone
-      const blotch = [0xFF2A3523, 0xFF121C1B, 0xFF2B261E, 0xFF182019, 0xFF2E3326, 0xFF23292A];
+      // big soft blotches: moss, cool shade, dry earth, deep moss, wet stone
+      const blotch = [0xFF3E5E36, 0xFF24423F, 0xFF4C4832, 0xFF36543C, 0xFF2A3F45, 0xFF3E5E36];
       for (var i = 0; i < 52; i++) {
         final x = rng.next() * t, y = rng.next() * t, r = rng.range(30, 120);
         final col = Color(blotch[rng.nextInt(blotch.length)]);
@@ -131,8 +133,8 @@ class EnvArt {
         final x = rng.next() * t, y = rng.next() * t, r = rng.range(4, 16);
         final k = rng.next();
         final col = Color(k < 0.3
-            ? 0xFF2D261E
-            : (k < 0.45 ? 0xFF16130F : (k < 0.75 ? 0xFF2A3523 : 0xFF111917)));
+            ? 0xFF4C4832
+            : (k < 0.45 ? 0xFF22383C : (k < 0.75 ? 0xFF45663A : 0xFF2A3F45)));
         final a = rng.range(0.25, 0.55);
         wrap(x, y, r, (px, py) {
           p.shader = rg(Offset(px, py), r, [col.withOpacity(a), col.withOpacity(0)]);
@@ -144,7 +146,7 @@ class EnvArt {
       p
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round;
-      const speck = [0x55283224, 0x66101412, 0x33464A3A, 0x1C9AA090, 0x44222A1E, 0x332E2A22];
+      const speck = [0x553E5A3A, 0x44223238, 0x33648050, 0x22B8B09A, 0x44284034, 0x33605A3C];
       for (final sc in speck) {
         final pts = <Offset>[];
         for (var i = 0; i < 900; i++) {
@@ -156,7 +158,7 @@ class EnvArt {
         c.drawPoints(ui.PointMode.points, pts, p);
       }
       // muted grass blades in clumps (a few dry ones)
-      const blades = [0xFF2B3926, 0xFF34412A, 0xFF212D1F, 0xFF3A4430, 0xFF273325, 0xFF46452E];
+      const blades = [0xFF4E7A3E, 0xFF5E8A44, 0xFF3A6238, 0xFF4E7A3E, 0xFF3A6238, 0xFF5E8A44, 0xFF4E7A3E, 0xFF3A6238, 0xFF5E8A44, 0xFF8A8448];
       for (var k = 0; k < 210; k++) {
         final cx = rng.next() * t, cy = rng.next() * t;
         final n = 4 + rng.nextInt(9);
@@ -183,7 +185,7 @@ class EnvArt {
         final l = rng.range(4, 10);
         wrap(x, y, 12, (px, py) {
           p
-            ..color = const Color(0x66282018)
+            ..color = const Color(0x664A3C28)
             ..strokeWidth = 1.0;
           c.drawLine(Offset(px, py), Offset(px + math.cos(a) * l, py + math.sin(a) * l), p);
         });
@@ -191,7 +193,7 @@ class EnvArt {
       p.style = PaintingStyle.fill;
       for (var i = 0; i < 50; i++) {
         final x = rng.next() * t, y = rng.next() * t;
-        final col = Color(rng.next() < 0.5 ? 0x553A2818 : 0x442E3420);
+        final col = Color(rng.next() < 0.5 ? 0x666E4E2C : 0x55586A34);
         wrap(x, y, 6, (px, py) {
           p.color = col;
           c.drawOval(Rect.fromCenter(center: Offset(px, py), width: 3.4, height: 1.8), p);
@@ -207,8 +209,9 @@ class EnvArt {
     const span = _macroHi - _macroLo;
     _macro = _bakeImage(ms, ms, 1, (c) {
       final p = Paint();
-      const cols = [0xFF2E3A26, 0xFF081010, 0xFF2C261E, 0xFF14262A, 0xFF040808, 0xFF363A2A];
-      const alphas = [0.3, 0.45, 0.35, 0.3, 0.42, 0.2];
+      // moss, cool hollow, dry earth, teal shade, navy hollow, sunlit grass
+      const cols = [0xFF44663A, 0xFF1C3036, 0xFF54503A, 0xFF22403F, 0xFF1A2442, 0xFF5A7A44];
+      const alphas = [0.3, 0.24, 0.32, 0.26, 0.14, 0.22];
       for (var i = 0; i < 150; i++) {
         final k = rng.nextInt(cols.length);
         final x = rng.next() * ms, y = rng.next() * ms;
@@ -222,10 +225,11 @@ class EnvArt {
     // mud texture for paths
     const dt = 128.0;
     _dirtTile = _bakeImage(dt, dt, 2, (c) {
-      c.drawRect(const Rect.fromLTWH(0, 0, dt, dt), Paint()..color = const Color(0xFF29241F));
+      c.drawRect(const Rect.fromLTWH(0, 0, dt, dt), Paint()..color = const Color(0xFF7A6646));
       final p = Paint();
-      const cols = [0xFF35302A, 0xFF181512, 0xFF252922, 0xFF2E2822];
-      const alphas = [0.5, 0.55, 0.3, 0.45];
+      // packed light dirt: sun-dried, darker damp, mossy and sandy patches
+      const cols = [0xFF8E7A56, 0xFF66553C, 0xFF6E7448, 0xFF968460];
+      const alphas = [0.5, 0.45, 0.25, 0.4];
       for (var i = 0; i < 52; i++) {
         final k = rng.nextInt(cols.length);
         final x = rng.next() * dt, y = rng.next() * dt, r = rng.range(5, 22);
@@ -245,7 +249,7 @@ class EnvArt {
       for (var i = 0; i < 10; i++) {
         final x = rng.next() * dt, y = rng.next() * dt, a = rng.next() * math.pi;
         p
-          ..color = const Color(0x33100C0A)
+          ..color = const Color(0x2A3A2C1C)
           ..strokeWidth = rng.range(1.5, 3.5);
         for (final dx in [-dt, 0.0, dt]) {
           for (final dy in [-dt, 0.0, dt]) {
@@ -253,7 +257,7 @@ class EnvArt {
           }
         }
       }
-      for (final sc in [0x77120E0A, 0x44584A3C, 0x33766A58, 0x229C9484]) {
+      for (final sc in [0x44403424, 0x669A8C6C, 0x55B0A280, 0x339A8C6C]) {
         final pts = <Offset>[for (var i = 0; i < 240; i++) Offset(rng.next() * dt, rng.next() * dt)];
         p
           ..color = Color(sc)
@@ -280,8 +284,10 @@ class EnvArt {
   /// baked lazily on their first drawObstacle; to prewarm them, draw each
   /// obstacle once into a throwaway PictureRecorder canvas at load time).
   void warmUp() {
-    for (var v = 0; v < 4; v++) {
+    for (var v = 0; v < _canopyVariants; v++) {
       _canopySprite(v);
+    }
+    for (var v = 0; v < 4; v++) {
       _bushSprite(v);
     }
     if (_chestBase == null) _bakeChest();
@@ -319,6 +325,7 @@ class EnvArt {
   int _pathsHash = 0;
   double _pathsWidth = 0;
   final List<Path> _pathLines = [];
+  Path _pathAll = Path();
   final List<_PathChunk> _pathChunks = [];
 
   int _hashPaths(List<List<Offset>> paths) {
@@ -383,6 +390,10 @@ class EnvArt {
       }
     }
     _pathChunks.addAll(chunks.values);
+    _pathAll = Path();
+    for (final l in _pathLines) {
+      _pathAll.addPath(l, Offset.zero);
+    }
     _pathsWidth = width;
     _hideOnPaths(_pathLines, width);
   }
@@ -397,47 +408,47 @@ class EnvArt {
     }
     final clip = c.getLocalClipBounds();
     _s.shader = null;
-    for (final p in _pathLines) {
-      _s
-        ..strokeWidth = width + 34
-        ..color = const Color(0x1C050807);
-      c.drawPath(p, _s);
-      _s
-        ..strokeWidth = width + 20
-        ..color = const Color(0x30171410);
-      c.drawPath(p, _s);
-      _s
-        ..strokeWidth = width + 8
-        ..color = const Color(0x661E1914);
-      c.drawPath(p, _s);
-      _dirtPaint.strokeWidth = width;
-      c.drawPath(p, _dirtPaint);
-      _s
-        ..strokeWidth = width * 0.38
-        ..color = const Color(0x24000000);
-      c.drawPath(p, _s);
-    }
+    // Paths are the lightest large ground shape: a soft trodden margin, a
+    // darker dirt edge band, then the light packed-dirt core. All lines are
+    // one path per layer so crossings and merges never double-blend.
+    final p = _pathAll;
+    _s
+      ..strokeWidth = width + 14
+      ..color = const Color(0x224A4030);
+    c.drawPath(p, _s);
+    _s
+      ..strokeWidth = width
+      ..color = const Color(0x994A4030);
+    c.drawPath(p, _s);
+    _dirtPaint
+      ..strokeWidth = width * 0.7
+      ..color = const Color(0xE6FFFFFF);
+    c.drawPath(p, _dirtPaint);
+    _s
+      ..strokeWidth = width * 0.3
+      ..color = const Color(0x1CFFF2D0);
+    c.drawPath(p, _s);
     for (final ch in _pathChunks) {
       if (!ch.bounds.overlaps(clip)) continue;
-      _f.color = const Color(0x66140F0C);
+      _f.color = const Color(0x664A3C28);
       c.drawPath(ch.mudRim, _f);
-      _f.color = const Color(0xC0151D23);
+      _f.color = const Color(0xC02A4656);
       c.drawPath(ch.water, _f);
-      _f.color = const Color(0x40384A56);
+      _f.color = const Color(0x5070A0B4);
       c.drawPath(ch.refl, _f);
       _s
         ..strokeWidth = 0.9
-        ..color = const Color(0x55A8BCC8);
+        ..color = const Color(0x88D8ECF0);
       c.drawPath(ch.glint, _s);
-      _f.color = const Color(0x77050606);
+      _f.color = const Color(0x660A1030);
       c.drawPath(ch.stoneShadow, _f);
-      _f.color = const Color(0xFF1C1D1B);
+      _f.color = const Color(0xFF4A4C50);
       c.drawPath(ch.stoneEdge, _f);
-      _f.color = const Color(0xFF3C3E3A);
+      _f.color = const Color(0xFF8E8A78);
       c.drawPath(ch.stoneFill, _f);
-      _f.color = const Color(0x1ED0D4C8);
+      _f.color = const Color(0x40FFF2D0);
       c.drawPath(ch.stoneHi, _f);
-      _f.color = const Color(0x8833422B);
+      _f.color = const Color(0x884E7A3E);
       c.drawPath(ch.moss, _f);
     }
   }
@@ -803,38 +814,38 @@ class EnvArt {
     if (kind == 0) {
       // wet mud with a darker soaked centre and a faint sheen
       final blob = Bk.blob(0, 0, 25, r, n: 12, wobble: 0.32, sy: 0.75);
-      _radialFill(c, blob, 26, 0xDD1F1A15);
+      _radialFill(c, blob, 26, 0xB02E3C34);
       final wet = Bk.blob(r.signed() * 4, r.signed() * 3, 12, r, n: 9, wobble: 0.35, sy: 0.7);
-      Bk.blurFill(c, wet, 0x55110E0B, 3);
+      Bk.blurFill(c, wet, 0x550A1030, 3);
       Bk.rim(c, wet, 1.2, 1.2, 0x1EA8B8C4, 1.0, 0.8);
       for (var i = 0; i < 16; i++) {
         Bk.solid(c, Bk.circle(r.signed() * 20, r.signed() * 13, r.range(0.5, 1.4)),
-            r.next() < 0.5 ? 0x66403428 : 0x55100C08);
+            r.next() < 0.5 ? 0x66403428 : 0x550A1030);
       }
     } else if (kind == 1) {
       final blob = Bk.blob(0, 0, 26, r, n: 12, wobble: 0.3, sy: 0.75);
-      _radialFill(c, blob, 27, 0xC82E271F);
+      _radialFill(c, blob, 27, 0xC0584E34);
       for (var i = 0; i < 3; i++) {
         final x0 = r.signed() * 12, y0 = r.signed() * 8;
         Bk.line(c, Bk.curve([x0, y0, x0 + r.signed() * 6, y0 + r.signed() * 4, x0 + r.signed() * 10, y0 + r.signed() * 6]),
-            0x55100C08, 0.8);
+            0x550A1030, 0.8);
       }
       for (var i = 0; i < 14; i++) {
         Bk.solid(c, Bk.circle(r.signed() * 20, r.signed() * 13, r.range(0.5, 1.5)),
-            r.next() < 0.5 ? 0x55605040 : 0x66140F0A);
+            r.next() < 0.5 ? 0x55605040 : 0x660A1030);
       }
       for (var i = 0; i < 4; i++) {
         final x = r.signed() * 16, y = r.signed() * 10;
         final st = Bk.blob(x, y, r.range(1.6, 3.2), r, n: 6, wobble: 0.25);
-        Bk.solid(c, st.shift(const Offset(0.7, 0.9)), 0x66050404);
-        Bk.dome(c, st, x - 0.8, y - 0.8, 3.5, 0xFF44453F, hi: 0.15, lo: 0.55);
+        Bk.solid(c, st.shift(const Offset(0.7, 0.9)), 0x660A1030);
+        Bk.dome(c, st, x - 0.8, y - 0.8, 3.5, 0xFF7A766A, hi: 0.2, lo: 0.45);
       }
     } else {
       final blob = Bk.blob(0, 0, 26, r, n: 12, wobble: 0.3, sy: 0.75);
-      _radialFill(c, blob, 27, 0xC0273420);
+      _radialFill(c, blob, 27, 0xB0456A3A);
       for (var i = 0; i < 40; i++) {
         Bk.solid(c, Bk.circle(r.signed() * 18, r.signed() * 12, r.range(0.3, 0.9)),
-            r.next() < 0.5 ? 0x33485A32 : 0x44121A10);
+            r.next() < 0.5 ? 0x44648A44 : 0x44243A2A);
       }
     }
   }
@@ -842,7 +853,7 @@ class EnvArt {
   void _dRune(Canvas c, ArtRng r, int kind) {
     // faint, worn engraved glyph circle (the glow is added live)
     final ring = Bk.circle(0, 0, 18);
-    Bk.line(c, ring, 0x44060A0A, 3);
+    Bk.line(c, ring, 0x440A1030, 3);
     Bk.line(c, ring, withA(_rune, 0.3), 0.9);
     final p = Path();
     if (kind == 0) {
@@ -869,7 +880,7 @@ class EnvArt {
         ..moveTo(0, -12)
         ..lineTo(0, -4);
     }
-    Bk.line(c, p, 0x66060C0C, 3);
+    Bk.line(c, p, 0x660A1030, 3);
     Bk.line(c, p, withA(_rune, 0.5), 1.1);
     for (var i = 0; i < 6; i++) {
       final a = i / 6 * math.pi * 2;
@@ -886,7 +897,7 @@ class EnvArt {
     const dry = [0xFF4E4A34, 0xFF59523A, 0xFF3E3C2A, 0xFF4A4630];
     final isDry = kind == 3;
     final n = isDry ? 13 : 9 + kind * 3;
-    Bk.blurFill(c, Bk.oval(1, 2, 6, 2.6), 0x55050806, 1.6);
+    Bk.blurFill(c, Bk.oval(1, 2, 6, 2.6), 0x550A1030, 1.6);
     for (var i = 0; i < n; i++) {
       final a = -math.pi / 2 + r.signed() * (isDry ? 1.4 : 1.2);
       final l = r.range(6, isDry ? 15 : 13);
@@ -912,7 +923,7 @@ class EnvArt {
       for (var k = 0; k < 5; k++) {
         final a = k / 5 * math.pi * 2 + r.next();
         final pe = Bk.leaf(x, y, a, s * 1.6, s * 0.55);
-        Bk.solid(c, pe.shift(const Offset(0.5, 0.6)), 0x66000000);
+        Bk.solid(c, pe.shift(const Offset(0.5, 0.6)), 0x660A1030);
         Bk.lin(c, pe, Offset(x, y), Offset(x + math.cos(a) * s * 1.6, y + math.sin(a) * s * 1.6),
             [darkC(petal, 0.4), petal]);
       }
@@ -936,7 +947,7 @@ class EnvArt {
       final x = r.signed() * 8, y = r.signed() * 6, l = r.range(5, 7.5);
       final x1 = x - math.cos(a) * l, y1 = y - math.sin(a) * l;
       final x2 = x + math.cos(a) * l, y2 = y + math.sin(a) * l;
-      Bk.seg(c, x1 + 0.8, y1 + 1, x2 + 0.8, y2 + 1, 0x66050404, 3);
+      Bk.seg(c, x1 + 0.8, y1 + 1, x2 + 0.8, y2 + 1, 0x660A1030, 3);
       Bk.seg(c, x1, y1, x2, y2, darkC(bone, 0.35), 2.4);
       Bk.seg(c, x1, y1 - 0.3, x2, y2 - 0.3, bone, 1.4);
       for (final e in [
@@ -952,7 +963,7 @@ class EnvArt {
     // small skull (top-down)
     final sx = r.signed() * 6 + 6, sy = r.signed() * 4 - 4;
     final skull = Bk.oval(sx, sy, 4.4, 5.2);
-    Bk.solid(c, skull.shift(const Offset(1, 1.2)), 0x77050404);
+    Bk.solid(c, skull.shift(const Offset(1, 1.2)), 0x770A1030);
     Bk.dome(c, skull, sx - 1.2, sy - 1.6, 6.5, bone, hi: 0.25, lo: 0.55);
     Bk.solid(c, Bk.oval(sx - 1.7, sy + 2.2, 1.2, 1.0), 0xFF15110E);
     Bk.solid(c, Bk.oval(sx + 1.7, sy + 2.2, 1.2, 1.0), 0xFF15110E);
@@ -967,7 +978,7 @@ class EnvArt {
       final x = r.signed() * 12, y = r.signed() * 9;
       final rr = r.range(1.8, 4.6);
       final p = Bk.blob(x, y, rr, r, n: 7, wobble: 0.2, sy: 0.8);
-      Bk.solid(c, p.shift(Offset(rr * 0.3, rr * 0.4)), 0x77040505);
+      Bk.solid(c, p.shift(Offset(rr * 0.3, rr * 0.4)), 0x770A1030);
       Bk.ol(c, p, 1.4, 0xFF141614);
       Bk.dome(c, p, x - rr * 0.35, y - rr * 0.4, rr * 1.5, cols[r.nextInt(cols.length)], hi: 0.28, lo: 0.55);
       Bk.spec(c, x - rr * 0.35, y - rr * 0.4, rr * 0.35, rr * 0.2, 0.3);
@@ -981,8 +992,8 @@ class EnvArt {
       final x = r.signed() * 9, y = r.signed() * 7;
       final s = r.range(2.2, 4.2);
       final capP = Bk.circle(x, y, s);
-      Bk.solid(c, capP.shift(Offset(s * 0.35, s * 0.45)), 0x77000000);
-      Bk.ol(c, capP, 1.4, 0xFF0A0C10);
+      Bk.solid(c, capP.shift(Offset(s * 0.35, s * 0.45)), 0x770A1030);
+      Bk.ol(c, capP, 1.4, 0xFF0A1030);
       Bk.dome(c, capP, x - s * 0.3, y - s * 0.3, s * 1.4, cap, hi: 0.22, lo: 0.55);
       for (var k = 0; k < 3; k++) {
         Bk.solid(c, Bk.circle(x + r.signed() * s * 0.5, y + r.signed() * s * 0.5, s * 0.14),
@@ -995,7 +1006,7 @@ class EnvArt {
   void _dFern(Canvas c, ArtRng r) {
     final n = 4 + r.nextInt(3);
     const cols = [0xFF24361F, 0xFF2C4026, 0xFF1E2C1B];
-    Bk.blurFill(c, Bk.circle(1, 2, 10), 0x66050806, 3);
+    Bk.blurFill(c, Bk.circle(1, 2, 10), 0x660A1030, 3);
     for (var i = 0; i < n; i++) {
       final a = i / n * math.pi * 2 + r.next() * 0.5;
       final l = r.range(14, 22);
@@ -1018,7 +1029,7 @@ class EnvArt {
     for (var i = 0; i < 6; i++) {
       final x = r.signed() * 14, y = r.signed() * 12, a = r.next() * 6.28;
       final lf = Bk.leaf(x, y, a, r.range(4.5, 7.5), 2.0);
-      Bk.solid(c, lf.shift(const Offset(0.7, 0.9)), 0x55000000);
+      Bk.solid(c, lf.shift(const Offset(0.7, 0.9)), 0x550A1030);
       final col = cols[r.nextInt(cols.length)];
       Bk.lin(c, lf, Offset(x, y), Offset(x + math.cos(a) * 6, y + math.sin(a) * 6), [darkC(col, 0.3), col]);
     }
@@ -1037,15 +1048,15 @@ class EnvArt {
         pts..add(x + math.cos(a) * d)..add(y + math.sin(a) * d * 0.85);
       }
       final p = _chamfer(pts, 0.2);
-      Bk.solid(c, p.shift(Offset(rr * 0.35, rr * 0.45)), 0x77040505);
-      Bk.ol(c, p, 1.4, 0xFF121412);
+      Bk.solid(c, p.shift(Offset(rr * 0.35, rr * 0.45)), 0x770A1030);
+      Bk.ol(c, p, 1.4, 0xFF0A1030);
       Bk.dome(c, p, x - rr * 0.4, y - rr * 0.4, rr * 1.6, _stone, hi: 0.3, lo: 0.6);
       if (r.next() < 0.4) Bk.solid(c, Bk.circle(x - rr * 0.2, y - rr * 0.3, rr * 0.4), withA(_moss, 0.75));
     }
   }
 
   void _dBramble(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.blob(1, 2, 12, r, n: 8), 0x66050605, 3);
+    Bk.blurFill(c, Bk.blob(1, 2, 12, r, n: 8), 0x660A1030, 3);
     for (var i = 0; i < 6; i++) {
       final a = r.next() * math.pi * 2;
       final l = r.range(10, 20);
@@ -1071,7 +1082,7 @@ class EnvArt {
     }
     for (var i = 0; i < 3; i++) {
       final bx = r.signed() * 9, by = r.signed() * 9;
-      Bk.solid(c, Bk.circle(bx + 0.4, by + 0.5, 1.4), 0x88000000);
+      Bk.solid(c, Bk.circle(bx + 0.4, by + 0.5, 1.4), 0x880A1030);
       Bk.solid(c, Bk.circle(bx, by, 1.2), 0xFF4A1218);
       Bk.solid(c, Bk.circle(bx - 0.4, by - 0.4, 0.4), 0x88D0A0A0);
     }
@@ -1086,7 +1097,7 @@ class EnvArt {
       final ex = x0 + math.cos(a) * l, ey = y0 + math.sin(a) * l;
       final mx = (x0 + ex) / 2 + r.signed() * 3, my = (y0 + ey) / 2 + r.signed() * 3;
       final p = Bk.curve([x0, y0, mx, my, ex, ey]);
-      Bk.line(c, p.shift(const Offset(0.8, 1)), 0x55000000, 1.8);
+      Bk.line(c, p.shift(const Offset(0.8, 1)), 0x550A1030, 1.8);
       Bk.line(c, p, 0xFF2E241B, 1.4);
       Bk.line(c, p.shift(const Offset(-0.3, -0.3)), 0x33A09078, 0.5);
       final ba = a + r.signed() * 0.9;
@@ -1099,7 +1110,7 @@ class EnvArt {
     Bk.blurFill(c, rim, 0x88241C15, 3);
     final w = Bk.blob(0, 0, 14, r, n: 14, wobble: 0.12, sy: 0.68);
     Bk.lin(c, w, const Offset(-12, -8), const Offset(8, 8), const [0xD8324250, 0xD01A242C, 0xD0111820]);
-    Bk.inner(c, w, 2.5, 0xFF0A0E10, 0.45);
+    Bk.inner(c, w, 2.5, 0xFF0A1030, 0.45);
     Bk.rim(c, w, 1.5, 1.5, 0x3A8AA0AC, 1.0, 0.4);
     c.save();
     c.clipPath(w);
@@ -1269,7 +1280,7 @@ class EnvArt {
   // ---------------------------------------------------------------- rich decor (v3)
   // Punchy style: bold dark ink edge, 3-tone cel shading (hard crescents from
   // Path.combine), saturated accents on a dark-fantasy base. All baked.
-  static const int _ink = 0xFF0A090C;
+  static const int _ink = 0xFF0A1030;
 
   static void _inkP(Canvas c, Path p, double w) {
     Bk.s
@@ -1304,7 +1315,7 @@ class EnvArt {
   }
 
   static void _leafBed(Canvas c, ArtRng r, int leaf, int n, double rx, double ry) {
-    Bk.blurFill(c, Bk.oval(1.5, 2.5, rx + 4, ry + 3), 0x66040605, 3);
+    Bk.blurFill(c, Bk.oval(1.5, 2.5, rx + 4, ry + 3), 0x660A1030, 3);
     for (var i = 0; i < n; i++) {
       final a = r.next() * 6.28;
       final x0 = r.signed() * rx * 0.5, y0 = r.signed() * ry * 0.5;
@@ -1330,7 +1341,7 @@ class EnvArt {
               ]
             ])
           : _petals(x, y, s, 5, rot);
-      Bk.solid(c, fl.shift(const Offset(0.9, 1.1)), 0x88000000);
+      Bk.solid(c, fl.shift(const Offset(0.9, 1.1)), 0x880A1030);
       _cel(c, fl, petal, ow: 0.65, d: 1.1, h: 0.7, hiK: 0.38);
       if (bell) {
         Bk.solid(c, Bk.circle(x, y, s * 0.62), darkC(petal, 0.55));
@@ -1361,7 +1372,7 @@ class EnvArt {
       final x = math.cos(a) * d, y = math.sin(a) * d;
       final s = r.range(2.2, 4.4);
       final p = Bk.oval(x, y, s, s * 0.92);
-      Bk.solid(c, p.shift(Offset(s * 0.45, s * 0.6)), 0x99000000);
+      Bk.solid(c, p.shift(Offset(s * 0.45, s * 0.6)), 0x990A1030);
       if (glow) Bk.bakeGlow(c, x, y, s * 3, spot & 0xFFFFFF, 0.22);
       _cel(c, p, cap, ow: 0.75, d: s * 0.5, h: s * 0.28, hiK: 0.32);
       for (var k = 0; k < 3; k++) {
@@ -1386,7 +1397,7 @@ class EnvArt {
         ..quadraticBezierTo(-15, sd * 18, -12, sd * 12)
         ..quadraticBezierTo(-8, sd * 8, -2, sd * 6.5)
         ..close();
-      Bk.solid(c, hp.shift(const Offset(1.4, 1.8)), 0x88000000);
+      Bk.solid(c, hp.shift(const Offset(1.4, 1.8)), 0x880A1030);
       _cel(c, hp, horn, ow: 0.8, d: 1.6, h: 0.8, hiK: 0.3);
       for (var k = 1; k < 4; k++) {
         final u = k / 4.0;
@@ -1398,11 +1409,11 @@ class EnvArt {
       ..addOval(Rect.fromCenter(center: const Offset(-3, 0), width: 15, height: 16))
       ..addRRect(RRect.fromLTRBR(-1, -4.6, 11, 4.6, const Radius.circular(4)));
     final skull = Path.combine(PathOperation.union, head, Bk.circle(-3, 0, 0.1));
-    Bk.solid(c, skull.shift(const Offset(1.6, 2)), 0x99000000);
+    Bk.solid(c, skull.shift(const Offset(1.6, 2)), 0x990A1030);
     _cel(c, skull, bone, ow: 0.85, d: 2.0, h: 1.0, hiK: 0.3);
     for (final sd in [-1.0, 1.0]) {
       final eye = Bk.oval(1.5, sd * 3.6, 2.4, 1.8);
-      Bk.solid(c, eye, 0xFF120E0C);
+      Bk.solid(c, eye, 0xFF0A1030);
       Bk.solid(c, Bk.circle(9.5, sd * 1.4, 0.8), 0xFF1A1410);
     }
     Bk.line(c, Bk.curve([-9, -1, -6, 0.5, -4, -0.6, -1, 1]), darkC(bone, 0.55), 0.5);
@@ -1411,7 +1422,7 @@ class EnvArt {
   }
 
   void _dSkull(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(2, 2, 22, 16), 0x55040605, 4);
+    Bk.blurFill(c, Bk.oval(2, 2, 22, 16), 0x550A1030, 4);
     // scattered small bones
     for (var i = 0; i < 3; i++) {
       final a = r.next() * math.pi;
@@ -1439,7 +1450,7 @@ class EnvArt {
       ..lineTo(m1.dx, m1.dy)
       ..lineTo(b1.dx, b1.dy)
       ..close();
-    Bk.solid(c, all.shift(const Offset(1.8, 2.4)), 0x77000000);
+    Bk.solid(c, all.shift(const Offset(1.8, 2.4)), 0x770A1030);
     _inkP(c, all, ow);
     // lit face is the one toward the light
     final litLeft = (-sa * kLightX + ca * kLightY) < 0;
@@ -1483,11 +1494,11 @@ class EnvArt {
 
   void _dCrystals(Canvas c, ArtRng r, int col) {
     // embedded in a rocky outcrop so it reads as terrain, not as a pickup
-    Bk.blurFill(c, Bk.oval(1, 2, 20, 16), 0x88050408, 3);
+    Bk.blurFill(c, Bk.oval(1, 2, 20, 16), 0x880A1030, 3);
     for (var i = 0; i < 4; i++) {
       final a = i / 4 * 6.28 + r.next();
       final p = Bk.blob(math.cos(a) * 9, math.sin(a) * 7, r.range(4.5, 7), r, n: 7, wobble: 0.25);
-      Bk.solid(c, p.shift(const Offset(1.4, 1.8)), 0x99000000);
+      Bk.solid(c, p.shift(const Offset(1.4, 1.8)), 0x990A1030);
       _cel(c, p, 0xFF3A3A40, ow: 0.9, d: 1.6, h: 0.8, hiK: 0.2);
     }
     _crystalCluster(c, r, 0, 0, 0.9, col);
@@ -1527,7 +1538,7 @@ class EnvArt {
   }
 
   void _dTallGrass(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(2, 3, 12, 5), 0x77040605, 2.5);
+    Bk.blurFill(c, Bk.oval(2, 3, 12, 5), 0x770A1030, 2.5);
     _blades(c, r, 0, 6, 17, 12, 24, const [0xFF3F5E2C, 0xFF4E6E30, 0xFF35532A, 0xFF5A7A34]);
   }
 
@@ -1535,7 +1546,7 @@ class EnvArt {
     c.save();
     c.translate(x, y);
     c.scale(s);
-    Bk.blurFill(c, Bk.oval(2, 3, 10, 4), 0x77040605, 2.5);
+    Bk.blurFill(c, Bk.oval(2, 3, 10, 4), 0x770A1030, 2.5);
     _blades(c, r, 0, 6, 11, 16, 28, const [0xFF4A5E30, 0xFF5E6E36, 0xFF3A4E2A],
         spread: 0.7, w0: 0.9, w1: 1.5);
     for (var i = 0; i < 3; i++) {
@@ -1579,9 +1590,9 @@ class EnvArt {
   }
 
   void _dRuneBold(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.circle(0, 0, 30), 0x66080C0C, 4);
+    Bk.blurFill(c, Bk.circle(0, 0, 30), 0x660A1030, 4);
     void groove(Path p, double w) {
-      Bk.line(c, p, 0xAA05080A, w + 1.8);
+      Bk.line(c, p, 0xAA0A1030, w + 1.8);
       Bk.line(c, p.shift(const Offset(0.5, 0.6)), withA(lightC(_stone, 0.2), 0.35), 0.6);
       Bk.line(c, p, withA(_rune, 0.85), w);
     }
@@ -1606,7 +1617,7 @@ class EnvArt {
 
   // upright props (never rotated; drawn after other decor)
   void _dBrazier(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(4, 5, 14, 11), 0x99030405, 3);
+    Bk.blurFill(c, Bk.oval(4, 5, 14, 11), 0x990A1030, 3);
     Bk.bakeGlow(c, 0, 0, 34, 0xFF7A30, 0.16);
     // three clawed legs
     for (var i = 0; i < 3; i++) {
@@ -1623,7 +1634,7 @@ class EnvArt {
     final rim = Bk.circle(0, 0, 10);
     _cel(c, rim, 0xFF4A4440, ow: 1.2, d: 2.0, h: 1.0, hiK: 0.35);
     final bowl = Bk.circle(0.4, 0.5, 7.6);
-    Bk.solid(c, bowl, 0xFF140C0A);
+    Bk.solid(c, bowl, 0xFF0A1030);
     // coals
     for (var i = 0; i < 9; i++) {
       final x = r.signed() * 4.6, y = r.signed() * 4.6;
@@ -1647,8 +1658,8 @@ class EnvArt {
       ..lineTo(36, 26)
       ..lineTo(26, 18)
       ..close();
-    Bk.blurFill(c, sh, 0x77030405, 2.5);
-    Bk.blurFill(c, Bk.oval(1, 17, 6, 2.5), 0x99030405, 1.5);
+    Bk.blurFill(c, sh, 0x770A1030, 2.5);
+    Bk.blurFill(c, Bk.oval(1, 17, 6, 2.5), 0x990A1030, 1.5);
     // stone foot
     final foot = _chamfer([-5, 13, 5, 13, 6, 19, -6, 19], 0.25);
     _cel(c, foot, 0xFF4A4C48, ow: 0.9, d: 1.4, h: 0.7);
@@ -1734,14 +1745,14 @@ class EnvArt {
   static const List<double> _candleH = [7, 10, 5, 6];
 
   void _dCandles(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(1, 2, 16, 12), 0x66040505, 3);
+    Bk.blurFill(c, Bk.oval(1, 2, 16, 12), 0x660A1030, 3);
     final pool = Bk.blob(0.5, 1, 12, r, n: 10, wobble: 0.22, sy: 0.8);
     _cel(c, pool, 0xFFB8AC90, ow: 0.7, d: 1.0, h: 0.5, shK: 0.3);
     for (var i = 0; i < 4; i++) {
       final x = _candleXY[i * 2], y = _candleXY[i * 2 + 1];
       final h = _candleH[i];
       final body = Path()..addRRect(RRect.fromLTRBR(x - 2.2, y - h, x + 2.2, y + 1.2, const Radius.circular(1.6)));
-      Bk.solid(c, body.shift(const Offset(1.4, 1.2)), 0x77000000);
+      Bk.solid(c, body.shift(const Offset(1.4, 1.2)), 0x770A1030);
       _cel(c, body, 0xFFE2D6B8, ow: 0.6, d: 1.0, h: 0.5, shK: 0.35);
       Bk.solid(c, Bk.oval(x, y - h, 2.2, 1.1), 0xFFF2EAD4);
       Bk.seg(c, x + 1.2, y - h + 0.5, x + 1.6, y - h + 3.5, 0xFFF4ECD8, 0.8);
@@ -1750,10 +1761,10 @@ class EnvArt {
   }
 
   void _dShieldSword(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(4, 4, 24, 16), 0x55040506, 3);
+    Bk.blurFill(c, Bk.oval(4, 4, 24, 16), 0x550A1030, 3);
     // broken sword under the shield
     final blade = Bk.poly([-2, 9.5, 22, 10.2, 25, 12, 23, 13.6, -2, 14.5]);
-    Bk.solid(c, blade.shift(const Offset(1.2, 1.6)), 0x88000000);
+    Bk.solid(c, blade.shift(const Offset(1.2, 1.6)), 0x880A1030);
     _cel(c, blade, 0xFF8A9098, ow: 0.8, d: 1.2, h: 0.7, hiK: 0.4);
     Bk.seg(c, 0, 12, 21, 12, 0x99D8E0E8, 0.4);
     Bk.blurFill(c, Bk.circle(10, 12.5, 2), 0x887A3A18, 1);
@@ -1764,12 +1775,12 @@ class EnvArt {
     Bk.rivet(c, -12.5, 12, 1.8, 0xFF7A6A44);
     // round shield
     final sh = Bk.circle(-4, -4, 13);
-    Bk.solid(c, sh.shift(const Offset(2, 2.6)), 0x99000000);
+    Bk.solid(c, sh.shift(const Offset(2, 2.6)), 0x990A1030);
     _cel(c, sh, 0xFF6E4428, ow: 1.0, d: 2.2, h: 1.0, hiK: 0.2);
     c.save();
     c.clipPath(sh);
     for (var i = -2; i <= 2; i++) {
-      Bk.seg(c, -4 + i * 5.2, -18, -4 + i * 5.2, 10, 0x66140C08, 0.8);
+      Bk.seg(c, -4 + i * 5.2, -18, -4 + i * 5.2, 10, 0x660A1030, 0.8);
     }
     c.restore();
     Bk.line(c, Bk.circle(-4, -4, 11.9), 0xFF3E4246, 2.3);
@@ -1784,7 +1795,7 @@ class EnvArt {
 
   void _dStoneTiles(Canvas c, ArtRng r) {
     // sunk, broken flagstones (flush with the ground: dark gaps, no drop shadow)
-    Bk.blurFill(c, Bk.oval(0, 1, 24, 19), 0x77110E0C, 4);
+    Bk.blurFill(c, Bk.oval(0, 1, 24, 19), 0x770A1030, 4);
     final n = 3 + r.nextInt(3);
     for (var i = 0; i < n; i++) {
       final cx = r.signed() * 13, cy = r.signed() * 10, a = r.signed() * 0.35;
@@ -1801,7 +1812,7 @@ class EnvArt {
         pts..add(cx + ca * u - sa * v)..add(cy + sa * u + ca * v);
       }
       final p = _chamfer(pts, 0.1);
-      Bk.line(c, p, 0xCC0C0A08, 1.8);
+      Bk.line(c, p, 0xCC0A1030, 1.8);
       _cel(c, p, i.isEven ? 0xFF51544E : 0xFF484B45, ow: 0, d: 0.9, h: 0.6, hiK: 0.16, shK: 0.35);
       if (r.next() < 0.5) _cracks(c, r, 1, w * 0.8, cx, cy);
     }
@@ -1838,7 +1849,7 @@ class EnvArt {
     c.drawPath(water, Bk.f);
     Bk.f.shader = null;
     // bank shadow on the water (light side) + lit shallow edge
-    Bk.solid(c, Path.combine(PathOperation.difference, water, water.shift(const Offset(3.5, 4.5))), 0x99030A0E);
+    Bk.solid(c, Path.combine(PathOperation.difference, water, water.shift(const Offset(3.5, 4.5))), 0x990A1030);
     Bk.solid(c, Path.combine(PathOperation.difference, water, water.shift(const Offset(-1.6, -2))), 0x5577B0B0);
     c.save();
     c.clipPath(water);
@@ -1859,7 +1870,7 @@ class EnvArt {
       final notch = Bk.poly([x, y, x + math.cos(na - 0.28) * s * 1.4, y + math.sin(na - 0.28) * s * 1.4,
         x + math.cos(na + 0.28) * s * 1.4, y + math.sin(na + 0.28) * s * 1.4]);
       final pad = Path.combine(PathOperation.difference, Bk.circle(x, y, s), notch);
-      Bk.solid(c, pad.shift(const Offset(1.2, 1.5)), 0x88000000);
+      Bk.solid(c, pad.shift(const Offset(1.2, 1.5)), 0x880A1030);
       _cel(c, pad, i.isEven ? 0xFF3E6A2E : 0xFF4A7A34, ow: 0.7, d: 1.2, h: 0.6, hiK: 0.3);
       for (var k = 0; k < 5; k++) {
         final va = na + 0.6 + k * 1.05;
@@ -1882,7 +1893,7 @@ class EnvArt {
       final a = r.next() * 6.28;
       final x = math.cos(a) * rr * 1.05, y = math.sin(a) * rr * 0.76;
       final st = Bk.blob(x, y, r.range(2.4, 4.6), r, n: 7, wobble: 0.2, sy: 0.8);
-      Bk.solid(c, st.shift(const Offset(1.2, 1.5)), 0x99000000);
+      Bk.solid(c, st.shift(const Offset(1.2, 1.5)), 0x990A1030);
       _cel(c, st, 0xFF50534E, ow: 0.8, d: 1.4, h: 0.7);
     }
   }
@@ -1912,7 +1923,7 @@ class EnvArt {
       ..lineTo(-half + 2, -5)
       ..lineTo(-half - 2, -9)
       ..close();
-    Bk.blurFill(c, body.shift(const Offset(4, 6)), 0xAA030405, 4);
+    Bk.blurFill(c, body.shift(const Offset(4, 6)), 0xAA0A1030, 4);
     _cel(c, body, 0xFF4E3828, ow: 1.3, d: 5.0, h: 2.2, shK: 0.5, hiK: 0.22);
     c.save();
     c.clipPath(body);
@@ -1935,7 +1946,7 @@ class EnvArt {
       }
       Bk.seg(c, half, 0, half + 3, -6, 0xAA3A2818, 0.6);
     } else {
-      Bk.solid(c, Bk.oval(half + 0.4, 0.4, 3.4, 7.6), 0xFF0E0A08);
+      Bk.solid(c, Bk.oval(half + 0.4, 0.4, 3.4, 7.6), 0xFF0A1030);
     }
     // moss + bracket fungi + a branch stub
     for (var i = 0; i < 3; i++) {
@@ -1958,7 +1969,7 @@ class EnvArt {
       ..lineTo(-2.5, -18.5)
       ..lineTo(-5, -8)
       ..close();
-    Bk.blurFill(c, stub.shift(const Offset(2.5, 3)), 0x88030405, 1.5);
+    Bk.blurFill(c, stub.shift(const Offset(2.5, 3)), 0x880A1030, 1.5);
     _cel(c, stub, 0xFF4A3424, ow: 0.8, d: 1.2, h: 0.6);
     if (v == 1) {
       c.save();
@@ -1971,12 +1982,12 @@ class EnvArt {
 
   void _bPillarBase(Canvas c, ArtRng r) {
     final plinth = _chamfer([-26, -24, 25, -26, 27, 24, -24, 26], 0.06);
-    Bk.blurFill(c, plinth.shift(const Offset(1, 1.4)), 0x77030405, 2);
+    Bk.blurFill(c, plinth.shift(const Offset(1, 1.4)), 0x770A1030, 2);
     _cel(c, plinth, 0xFF4E504C, ow: 1.1, d: 2.0, h: 1.0, hiK: 0.2);
     Bk.line(c, _chamfer([-21, -19, 20, -21, 22, 19, -19, 21], 0.06), 0x77202220, 0.8);
     // column stump: fluted ring + broken top
     final col = Bk.circle(0, 0, 15.5);
-    Bk.blurFill(c, col.shift(const Offset(3, 4)), 0xAA030405, 2.5);
+    Bk.blurFill(c, col.shift(const Offset(3, 4)), 0xAA0A1030, 2.5);
     _cel(c, col, 0xFF6A6C66, ow: 1.2, d: 3.0, h: 1.2, hiK: 0.25);
     for (var i = 0; i < 16; i++) {
       final a = i / 16 * math.pi * 2;
@@ -2004,7 +2015,7 @@ class EnvArt {
     }
     // fallen drum + rubble nearby
     final drum = Path()..addRRect(RRect.fromLTRBR(26, 14, 48, 34, const Radius.circular(3)));
-    Bk.blurFill(c, drum.shift(const Offset(2.5, 3.5)), 0xAA030405, 2.5);
+    Bk.blurFill(c, drum.shift(const Offset(2.5, 3.5)), 0xAA0A1030, 2.5);
     _cel(c, drum, 0xFF62645E, ow: 1.0, d: 2.4, h: 1.0, hiK: 0.22);
     for (var i = 0; i < 4; i++) {
       Bk.seg(c, 28, 17 + i * 4.6, 46, 17 + i * 4.6, 0x66262826, 0.8);
@@ -2014,14 +2025,14 @@ class EnvArt {
       final a = r.next() * 6.28;
       final x = math.cos(a) * r.range(30, 44), y = math.sin(a) * r.range(26, 36);
       final p = Bk.blob(x, y, r.range(2.4, 4.4), r, n: 6, wobble: 0.3);
-      Bk.solid(c, p.shift(const Offset(1, 1.4)), 0x99000000);
+      Bk.solid(c, p.shift(const Offset(1, 1.4)), 0x990A1030);
       _cel(c, p, 0xFF5A5C56, ow: 0.7, d: 1.2, h: 0.6);
     }
   }
 
   void _bStatueHead(Canvas c, ArtRng r) {
     // a toppled idol's face lying in the turf, forehead up
-    Bk.blurFill(c, Bk.oval(3, 5, 30, 36), 0x88030405, 5);
+    Bk.blurFill(c, Bk.oval(3, 5, 30, 36), 0x880A1030, 5);
     final face = Bk.oval(0, 2, 24, 30);
     _cel(c, face, 0xFF6E7068, ow: 1.3, d: 3.0, h: 1.4, hiK: 0.22);
     final brow = Path()
@@ -2057,8 +2068,8 @@ class EnvArt {
       ..quadraticBezierTo(0, 23.5, -7.5, 18)
       ..close();
     Bk.solid(c, lips, 0xFF54564E);
-    Bk.line(c, Bk.curve([-7.5, 18, 0, 19.2, 7.5, 18]), 0xFF121410, 1.0);
-    Bk.solid(c, Path.combine(PathOperation.difference, face, face.shift(const Offset(-1.6, -2))), 0x55000000);
+    Bk.line(c, Bk.curve([-7.5, 18, 0, 19.2, 7.5, 18]), 0xFF0A1030, 1.0);
+    Bk.solid(c, Path.combine(PathOperation.difference, face, face.shift(const Offset(-1.6, -2))), 0x550A1030);
     // bronze circlet with tines (green patina)
     final band = Path()
       ..addArc(Rect.fromCenter(center: const Offset(0, 2), width: 50, height: 62), math.pi * 1.18, math.pi * 0.64);
@@ -2086,7 +2097,7 @@ class EnvArt {
   }
 
   void _bFlagstones(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.oval(0, 0, 66, 54), 0x77100E0C, 8);
+    Bk.blurFill(c, Bk.oval(0, 0, 66, 54), 0x770A1030, 8);
     const s = 17.0;
     for (var gy = -3; gy <= 2; gy++) {
       for (var gx = -3; gx <= 2; gx++) {
@@ -2102,13 +2113,13 @@ class EnvArt {
           cx - hw2 + r.signed(), cy + hw2 + r.signed(),
         ];
         final p = _chamfer(pts, 0.12);
-        Bk.solid(c, p.shift(const Offset(0.8, 1.1)), 0xAA000000);
+        Bk.solid(c, p.shift(const Offset(0.8, 1.1)), 0xAA0A1030);
         final base = r.next() < 0.5 ? 0xFF54574F : 0xFF4A4D47;
         _cel(c, p, base, ow: 0.8, d: 1.3, h: 0.7, hiK: 0.2);
         if (r.next() < 0.35) _cracks(c, r, 1, hw2, cx, cy);
         if (r.next() < 0.08) {
           final g = _glyph(r, cx, cy, hw2 * 0.6);
-          Bk.line(c, g, 0xAA06090A, 1.8);
+          Bk.line(c, g, 0xAA0A1030, 1.8);
           Bk.line(c, g, withA(_rune, 0.6), 0.7);
         }
       }
@@ -2120,10 +2131,10 @@ class EnvArt {
   }
 
   void _bRitual(Canvas c, ArtRng r) {
-    Bk.blurFill(c, Bk.circle(0, 0, 70), 0x99060505, 8);
+    Bk.blurFill(c, Bk.circle(0, 0, 70), 0x5A1E3A44, 10);
     Bk.bakeGlow(c, 0, 0, 74, _runeGlow, 0.08);
     void groove(Path p, double w, [double a = 0.9]) {
-      Bk.line(c, p, 0xBB04070A, w + 2.2);
+      Bk.line(c, p, 0xBB0A1030, w + 2.2);
       Bk.line(c, p.shift(const Offset(0.6, 0.7)), 0x33B0B8B0, 0.6);
       Bk.line(c, p, withA(_rune, a), w);
     }
@@ -2159,7 +2170,7 @@ class EnvArt {
 
   void _bRibcage(Canvas c, ArtRng r) {
     const bone = 0xFFCDBF9C;
-    Bk.blurFill(c, Bk.oval(0, 2, 72, 44), 0x66060605, 8);
+    Bk.blurFill(c, Bk.oval(0, 2, 72, 44), 0x660A1030, 8);
     // ribs (pairs), behind the spine
     for (var i = 0; i < 7; i++) {
       final x0 = -34.0 + i * 10;
@@ -2174,7 +2185,7 @@ class EnvArt {
           x0 + 18 * broken, sd * 40 * len * broken,
         ];
         final p = Bk.curve(pts);
-        Bk.line(c, p.shift(const Offset(2.5, 3.5)), 0x77000000, 3.6);
+        Bk.line(c, p.shift(const Offset(2.5, 3.5)), 0x770A1030, 3.6);
         Bk.line(c, p, _ink, 4.4);
         Bk.line(c, p, darkC(bone, 0.25), 2.8);
         Bk.line(c, p.shift(const Offset(-0.5, -0.6)), lightC(bone, 0.25), 1.0);
@@ -2185,7 +2196,7 @@ class EnvArt {
       final x = -64.0 + i * 7.4;
       final s = i < 5 ? 0.55 + i * 0.09 : 1.0;
       final v = Path()..addRRect(RRect.fromLTRBR(x - 3.2 * s, -4.4 * s, x + 3.2 * s, 4.4 * s, Radius.circular(2 * s)));
-      Bk.solid(c, v.shift(const Offset(1.6, 2.2)), 0x88000000);
+      Bk.solid(c, v.shift(const Offset(1.6, 2.2)), 0x880A1030);
       _cel(c, v, bone, ow: 0.7, d: 1.2 * s, h: 0.6, hiK: 0.3);
       if (i >= 5) {
         Bk.seg(c, x, -4.4, x + 1.5, -8, darkC(bone, 0.2), 1.6);
@@ -2202,7 +2213,7 @@ class EnvArt {
 
   void _bCrystalField(Canvas c, ArtRng r) {
     const col = 0xFF9A5AF0;
-    Bk.blurFill(c, Bk.oval(0, 0, 64, 50), 0xAA0C0814, 10);
+    Bk.blurFill(c, Bk.oval(0, 0, 64, 50), 0x6A3A2E6A, 12);
     Bk.bakeGlow(c, 0, 0, 70, 0x8A4AE0, 0.1);
     // glowing fissures
     for (var i = 0; i < 5; i++) {
@@ -2215,7 +2226,7 @@ class EnvArt {
         pts..add(x)..add(y);
       }
       final p = Bk.poly(pts, close: false);
-      Bk.line(c, p, 0xCC05030A, 3);
+      Bk.line(c, p, 0xCC0A1030, 3);
       Bk.line(c, p, 0xCCB070FF, 1.0);
       Bk.line(c, p, 0xEEE8D0FF, 0.35);
     }
@@ -2247,7 +2258,7 @@ class EnvArt {
       final s = r.range(1.8, 2.8);
       final col = petals[r.nextInt(petals.length)];
       final fl = _petals(x, y, s, 5, r.next() * 6.28);
-      Bk.solid(c, fl.shift(const Offset(0.7, 0.9)), 0x88000000);
+      Bk.solid(c, fl.shift(const Offset(0.7, 0.9)), 0x880A1030);
       _cel(c, fl, col, ow: 0.5, d: 0.8, h: 0.5, hiK: 0.35);
       Bk.solid(c, Bk.circle(x, y, s * 0.4), col == 0xFFE8B030 ? 0xFF6A3A18 : 0xFFF0C040);
     }
@@ -2272,7 +2283,7 @@ class EnvArt {
       final spot = i % 3 == 0 ? 0xFFD8A8FF : 0xFF8FF4E8;
       Bk.bakeGlow(c, x, y, s * 3.2, spot & 0xFFFFFF, 0.25);
       final p = Bk.oval(x, y, s, s * 0.92);
-      Bk.solid(c, p.shift(Offset(s * 0.45, s * 0.6)), 0x99000000);
+      Bk.solid(c, p.shift(Offset(s * 0.45, s * 0.6)), 0x990A1030);
       _cel(c, p, cap, ow: 0.8, d: s * 0.5, h: s * 0.28, hiK: 0.3);
       for (var k = 0; k < 3; k++) {
         Bk.solid(c, Bk.circle(x + r.signed() * s * 0.5, y + r.signed() * s * 0.5, s * r.range(0.12, 0.2)), spot);
@@ -2332,7 +2343,7 @@ class EnvArt {
   /// Draws an offset blurred silhouette (cast shadow) while baking.
   static void _bakeShadow(Canvas c, Path p, double dx, double dy, double blur, [double a = 0.45]) {
     final sp = Paint()
-      ..color = Color.fromRGBO(3, 6, 8, a)
+      ..color = Color.fromRGBO(10, 16, 48, a)
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur);
     c.drawPath(p.shift(Offset(dx, dy)), sp);
   }
@@ -2375,7 +2386,7 @@ class EnvArt {
       final lit = (mx * kLightX + my * kLightY) / ml + rng.signed() * 0.15;
       final col = lit > 0
           ? mixC(base, _stoneLight, (lit * k).clamp(0.0, 1.0))
-          : mixC(base, darkC(base, 0.75), (-lit * k).clamp(0.0, 1.0));
+          : mixC(base, _stoneDark, (-lit * k * 1.2).clamp(0.0, 1.0));
       final f = Bk.poly([ax, ay, ax + (x1 - ax) * 1.3, ay + (y1 - ay) * 1.3, ax + (x2 - ax) * 1.3, ay + (y2 - ay) * 1.3]);
       Bk.blurFill(c, f, col, r * 0.05 + 0.4);
     }
@@ -2383,15 +2394,15 @@ class EnvArt {
     for (var i = 0; i < 8; i++) {
       final a = rng.next() * 6.28, d = rng.next() * r * 0.8;
       Bk.blurFill(c, Bk.blob(ax + math.cos(a) * d, ay + math.sin(a) * d, r * rng.range(0.12, 0.3), rng, n: 7, wobble: 0.35),
-          i.isEven ? 0x2A040606 : 0x12E0E4DC, r * 0.08 + 0.5);
+          i.isEven ? 0x2A0A1030 : 0x12E0E4DC, r * 0.08 + 0.5);
     }
     // soften: dome light from the top-left, darker rim
     Bk.f
       ..color = const Color(0xFFFFFFFF)
       ..shader = rg(Offset(ax + r * kLightX * 0.4, ay + r * kLightY * 0.4), r * 1.7, const [
-        Color(0x12E8ECE4),
+        Color(0x22FFF2D0),
         Color(0x00000000),
-        Color(0x70040606),
+        Color(0x600A1030),
       ], const [
         0,
         0.5,
@@ -2416,7 +2427,7 @@ class EnvArt {
         pts..add(x)..add(y);
       }
       final p = Bk.poly(pts, close: false);
-      Bk.line(c, p, 0xAA070909, 1.1);
+      Bk.line(c, p, 0xAA0A1030, 1.1);
       Bk.line(c, p.shift(const Offset(0.6, 0.7)), 0x1EE0E4DC, 0.6);
     }
   }
@@ -2438,15 +2449,15 @@ class EnvArt {
     Bk.f
       ..color = const Color(0xFFFFFFFF)
       ..shader = rg(Offset(x - r * 0.3, y - r * 0.35), r * 1.2, const [
-        Color(0xFF4E5C35),
+        Color(0xFF6E8E4A),
         Color(_moss),
-        Color(0xEE1F2A1C),
+        Color(0xEE243E3A),
       ]);
     c.drawPath(moss, Bk.f);
     Bk.f.shader = null;
     Bk.grain(c, moss, rng, (r * 7).round(), 0.2, 0.55, 0xFF6A7A44, 0.35);
-    Bk.grain(c, moss, rng, (r * 5).round(), 0.2, 0.5, 0xFF0E140C, 0.45);
-    Bk.inner(c, moss, 1.6, 0xFF0C120A, 0.5);
+    Bk.grain(c, moss, rng, (r * 5).round(), 0.2, 0.5, 0xFF0A1030, 0.45);
+    Bk.inner(c, moss, 1.6, 0xFF0A1030, 0.5);
     c.restore();
   }
 
@@ -2484,14 +2495,14 @@ class EnvArt {
         final ebody = _chamfer(ep, 0.25);
         Bk.ao(c, ebody, blur: 1.5, a: 0.6);
         _facets(c, ebody, ep, e[0] - e[2] * 0.15, e[1] - e[2] * 0.2, e[2], v == 2 ? 0xFF56574F : _stone, rng);
-        Bk.inner(c, ebody, 2, 0xFF050707, 0.5);
-        Bk.edge(c, ebody, 0x8C0A0C0B, 0.8);
+        Bk.inner(c, ebody, 2, 0xFF0A1030, 0.5);
+        Bk.edge(c, ebody, 0x8C0A1030, 0.8);
       }
       final ax = -r * 0.14 + rng.signed() * r * 0.08, ay = -r * 0.18 + rng.signed() * r * 0.08;
       _facets(c, body, bodyPts, ax, ay, r, v == 2 ? 0xFF56574F : _stone, rng);
       c.save();
       c.clipPath(body);
-      Bk.grain(c, body, rng, (r * 5).round(), 0.3, 1.0, 0xFF050606, 0.35);
+      Bk.grain(c, body, rng, (r * 5).round(), 0.3, 1.0, 0xFF0A1030, 0.35);
       Bk.grain(c, body, rng, (r * 3).round(), 0.3, 0.9, 0xFFD8DCD0, 0.07);
       // chipped edges: small lighter fresh-stone flakes near the outline
       for (var i = 0; i < 4; i++) {
@@ -2500,7 +2511,7 @@ class EnvArt {
         final cs = r * rng.range(0.07, 0.12);
         final chip = Bk.poly([px, py, px - cs * 1.2, py + cs * 0.4, px - cs * 0.3, py - cs]);
         Bk.solid(c, chip, 0x33D8D8CC);
-        Bk.line(c, Bk.poly([px - cs * 1.2, py + cs * 0.4, px, py], close: false), 0x66060707, 0.6);
+        Bk.line(c, Bk.poly([px - cs * 1.2, py + cs * 0.4, px, py], close: false), 0x660A1030, 0.6);
       }
       _cracks(c, rng, 3, r);
       _lichen(c, rng, 8, r * 0.8);
@@ -2512,16 +2523,16 @@ class EnvArt {
           ..lineTo(r * 0.45, r * 0.05)
           ..moveTo(r * 0.22, r * 0.22)
           ..lineTo(r * 0.38, r * 0.22);
-        Bk.line(c, rp, 0x99050909, 2.4);
+        Bk.line(c, rp, 0x990A1030, 2.4);
         Bk.line(c, rp, withA(_rune, 0.45), 0.9);
         Bk.bakeGlow(c, r * 0.3, r * 0.22, r * 0.35, _runeGlow, 0.12);
       }
       c.restore();
       // moss on the lit top
       _mossCap(c, body, -r * 0.25, -r * 0.3, r * (0.38 + v * 0.06), rng);
-      Bk.inner(c, body, 3.5, 0xFF040606, 0.55);
+      Bk.inner(c, body, 3.5, 0xFF0A1030, 0.55);
       Bk.rim(c, body, 1.6, 2.0, 0x26DCE2DA, 1.2, 0.8);
-      Bk.edge(c, body, 0x8C0A0C0B, 0.9);
+      Bk.edge(c, body, 0x8C0A1030, 0.9);
     });
   }
 
@@ -2551,9 +2562,9 @@ class EnvArt {
       _bakeShadow(c, Path.combine(PathOperation.union, sh, shc), 6, 8, 7, 0.55);
       Bk.ao(c, plinth, blur: 2.5, a: 0.6);
       Bk.lin(c, plinth, Offset(-r, -r), Offset(r, r), const [0xFF4C4F4A, 0xFF363935, 0xFF1F211F]);
-      Bk.grain(c, plinth, rng, 60, 0.3, 1.0, 0xFF050606, 0.35);
-      Bk.inner(c, plinth, 2, 0xFF040505, 0.5);
-      Bk.edge(c, plinth, 0x8C0A0C0B, 0.8);
+      Bk.grain(c, plinth, rng, 60, 0.3, 1.0, 0xFF0A1030, 0.35);
+      Bk.inner(c, plinth, 2, 0xFF0A1030, 0.5);
+      Bk.edge(c, plinth, 0x8C0A1030, 0.8);
       // fluted drum
       final flutes = <double>[];
       const nf = 16;
@@ -2569,25 +2580,25 @@ class EnvArt {
       c.clipPath(drum);
       for (var i = 0; i < nf; i++) {
         final a = (i + 0.5) / nf * math.pi * 2;
-        Bk.seg(c, math.cos(a) * r * 0.82, math.sin(a) * r * 0.82, math.cos(a) * r, math.sin(a) * r, 0x55080A09, 1.1);
+        Bk.seg(c, math.cos(a) * r * 0.82, math.sin(a) * r * 0.82, math.cos(a) * r, math.sin(a) * r, 0x550A1030, 1.1);
       }
-      Bk.line(c, Bk.circle(0, 0, r * 0.8), 0x77101210, 1.2);
+      Bk.line(c, Bk.circle(0, 0, r * 0.8), 0x770A1030, 1.2);
       Bk.line(c, Bk.circle(-0.5, -0.5, r * 0.8), 0x22E8ECE4, 0.7);
-      Bk.grain(c, drum, rng, (r * 5).round(), 0.3, 1.0, 0xFF050606, 0.35);
+      Bk.grain(c, drum, rng, (r * 5).round(), 0.3, 1.0, 0xFF0A1030, 0.35);
       Bk.grain(c, drum, rng, (r * 2).round(), 0.3, 0.9, 0xFFD8DCD0, 0.1);
       if (v == 1) {
         // broken top: jagged rough break, deeper and darker
         final br = Bk.blob(r * 0.15, r * 0.1, r * 0.58, rng, n: 11, wobble: 0.38);
         Bk.solid(c, br, 0xFF464841);
-        Bk.grain(c, br, rng, 70, 0.4, 1.3, 0xFF0A0B0A, 0.5);
-        Bk.inner(c, br, 2.5, 0xFF050606, 0.7);
+        Bk.grain(c, br, rng, 70, 0.4, 1.3, 0xFF0A1030, 0.5);
+        Bk.inner(c, br, 2.5, 0xFF0A1030, 0.7);
         Bk.rim(c, br, -1, -1.2, 0x30E0E4DC, 1.0, 0.5);
       } else if (v == 2) {
         // faint rune band
         for (var i = 0; i < 8; i++) {
           final a = i / 8 * math.pi * 2;
           final gx = math.cos(a) * r * 0.62, gy = math.sin(a) * r * 0.62;
-          Bk.seg(c, gx - 1.5, gy - 2, gx + 1.5, gy + 2, 0x99050909, 2);
+          Bk.seg(c, gx - 1.5, gy - 2, gx + 1.5, gy + 2, 0x990A1030, 2);
           Bk.seg(c, gx - 1.5, gy - 2, gx + 1.5, gy + 2, withA(_rune, 0.6), 0.9);
           Bk.seg(c, gx + 1.5, gy - 2, gx - 0.5, gy, withA(_rune, 0.6), 0.8);
         }
@@ -2600,15 +2611,15 @@ class EnvArt {
         final cx = math.cos(a) * r, cy = math.sin(a) * r;
         final chip = Bk.blob(cx, cy, r * rng.range(0.1, 0.16), rng, n: 6, wobble: 0.3);
         Bk.solid(c, chip, 0xFF34362F);
-        Bk.inner(c, chip, 1, 0xFF050606, 0.6);
+        Bk.inner(c, chip, 1, 0xFF0A1030, 0.6);
       }
       _cracks(c, rng, 2, r);
       _lichen(c, rng, 6, r * 0.8);
       c.restore();
       _mossCap(c, drum, -r * 0.45, -r * 0.2, r * 0.36, rng);
-      Bk.inner(c, drum, 3, 0xFF040606, 0.5);
+      Bk.inner(c, drum, 3, 0xFF0A1030, 0.5);
       Bk.rim(c, drum, 1.5, 1.8, 0x24E0E4DC, 1.1, 0.8);
-      Bk.edge(c, drum, 0x8C0A0C0B, 0.8);
+      Bk.edge(c, drum, 0x8C0A1030, 0.8);
     });
   }
 
@@ -2663,7 +2674,7 @@ class EnvArt {
         }
         final rp = _chamfer(pts, 0.22);
         _facets(c, rp, pts, r[0] - r[2] * 0.2, r[1] - r[2] * 0.2, r[2], _stone, rng);
-        Bk.edge(c, rp, 0x8C0A0C0B, 0.7);
+        Bk.edge(c, rp, 0x8C0A1030, 0.7);
       }
       Bk.solid(c, silU, _mortar);
       for (final b in blocks) {
@@ -2681,8 +2692,8 @@ class EnvArt {
           ..shader = lg(bb.topLeft, bb.bottomRight, [Color(lightC(col, 0.08)), Color(col), Color(darkC(col, 0.35))]);
         c.drawRRect(rr, Bk.f);
         Bk.f.shader = null;
-        Bk.grain(c, bp, rng, (bb.width * bb.height / 14).round(), 0.3, 0.9, 0xFF050606, 0.35);
-        Bk.inner(c, bp, 1.8, 0xFF050606, 0.5);
+        Bk.grain(c, bp, rng, (bb.width * bb.height / 14).round(), 0.3, 0.9, 0xFF0A1030, 0.35);
+        Bk.inner(c, bp, 1.8, 0xFF0A1030, 0.5);
         Bk.rim(c, bp, 1.0, 1.1, 0x1AE0E4DC, 0.9, 0.5);
         bb = bb.deflate(0.5);
         if (rng.next() < 0.35) {
@@ -2691,7 +2702,7 @@ class EnvArt {
             ..moveTo(cx, cy)
             ..lineTo(cx + rng.signed() * 5, cy + rng.signed() * 4)
             ..lineTo(cx + rng.signed() * 7, cy + rng.signed() * 5);
-          Bk.line(c, cp, 0xAA070909, 0.9);
+          Bk.line(c, cp, 0xAA0A1030, 0.9);
         }
       }
       // moss spilling over, lichen
@@ -2718,12 +2729,12 @@ class EnvArt {
           ..lineTo(b.right - b.width * 0.2, b.top + b.height * 0.2)
           ..moveTo(b.center.dx, b.top + 1)
           ..lineTo(b.center.dx, b.center.dy);
-        Bk.line(c, rp, 0x99050909, 2.2);
+        Bk.line(c, rp, 0x990A1030, 2.2);
         Bk.line(c, rp, withA(_rune, 0.55), 0.9);
         Bk.bakeGlow(c, b.center.dx, b.center.dy, 12, _runeGlow, 0.12);
       }
       c.restore();
-      Bk.edge(c, silU, 0x8C0A0C0B, 0.9);
+      Bk.edge(c, silU, 0x8C0A1030, 0.9);
     });
   }
 
@@ -2734,7 +2745,7 @@ class EnvArt {
       final box = Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(-h, -h, h, h), const Radius.circular(2.5)));
       _bakeShadow(c, box, 8, 10, 5, 0.6);
       Bk.ao(c, box, blur: 2, a: 0.7);
-      Bk.solid(c, box, 0xFF120E0B);
+      Bk.solid(c, box, 0xFF0A1030);
       // planks
       const np = 4;
       final pw = size / np;
@@ -2750,14 +2761,14 @@ class EnvArt {
             ..quadraticBezierTo(gx + rng.signed() * 2, 0, gx + rng.signed() * 1.2, r.bottom - 1);
           Bk.line(c, gp, withA(darkC(col, 0.55), 0.6), 0.6);
         }
-        Bk.grain(c, pp, rng, 20, 0.4, 1.6, 0xFF0C0806, 0.3);
+        Bk.grain(c, pp, rng, 20, 0.4, 1.6, 0xFF0A1030, 0.3);
         Bk.seg(c, r.left + 0.5, r.top + 1, r.left + 0.5, r.bottom - 1, 0x22E0D0B8, 0.6);
         if (rng.next() < 0.5) Bk.solid(c, Bk.oval(r.center.dx, r.top + r.height * rng.range(0.2, 0.8), 1.3, 0.9), 0xCC1A120C);
       }
       if (v == 1) {
         // X brace
         for (final sd in [-1.0, 1.0]) {
-          Bk.seg(c, -h + 4, -sd * (h - 4) + 1, h - 4, sd * (h - 4) + 1, 0x88050404, 5);
+          Bk.seg(c, -h + 4, -sd * (h - 4) + 1, h - 4, sd * (h - 4) + 1, 0x880A1030, 5);
           Bk.seg(c, -h + 4, -sd * (h - 4), h - 4, sd * (h - 4), 0xFF4A3A2A, 4);
           Bk.seg(c, -h + 4, -sd * (h - 4) - 1.2, h - 4, sd * (h - 4) - 1.2, 0x22E0D0B8, 0.7);
         }
@@ -2777,16 +2788,16 @@ class EnvArt {
         for (final cy in [-1.0, 1.0]) {
           final br = Bk.poly([cx * h, cy * h, cx * (h - 8), cy * h, cx * h, cy * (h - 8)]);
           Bk.solid(c, br, _iron);
-          Bk.edge(c, br, 0x66050606, 0.6);
+          Bk.edge(c, br, 0x660A1030, 0.6);
         }
       }
       if (v == 2) {
         // arcane sigil burned in, faint
         final ring = Bk.circle(0, 0, h * 0.42);
-        Bk.line(c, ring, 0xBB0A0604, 2.6);
+        Bk.line(c, ring, 0xBB0A1030, 2.6);
         Bk.line(c, ring, withA(_rune, 0.55), 0.9);
         final tri = Bk.poly([0, -h * 0.32, h * 0.28, h * 0.18, -h * 0.28, h * 0.18]);
-        Bk.line(c, tri, 0xBB0A0604, 2.2);
+        Bk.line(c, tri, 0xBB0A1030, 2.2);
         Bk.line(c, tri, withA(_rune, 0.55), 0.8);
         Bk.bakeGlow(c, 0, 0, h * 0.55, _runeGlow, 0.14);
       } else if (v == 3) {
@@ -2796,13 +2807,13 @@ class EnvArt {
         final b2 = Path()..addRRect(RRect.fromRectAndRadius(r2, const Radius.circular(2)));
         _bakeShadow(c, b2, 5, 6, 3, 0.6);
         Bk.lin(c, b2, r2.topLeft, r2.bottomRight, const [0xFF55442F, 0xFF41332A, 0xFF2A2018]);
-        Bk.grain(c, b2, rng, 30, 0.4, 1.4, 0xFF0C0806, 0.3);
+        Bk.grain(c, b2, rng, 30, 0.4, 1.4, 0xFF0A1030, 0.3);
         Bk.line(c, b2, _iron, 2.2);
-        Bk.seg(c, r2.left, r2.center.dy, r2.right, r2.center.dy, 0x66100A06, 1);
-        Bk.inner(c, b2, 1.6, 0xFF050404, 0.5);
+        Bk.seg(c, r2.left, r2.center.dy, r2.right, r2.center.dy, 0x660A1030, 1);
+        Bk.inner(c, b2, 1.6, 0xFF0A1030, 0.5);
       }
-      Bk.inner(c, box, 2.5, 0xFF050404, 0.5);
-      Bk.edge(c, box, 0x8C080606, 0.8);
+      Bk.inner(c, box, 2.5, 0xFF0A1030, 0.5);
+      Bk.edge(c, box, 0x8C0A1030, 0.8);
     });
   }
 
@@ -2824,14 +2835,14 @@ class EnvArt {
           ..close();
         _bakeShadow(c, p, 2.5, 3, 2, 0.55);
         Bk.lin(c, p, Offset.zero, Offset(math.cos(a) * l, math.sin(a) * l), const [0xFF3C342B, 0xFF2C2620, 0xFF1A1714]);
-        Bk.inner(c, p, 1.4, 0xFF060504, 0.5);
+        Bk.inner(c, p, 1.4, 0xFF0A1030, 0.5);
         Bk.seg(c, math.cos(a) * r, math.sin(a) * r, math.cos(a + 0.08) * l * 0.85, math.sin(a + 0.08) * l * 0.85,
             0x22D0C4B0, 0.8);
         if (rng.next() < 0.6) {
           final mx = math.cos(a + 0.1) * l * 0.6, my = math.sin(a + 0.1) * l * 0.6;
           Bk.solid(c, Bk.blob(mx, my, r * 0.16, rng, n: 6, wobble: 0.3), withA(_moss, 0.85));
         }
-        Bk.edge(c, p, 0x77060504, 0.7);
+        Bk.edge(c, p, 0x770A1030, 0.7);
       }
       final trunk = Bk.blob(0, 0, r, rng, n: 11, wobble: 0.07);
       _bakeShadow(c, trunk, 4, 5, 4, 0.6);
@@ -2841,18 +2852,18 @@ class EnvArt {
       c.clipPath(trunk);
       // cut / broken top rings and rough bark
       for (var k = 1; k <= 3; k++) {
-        Bk.line(c, Bk.blob(0, 0, r * (1 - k * 0.22), rng, n: 9, wobble: 0.08), 0x66140F0B, 1.1);
+        Bk.line(c, Bk.blob(0, 0, r * (1 - k * 0.22), rng, n: 9, wobble: 0.08), 0x660A1030, 1.1);
       }
       for (var i = 0; i < 14; i++) {
         final a = rng.next() * 6.28;
-        Bk.seg(c, math.cos(a) * r * 0.72, math.sin(a) * r * 0.72, math.cos(a) * r, math.sin(a) * r, 0x88100C09, 1.1);
+        Bk.seg(c, math.cos(a) * r * 0.72, math.sin(a) * r * 0.72, math.cos(a) * r, math.sin(a) * r, 0x880A1030, 1.1);
       }
-      Bk.grain(c, trunk, rng, (r * 4).round(), 0.4, 1.2, 0xFF080605, 0.4);
+      Bk.grain(c, trunk, rng, (r * 4).round(), 0.4, 1.2, 0xFF0A1030, 0.4);
       c.restore();
       _mossCap(c, trunk, -r * 0.25, -r * 0.5, r * 0.38, rng);
-      Bk.inner(c, trunk, 3, 0xFF050404, 0.55);
+      Bk.inner(c, trunk, 3, 0xFF0A1030, 0.55);
       Bk.rim(c, trunk, 1.4, 1.8, 0x26D8D0C0, 1.0, 0.6);
-      Bk.edge(c, trunk, 0x8C060504, 0.8);
+      Bk.edge(c, trunk, 0x8C0A1030, 0.8);
     });
   }
 
@@ -2861,7 +2872,27 @@ class EnvArt {
   final Map<int, Sprite> _bushes = {};
   static const double _canopyRef = 72;
   static const double _bushRef = 62;
-  static const List<int> _canopyCols = [0xFF22382A, 0xFF1C3131, 0xFF2E3622, 0xFF3A2C22];
+  // forest green, teal, olive (x2 each) and a rare autumn crown
+  static const List<int> _canopyCols = [
+    0xFF2F6B3E, 0xFF1F5A56, 0xFF5A7A2E, 0xFF2F6B3E, 0xFF1F5A56, 0xFF5A7A2E, 0xFF8A4A2A //
+  ];
+  static const int _canopyVariants = 7;
+  static const int _navy = 0xFF141B4A;
+  static const int _leafLit = 0xFFD8F08A;
+
+  /// Cel-style 3-tone fill of [p]: lit crescent toward the key light (top
+  /// left), base, shadow crescent away from it. [h] / [d] crescent widths.
+  static void _tone3(Canvas c, Path p, int base, int shC, int liC, double d, double h) {
+    final pa = p.shift(const Offset(-kLightX, -kLightY) * h);
+    final pt = p.shift(const Offset(kLightX, kLightY) * d);
+    c.save();
+    c.clipPath(p);
+    Bk.solid(c, p, liC);
+    Bk.solid(c, pa, shC);
+    c.clipPath(pa);
+    Bk.solid(c, pt, base);
+    c.restore();
+  }
 
   Sprite _canopySprite(int v) => _canopies[v] ??= _bakeCanopy(v);
 
@@ -2886,6 +2917,7 @@ class EnvArt {
     return Sprite.bake(const Rect.fromLTRB(-R - 18, -R - 18, R + 42, R + 46), (c) {
       final rng = ArtRng(v * 131 + seed);
       final base = _canopyCols[v % _canopyCols.length];
+      final shC = mixC(base, _navy, 0.45);
       final cl = <List<double>>[]; // x, y, r, height
       final n = 6 + rng.nextInt(2);
       for (var i = 0; i < n; i++) {
@@ -2903,8 +2935,8 @@ class EnvArt {
       for (final p in paths) {
         sil.addPath(p, Offset.zero);
       }
-      _bakeShadow(c, sil, 18, 22, 12, 0.5);
-      Bk.solid(c, sil, darkC(base, 0.66));
+      _bakeShadow(c, sil, 14, 18, 8, 0.44);
+      Bk.solid(c, sil, mixC(shC, _navy, 0.3));
       for (var i = 0; i < cl.length; i++) {
         final k = cl[i];
         final p = paths[i];
@@ -2912,66 +2944,62 @@ class EnvArt {
         if (i > 0) {
           c.save();
           c.clipPath(sil);
-          Bk.ao(c, p, blur: 6, a: 0.65, dx: 4, dy: 6);
+          Bk.ao(c, p, blur: 5, a: 0.5, dx: 3, dy: 5, color: _navy);
           c.restore();
         }
-        final cb = mixC(darkC(base, 0.35), lightC(base, 0.1), hgt);
-        Bk.f
-          ..color = const Color(0xFFFFFFFF)
-          ..shader = rg(Offset(k[0] - k[2] * 0.4, k[1] - k[2] * 0.45), k[2] * 1.5, [
-            Color(lightC(cb, 0.1)),
-            Color(cb),
-            Color(darkC(cb, 0.6)),
-          ], const [
-            0,
-            0.45,
-            1
-          ]);
-        c.drawPath(p, Bk.f);
-        Bk.f.shader = null;
-        // leaf texture
+        // lower clusters sit a little in the shade of the upper ones
+        final cb = mixC(mixC(base, shC, 0.35), base, hgt.clamp(0.0, 1.0));
+        final cs = mixC(cb, _navy, 0.45), ch = mixC(cb, _leafLit, 0.35);
+        _tone3(c, p, cb, cs, ch, k[2] * 0.3, k[2] * 0.2);
+        // leaf texture in the same three tones
         c.save();
         c.clipPath(p);
-        final nl = (k[2] * k[2] / 8).round();
+        final nl = (k[2] * k[2] / 10).round();
         for (var j = 0; j < nl; j++) {
           final a = rng.next() * 6.28;
           final d = math.sqrt(rng.next()) * k[2] * 1.05;
           final dx = math.cos(a) * d, dy = math.sin(a) * d;
           final lit = (dx * kLightX + dy * kLightY) / k[2];
           final col = lit > 0.25
-              ? lightC(cb, 0.08 + rng.next() * 0.14)
-              : (lit < -0.2 ? darkC(cb, 0.35 + rng.next() * 0.3) : mixC(cb, darkC(cb, 0.25), rng.next()));
-          final lf = Bk.leaf(k[0] + dx, k[1] + dy, rng.next() * 6.28, rng.range(3.5, 6.5), rng.range(1.2, 2.2));
-          Bk.solid(c, lf, withA(col, 0.9));
+              ? mixC(cb, ch, 0.5 + rng.next() * 0.5)
+              : (lit < -0.2 ? mixC(cb, cs, 0.4 + rng.next() * 0.6) : mixC(cb, rng.next() < 0.5 ? cs : ch, rng.next() * 0.5));
+          final lf = Bk.leaf(k[0] + dx, k[1] + dy, rng.next() * 6.28, rng.range(4, 7), rng.range(1.5, 2.6));
+          Bk.solid(c, lf, withA(col, 0.85));
+        }
+        // top clusters catch an extra highlight
+        if (hgt > 0.55) {
+          final hx = k[0] + kLightX * k[2] * 0.32, hy = k[1] + kLightY * k[2] * 0.32;
+          Bk.blurFill(c, Bk.blob(hx, hy, k[2] * 0.3, rng, n: 7, wobble: 0.3), withA(mixC(ch, 0xFFFFF2D0, 0.35), 0.6), 2.5);
         }
         c.restore();
-        Bk.inner(c, p, 5, darkC(base, 0.9), 0.55);
-        Bk.rim(c, p, 2.2, 2.6, withA(0xFFA6C2B4, 0.2 + hgt * 0.22), 1.5, 1.0);
+        Bk.inner(c, p, 4, _navy, 0.35);
+        Bk.rim(c, p, 2.2, 2.6, withA(0xFFFFF2D0, 0.14 + hgt * 0.2), 1.5, 1.0);
       }
       // a few dark gaps where the sky can't reach
       c.save();
       c.clipPath(sil);
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 5; i++) {
         final a = rng.next() * 6.28, d = rng.range(0.3, 0.8) * R;
-        Bk.blurFill(c, Bk.blob(math.cos(a) * d, math.sin(a) * d, rng.range(3, 6), rng, n: 6), 0xAA050806, 2);
+        Bk.blurFill(c, Bk.blob(math.cos(a) * d, math.sin(a) * d, rng.range(3, 5.5), rng, n: 6), withA(mixC(shC, _navy, 0.5), 0.8), 2);
       }
       c.restore();
-      Bk.edge(c, sil, 0x55040705, 0.8);
+      Bk.edge(c, sil, 0x770A1030, 0.9);
     });
   }
 
   /// Tree foliage drawn OVER characters; canopy radius ~ r*2.6, sways with time.
   void drawCanopy(Canvas c, double x, double y, double r, int variant, double time, {double opacity = 1}) {
     if (opacity <= 0.01) return;
-    final s = _canopySprite(variant % 4);
+    final s = _canopySprite(variant % _canopyVariants);
     final cr = r * 2.6;
     final k = cr / _canopyRef;
     final ph = x * 0.013 + y * 0.007;
-    final sway = math.sin(time * 0.9 + ph) * 0.02;
+    // small per-tree turn only: the baked key light stays top-left
+    final sway = math.sin(time * 0.9 + ph) * 0.02 + math.sin(ph * 7.3) * 0.22;
     _p.color = Color.fromRGBO(255, 255, 255, opacity.clamp(0.0, 1.0));
     c.save();
     c.translate(x + math.sin(time * 0.7 + ph) * 1.2, y + math.cos(time * 0.6 + ph) * 0.8);
-    c.rotate(sway + variant * 1.3);
+    c.rotate(sway);
     c.scale(k);
     s.draw(c, _p);
     c.restore();
@@ -3002,7 +3030,8 @@ class EnvArt {
     return p;
   }
 
-  static const List<int> _bushCols = [0xFF22331E, 0xFF1C2B25, 0xFF2B3121, 0xFF2A2F25];
+  // one step darker than the canopies
+  static const List<int> _bushCols = [0xFF2A5B40, 0xFF1B4D54, 0xFF4C6734, 0xFF325437];
 
   Sprite _bakeBush(int v) {
     const R = _bushRef;
@@ -3054,9 +3083,11 @@ class EnvArt {
       for (final p in fp) {
         sil.addPath(p, Offset.zero);
       }
-      _bakeShadow(c, sil, 9, 12, 7, 0.55);
-      Bk.solid(c, mass, darkC(base, 0.6));
-      Bk.inner(c, mass, 6, 0xFF030504, 0.5);
+      final shC = mixC(base, _navy, 0.45);
+      final liC = mixC(base, _leafLit, 0.35);
+      _bakeShadow(c, sil, 9, 12, 6, 0.44);
+      Bk.solid(c, mass, mixC(shC, _navy, 0.3));
+      Bk.inner(c, mass, 6, _navy, 0.5);
       for (var i = 0; i < fronds.length; i++) {
         final f = fronds[i];
         final layer = f[3].toInt();
@@ -3067,16 +3098,16 @@ class EnvArt {
           Bk.ao(c, p, blur: 2.5, a: 0.5, dx: 1.8, dy: 2.6);
           c.restore();
         }
-        final col = mixC(mixC(darkC(base, 0.45), lightC(base, 0.06), layer / 2), darkC(base, 0.2), rng.next() * 0.5);
+        final col = mixC(mixC(mixC(base, shC, 0.6), base, layer / 2), shC, rng.next() * 0.3);
         final a = f[0];
         final rx = math.cos(a) * f[1], ry = math.sin(a) * f[1];
         final tx = rx + math.cos(a) * f[2], ty = ry + math.sin(a) * f[2];
-        // lit side of the bush (toward the light) reads a touch brighter
+        // lit side of the bush (toward the light) reads brighter, the far side navy
         final lit = math.cos(a) * kLightX + math.sin(a) * kLightY;
-        final tipCol = lit > 0 ? mixC(col, lightC(col, 0.18), lit) : mixC(col, darkC(col, 0.3), -lit);
-        Bk.lin(c, p, Offset(rx, ry), Offset(tx, ty), [darkC(col, 0.55), col, tipCol]);
-        Bk.seg(c, rx, ry, rx + (tx - rx) * 0.88, ry + (ty - ry) * 0.88, withA(darkC(col, 0.6), 0.6), 0.6);
-        if (layer == 2) Bk.rim(c, p, 0.8, 1.0, withA(0xFFA8C0B0, 0.12), 0.8, 0.4);
+        final tipCol = lit > 0 ? mixC(col, liC, lit * 0.9) : mixC(col, shC, -lit * 0.8);
+        Bk.lin(c, p, Offset(rx, ry), Offset(tx, ty), [mixC(col, _navy, 0.45), col, tipCol]);
+        Bk.seg(c, rx, ry, rx + (tx - rx) * 0.88, ry + (ty - ry) * 0.88, withA(mixC(col, _navy, 0.5), 0.6), 0.8);
+        if (layer == 2) Bk.rim(c, p, 0.8, 1.0, withA(0xFFFFF2D0, 0.16), 0.8, 0.4);
       }
       if (v == 1 || v == 3) {
         // thorns and a few dark berries
@@ -3088,13 +3119,13 @@ class EnvArt {
         for (var i = 0; i < (v == 1 ? 7 : 4); i++) {
           final a = rng.next() * 6.28, d = rng.range(0.15, 0.7) * R;
           final bx = math.cos(a) * d, by = math.sin(a) * d;
-          Bk.solid(c, Bk.circle(bx + 0.5, by + 0.7, 1.9), 0x88000000);
+          Bk.solid(c, Bk.circle(bx + 0.5, by + 0.7, 1.9), 0x880A1030);
           Bk.solid(c, Bk.circle(bx, by, 1.6), v == 1 ? 0xFF5A141C : 0xFF2E1A38);
           Bk.solid(c, Bk.circle(bx - 0.5, by - 0.5, 0.5), 0x88E0C0C0);
         }
       }
-      Bk.rim(c, sil, 2.0, 2.4, 0x24A8C0B0, 1.3, 0.8);
-      Bk.edge(c, sil, 0x55040605, 0.7);
+      Bk.rim(c, sil, 2.0, 2.4, 0x30FFF2D0, 1.3, 0.8);
+      Bk.edge(c, sil, 0x770A1030, 0.8);
     });
   }
 
@@ -3107,7 +3138,7 @@ class EnvArt {
     _p.color = Color.fromRGBO(255, 255, 255, opacity.clamp(0.0, 1.0));
     c.save();
     c.translate(x, y);
-    c.rotate(variant * 0.9 + math.sin(time * 1.3 + ph) * 0.015);
+    c.rotate(math.sin(ph * 5.1) * 0.3 + math.sin(time * 1.3 + ph) * 0.015);
     c.scale(k * (1 + math.sin(time * 1.7 + ph) * 0.008));
     s.draw(c, _p);
     c.restore();
@@ -3137,7 +3168,7 @@ class EnvArt {
               withA(darkC(col, 0.6), 0.55), 0.5);
         }
       }
-      Bk.grain(c, pp, rng, 12, 0.3, 1.2, 0xFF080504, 0.3);
+      Bk.grain(c, pp, rng, 12, 0.3, 1.2, 0xFF0A1030, 0.3);
     }
   }
 
@@ -3149,7 +3180,7 @@ class EnvArt {
       final box = Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-w, -h, w, h), const Radius.circular(3)));
       _bakeShadow(c, box, 7, 9, 5, 0.6);
       Bk.ao(c, box, blur: 2.5, a: 0.75);
-      Bk.solid(c, box, 0xFF140E0A);
+      Bk.solid(c, box, 0xFF0A1030);
       c.save();
       c.clipPath(box);
       _planks(c, const Rect.fromLTRB(-w, -h, w, h), 4, false, rng, wood);
@@ -3162,21 +3193,21 @@ class EnvArt {
           Bk.rivet(c, cx * (w - 1.6), cy * (h - 1.6), 0.8, 0xFF7A8088);
         }
       }
-      Bk.inner(c, box, 2.5, 0xFF050303, 0.55);
-      Bk.edge(c, box, 0x8C050404, 0.8);
+      Bk.inner(c, box, 2.5, 0xFF0A1030, 0.55);
+      Bk.edge(c, box, 0x8C0A1030, 0.8);
     });
     _chestInside = Sprite.bake(const Rect.fromLTRB(-w, -h, w, h), (c) {
       final inner = Path()
         ..addRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-w + 4, -h + 4, w - 4, h - 4), const Radius.circular(2)));
-      Bk.lin(c, inner, const Offset(0, -h), const Offset(0, h), const [0xFF070507, 0xFF120E14, 0xFF1A1E28]);
+      Bk.lin(c, inner, const Offset(0, -h), const Offset(0, h), const [0xFF0A1030, 0xFF0A1030, 0xFF1A1E28]);
       Bk.bakeGlow(c, 0, 4, 18, _runeGlow, 0.18);
-      Bk.inner(c, inner, 3, 0xFF000000, 0.7);
+      Bk.inner(c, inner, 3, 0xFF0A1030, 0.7);
     });
     _chestLid = Sprite.bake(const Rect.fromLTRB(-w - 3, -h - 3, w + 3, h + 3), (c) {
       final rng = ArtRng(409);
       final lidR = RRect.fromRectAndRadius(const Rect.fromLTRB(-w + 1.5, -h + 1.5, w - 1.5, h - 1.5), const Radius.circular(3));
       final lid = Path()..addRRect(lidR);
-      Bk.solid(c, lid, 0xFF120D09);
+      Bk.solid(c, lid, 0xFF0A1030);
       c.save();
       c.clipPath(lid);
       _planks(c, lidR.outerRect, 5, true, rng, wood);
@@ -3196,19 +3227,19 @@ class EnvArt {
       }
       // carved arcane sigil groove (glow added separately)
       final rp = _chestRunePath();
-      Bk.line(c, rp, 0xCC070505, 2.4);
+      Bk.line(c, rp, 0xCC0A1030, 2.4);
       Bk.line(c, rp.shift(const Offset(0.5, 0.6)), 0x22E0D0B8, 0.5);
       // lock plate
       final plate = Bk.poly([-5, h - 9, 5, h - 9, 5.5, h - 3.5, 0, h + 0.5, -5.5, h - 3.5]);
       Bk.ao(c, plate, blur: 1.2, a: 0.6, dx: 0.6, dy: 0.8);
       Bk.lin(c, plate, const Offset(-5, h - 9), const Offset(5, h), const [0xFF6A7076, 0xFF3E4348, 0xFF22262A]);
-      Bk.edge(c, plate, 0x88060606, 0.6);
-      Bk.solid(c, Bk.circle(0, h - 5.8, 1.3), 0xFF050406);
-      Bk.solid(c, Bk.poly([-0.7, h - 5.5, 0.7, h - 5.5, 0.4, h - 2.8, -0.4, h - 2.8]), 0xFF050406);
+      Bk.edge(c, plate, 0x880A1030, 0.6);
+      Bk.solid(c, Bk.circle(0, h - 5.8, 1.3), 0xFF0A1030);
+      Bk.solid(c, Bk.poly([-0.7, h - 5.5, 0.7, h - 5.5, 0.4, h - 2.8, -0.4, h - 2.8]), 0xFF0A1030);
       Bk.spec(c, -3, h - 7.5, 1.6, 0.8, 0.35);
-      Bk.inner(c, lid, 2.5, 0xFF050303, 0.5);
+      Bk.inner(c, lid, 2.5, 0xFF0A1030, 0.5);
       Bk.rim(c, lid, 1.0, 1.2, 0x22E0D0B8, 0.9, 0.5);
-      Bk.edge(c, lid, 0x8C050404, 0.8);
+      Bk.edge(c, lid, 0x8C0A1030, 0.8);
     });
     _chestGlow = Sprite.bake(const Rect.fromLTRB(-w - 6, -h - 6, w + 6, h + 6), (c) {
       final rp = _chestRunePath();
@@ -3450,8 +3481,8 @@ class EnvArt {
     for (var i = 0; i < 4; i++) {
       Bk.solid(c, Bk.circle(7.9, -5.5 + i * 3.6, 0.45), 0xAAE0C88A);
     }
-    Bk.inner(c, b, 2.4, 0xFF08060C, 0.55);
-    Bk.edge(c, b, 0x99060508, 0.6);
+    Bk.inner(c, b, 2.4, 0xFF0A1030, 0.55);
+    Bk.edge(c, b, 0x990A1030, 0.6);
     c.restore();
   }
 
@@ -3486,8 +3517,8 @@ class EnvArt {
       ..lineTo(-2.2, -2.6);
     Bk.bakeGlow(c, 0, -1.5, 6, _runeGlow, 0.25);
     Bk.line(c, rn, withA(_rune, 0.85), 0.8);
-    Bk.inner(c, shirt, 2.2, 0xFF06080A, 0.55);
-    Bk.edge(c, shirt, 0x99050607, 0.6);
+    Bk.inner(c, shirt, 2.2, 0xFF0A1030, 0.55);
+    Bk.edge(c, shirt, 0x990A1030, 0.6);
   }
 
   static void _lAegis(Canvas c) {
@@ -3503,7 +3534,7 @@ class EnvArt {
       ..lineTo(7.5, 0)
       ..addOval(Rect.fromCircle(center: Offset.zero, radius: 5.5));
     Bk.bakeGlow(c, 0, 0, 9, 0xA866FF, 0.2);
-    Bk.line(c, em, 0xCC0A080E, 1.6);
+    Bk.line(c, em, 0xCC0A1030, 1.6);
     Bk.line(c, em, 0xFFA08048, 0.7);
     final boss = Bk.circle(0, 0, 3.2);
     Bk.ao(c, boss, blur: 1, a: 0.6, dx: 0.4, dy: 0.6);
@@ -3516,9 +3547,9 @@ class EnvArt {
     for (var i = 0; i < 3; i++) {
       Bk.seg(c, -6.0 + i * 4, 2.0 + i, -3.0 + i * 4, 4.0 - i, 0x30E0E4E8, 0.4);
     }
-    Bk.inner(c, face, 2, 0xFF000000, 0.5);
+    Bk.inner(c, face, 2, 0xFF0A1030, 0.5);
     Bk.rim(c, s, 1, 1.2, 0x44E0E4E8, 0.8, 0.4);
-    Bk.edge(c, s, 0x99050607, 0.6);
+    Bk.edge(c, s, 0x990A1030, 0.6);
   }
 
   static void _lOwlEye(Canvas c) {
@@ -3536,20 +3567,20 @@ class EnvArt {
       Bk.lin(c, ear, Offset(sd * 3.5, -2), Offset(sd * 6.5, -4), const [0xFF6A5028, 0xFF3A2A14]);
     }
     Bk.dome(c, disc, -1.5, 1.5, 8, 0xFF6E5430, hi: 0.4, lo: 0.6);
-    Bk.line(c, Bk.circle(0, 3, 5.2), 0x88140C06, 0.8);
+    Bk.line(c, Bk.circle(0, 3, 5.2), 0x880A1030, 0.8);
     final eye = Bk.circle(0, 3, 3.6);
     Bk.f
       ..color = const Color(0xFFFFFFFF)
       ..shader = rg(const Offset(-0.8, 2.2), 4.4, const [Color(0xFFFFE08A), Color(0xFFE09A20), Color(0xFF5A2A06)]);
     c.drawPath(eye, Bk.f);
     Bk.f.shader = null;
-    Bk.solid(c, Bk.oval(0, 3, 0.8, 2.8), 0xFF0A0604);
+    Bk.solid(c, Bk.oval(0, 3, 0.8, 2.8), 0xFF0A1030);
     Bk.spec(c, -1.2, 1.8, 1.0, 0.7, 0.8);
-    Bk.edge(c, disc, 0x99060404, 0.6);
+    Bk.edge(c, disc, 0x990A1030, 0.6);
   }
 
   static void _lLens(Canvas c) {
-    Bk.seg(c, 4, 4, 11.5, 11.5, 0xAA050404, 3.4);
+    Bk.seg(c, 4, 4, 11.5, 11.5, 0xAA0A1030, 3.4);
     Bk.seg(c, 4, 4, 11, 11, 0xFF2A2420, 2.6);
     Bk.seg(c, 4, 4, 11, 11, 0x55C8C0B0, 0.6);
     final ring = Bk.circle(-2, -2, 8.5);
@@ -3568,7 +3599,7 @@ class EnvArt {
     }
     Bk.line(c, Bk.poly([-5, -3, -2.5, -0.5, 0.5, -4, 2.5, -1], close: false), 0x5590B0FF, 0.4);
     Bk.spec(c, -5, -5, 2.2, 1.2, 0.6);
-    Bk.edge(c, ring, 0x99050607, 0.6);
+    Bk.edge(c, ring, 0x990A1030, 0.6);
   }
 
   static void _crystal(Canvas c, double x, double y, double a, double len, double w, List<int> cols) {
@@ -3603,7 +3634,7 @@ class EnvArt {
       // silver claw setting
       for (final sd in [-1.0, 0.0, 1.0]) {
         final p = Bk.curve([sd * 2.5, 11.5, sd * 5, 8, sd * 4.2, 4.5]);
-        Bk.line(c, p, 0xAA050607, 1.8);
+        Bk.line(c, p, 0xAA0A1030, 1.8);
         Bk.line(c, p, 0xFF9CA2AA, 1.1);
       }
       final base = Bk.oval(0, 11.5, 4.5, 1.8);
@@ -3623,7 +3654,7 @@ class EnvArt {
     }
     final cover = Path()..addRRect(RRect.fromRectAndRadius(const Rect.fromLTRB(-9, -11, 9, 11), const Radius.circular(1.5)));
     Bk.lin(c, cover, const Offset(-9, -11), const Offset(9, 11), [lightC(col, 0.1), col, darkC(col, 0.55)]);
-    Bk.grain(c, cover, ArtRng(n * 7), 30, 0.3, 0.9, 0xFF050404, 0.35);
+    Bk.grain(c, cover, ArtRng(n * 7), 30, 0.3, 0.9, 0xFF0A1030, 0.35);
     final spine = Path()..addRect(const Rect.fromLTRB(-9, -11, -6, 11));
     Bk.solid(c, spine, withA(darkC(col, 0.5), 0.9));
     for (final y in [-7.0, 0.0, 7.0]) {
@@ -3654,12 +3685,12 @@ class EnvArt {
       em.addOval(Rect.fromCircle(center: const Offset(1.5, 0), radius: 5.4));
     }
     if (n == 3) Bk.bakeGlow(c, 1.5, 0, 8, 0xA060FF, 0.35);
-    Bk.line(c, em, 0xCC07050A, 1.6);
+    Bk.line(c, em, 0xCC0A1030, 1.6);
     Bk.line(c, em, n == 3 ? 0xFFC8A0FF : 0xFF9A8450, 0.6);
     final clasp = Path()..addRect(const Rect.fromLTRB(8, -1.6, 10.8, 1.6));
     Bk.solid(c, clasp, 0xFF8A8E92);
-    Bk.inner(c, cover, 2, 0xFF050404, 0.5);
-    Bk.edge(c, cover, 0x99050404, 0.6);
+    Bk.inner(c, cover, 2, 0xFF0A1030, 0.5);
+    Bk.edge(c, cover, 0x990A1030, 0.6);
     c.restore();
   }
 
@@ -3679,7 +3710,7 @@ class EnvArt {
         ..close();
       Bk.ao(c, boot, blur: 1.2, a: 0.6, dx: 0.6, dy: 0.9);
       Bk.lin(c, boot, const Offset(-4.5, -11), const Offset(8, 8), [lightC(col, 0.1), col, darkC(col, 0.5)]);
-      Bk.grain(c, boot, ArtRng(11 + i), 18, 0.3, 0.8, 0xFF050404, 0.3);
+      Bk.grain(c, boot, ArtRng(11 + i), 18, 0.3, 0.8, 0xFF0A1030, 0.3);
       // sole
       Bk.solid(c, Path()..addRect(const Rect.fromLTRB(-4.5, 6.6, 8, 8)), 0xFF15100C);
       // cuff fold
@@ -3708,8 +3739,8 @@ class EnvArt {
         Bk.lin(c, fe, const Offset(-4.5, -4), const Offset(-9, -7), const [0xFF6E6A60, 0xFFA8A496]);
         Bk.seg(c, -4.5, -4, -9.2, -6.8, 0x88302A24, 0.3);
       }
-      Bk.inner(c, boot, 1.6, 0xFF040303, 0.5);
-      Bk.edge(c, boot, 0x99050404, 0.5);
+      Bk.inner(c, boot, 1.6, 0xFF0A1030, 0.5);
+      Bk.edge(c, boot, 0x990A1030, 0.5);
       c.restore();
     }
   }
@@ -3741,7 +3772,7 @@ class EnvArt {
         ..addRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(0, y), width: 16, height: 3), const Radius.circular(1)));
       Bk.ao(c, cap, blur: 0.8, a: 0.5, dy: 0.5);
       Bk.lin(c, cap, Offset(-8, y - 1.5), Offset(8, y + 1.5), [lightC(frame, 0.25), frame, darkC(frame, 0.5)]);
-      Bk.edge(c, cap, 0x99050404, 0.5);
+      Bk.edge(c, cap, 0x990A1030, 0.5);
     }
     for (final x in [-7.0, 7.0]) {
       final post = Path()..addRect(Rect.fromLTRB(x - 0.8, -9.5, x + 0.8, 9.5));
@@ -3833,12 +3864,12 @@ class EnvArt {
     final sack = Bk.smooth(const [-2, -5, 2, -5, 8, 0, 8, 7, 3, 10, -3, 10, -8, 7, -8, 0]);
     Bk.ao(c, sack, blur: 1.4, a: 0.6, dx: 0.6, dy: 1);
     Bk.dome(c, sack, -2, 1, 11, 0xFF4A3A2A, hi: 0.22, lo: 0.6);
-    Bk.grain(c, sack, ArtRng(5), 26, 0.3, 0.8, 0xFF050404, 0.3);
+    Bk.grain(c, sack, ArtRng(5), 26, 0.3, 0.8, 0xFF0A1030, 0.3);
     final top = Bk.poly([-3, -5, 3, -5, 4.5, -9, 0, -7.5, -4.5, -9]);
     Bk.dome(c, top, -1, -7, 5, 0xFF56442F, hi: 0.2, lo: 0.5);
     Bk.seg(c, -3.5, -5, 3.5, -5, 0xFF8A7A5A, 0.9);
-    Bk.inner(c, sack, 2, 0xFF050404, 0.5);
-    Bk.edge(c, sack, 0x99050404, 0.5);
+    Bk.inner(c, sack, 2, 0xFF0A1030, 0.5);
+    Bk.edge(c, sack, 0x990A1030, 0.5);
     final coin = Bk.circle(5.5, 9.5, 2);
     Bk.dome(c, coin, 5, 9, 2.5, 0xFFA8883C, hi: 0.4, lo: 0.5);
   }
@@ -3853,7 +3884,7 @@ class EnvArt {
     final body = Bk.poly([0, top, 7, -7, 6, 8, 0, bot, -6, 8, -7, -7]);
     final left = Bk.poly([0, top, rx, -6, rx, 7, 0, bot, -6, 8, -7, -7]);
     final right = Bk.poly([0, top, 7, -7, 6, 8, 0, bot, rx, 7, rx, -6]);
-    final smoke = mixC(col, 0xFF0C0C14, 0.78);
+    final smoke = mixC(col, 0xFF0A1030, 0.78);
     final lc = frame == 0 ? darkC(smoke, 0.35) : lightC(smoke, 0.1);
     final rc = frame == 0 ? lightC(smoke, 0.1) : darkC(smoke, 0.35);
     Bk.lin(c, left, const Offset(-7, top), const Offset(0, bot), [lightC(lc, 0.15), lc, darkC(lc, 0.4)]);
@@ -3861,7 +3892,7 @@ class EnvArt {
     // carved bands
     for (final y in [-9.0, 10.0]) {
       final band = Bk.curve([-6.6, y, rx, y + 0.8, 6.6, y]);
-      Bk.line(c, band, 0xAA050508, 1.1);
+      Bk.line(c, band, 0xAA0A1030, 1.1);
       Bk.line(c, band.shift(const Offset(0, 0.6)), withA(lightC(col, 0.2), 0.35), 0.4);
       for (var k = -1; k <= 1; k++) {
         Bk.solid(c, Bk.circle(rx + k * 3.0, y + (y < 0 ? -2 : 2), 0.45), withA(lightC(col, 0.4), 0.6));
@@ -4140,7 +4171,7 @@ class EnvArt {
       final rect = Rect.fromCenter(center: Offset(x, y + rr * 0.15), width: (rr + 10) * 2, height: (rr + 10) * 1.3);
       _s
         ..strokeWidth = 3
-        ..color = const Color(0x77070A0C);
+        ..color = const Color(0x770A1030);
       c.drawOval(rect, _s);
       _s
         ..strokeWidth = 1.6
@@ -4220,7 +4251,7 @@ class EnvArt {
             ? mixC(0xFF3A3E41, 0xFF62676A, (lit * 0.8).clamp(0.0, 1.0))
             : mixC(0xFF3A3E41, 0xFF16191C, (-lit * 0.75).clamp(0.0, 1.0));
         Bk.lin(c, quad, Offset(f.pts[0], f.pts[1]), Offset(f.pts[6], f.pts[7]), [darkC(col, 0.35), col, lightC(col, 0.05)]);
-        Bk.grain(c, quad, rng, 50, 0.3, 1.0, 0xFF050606, 0.35);
+        Bk.grain(c, quad, rng, 50, 0.3, 1.0, 0xFF0A1030, 0.35);
         Bk.grain(c, quad, rng, 16, 0.3, 0.8, 0xFFD8DCD0, 0.1);
         Bk.edge(c, Bk.poly([f.pts[2], f.pts[3], f.pts[4], f.pts[5]], close: false), 0x33E0E4DC, 0.6);
       }
@@ -4235,20 +4266,20 @@ class EnvArt {
       c.restore();
       // top face
       _facets(c, top, m.top, m.topCx - r * 0.1, m.topCy - r * 0.08, r * 0.8, 0xFF4A4E4E, rng, 0.45);
-      Bk.grain(c, top, rng, 40, 0.3, 1.0, 0xFF050606, 0.35);
+      Bk.grain(c, top, rng, 40, 0.3, 1.0, 0xFF0A1030, 0.35);
       _lichen(c, rng, 5, r * 0.45, m.topCx, m.topCy);
-      Bk.inner(c, top, 2, 0xFF050606, 0.5);
+      Bk.inner(c, top, 2, 0xFF0A1030, 0.5);
       Bk.rim(c, top, 1.2, 1.5, 0x30E0E4DC, 1.0, 0.6);
       // carved grooves
       final runes = _runestoneRunes(m);
-      Bk.line(c, runes, 0xEE08090B, 2.4);
+      Bk.line(c, runes, 0xEE0A1030, 2.4);
       Bk.line(c, runes.shift(const Offset(0.5, 0.6)), 0x22E0E4DC, 0.5);
       // chips and cracks on the faces
       c.save();
       c.clipPath(sil);
       _cracks(c, rng, 2, r * 0.7, 0, -m.h * 0.4);
       c.restore();
-      Bk.edge(c, sil, 0x99060708, 0.9);
+      Bk.edge(c, sil, 0x990A1030, 0.9);
     });
   }
 
