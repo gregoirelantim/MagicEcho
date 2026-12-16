@@ -163,6 +163,8 @@ extension _Jungle on World {
       m.windup -= dt;
       if (m.windup <= 0) {
         m.attackTimer = def.attackCooldown;
+        m.recover =
+            def.attack == MonsterAttack.melee ? GameConfig.monsterRecoverMelee : GameConfig.monsterRecoverRanged;
         if (def.attack == MonsterAttack.melee) {
           if (d <= def.range + t.radius + 35) {
             if (_isDrake(m)) _drakeJoin(t);
@@ -180,8 +182,15 @@ extension _Jungle on World {
       }
       return;
     }
-    m.aim = math.atan2(t.y - m.y, t.x - m.x);
     if (m.attackTimer > 0) m.attackTimer -= dt;
+    if (m.recover > 0) {
+      // planted after its strike, still facing where it hit
+      m.recover -= dt;
+      return;
+    }
+    final want = math.atan2(t.y - m.y, t.x - m.x);
+    _monsterTurn(m, want);
+    final facing = wrapAngle(want - m.aim).abs() <= GameConfig.monsterFaceToStrike;
 
     if (def.epic) {
       m.specialTimer -= dt;
@@ -203,7 +212,7 @@ extension _Jungle on World {
     }
 
     if (d <= def.range + t.radius) {
-      if (m.attackTimer <= 0) {
+      if (m.attackTimer <= 0 && facing) {
         m.windup = def.attack == MonsterAttack.melee ? 0.35 : 0.45;
         events.add(GameEvent(EventType.monsterAttack,
             a: m.id & 0x7FFF, b: t.id, x: m.x, y: m.y, extra: def.index));
@@ -223,12 +232,20 @@ extension _Jungle on World {
     collider.team = -2;
     m.x = nx;
     m.y = ny;
-    m.aim = math.atan2(dy, dx);
+    _monsterTurn(m, math.atan2(dy, dx));
+  }
+
+  /// Turns [m] towards [want] at the capped monster turn rate.
+  void _monsterTurn(Monster m, double want) {
+    final da = wrapAngle(want - m.aim);
+    final maxStep = GameConfig.monsterTurnRate * World.dt;
+    m.aim = wrapAngle(m.aim + (da.abs() <= maxStep ? da : da.sign * maxStep));
   }
 
   void _resetMonster(Monster m) {
     m.target = -1;
     m.windup = 0;
+    m.recover = 0;
     m.specialWindup = 0;
     m.returning = true;
     // A drake going home (full heal) ends its fight: the next one starts
@@ -304,6 +321,15 @@ extension _Jungle on World {
     if (basic && rng.nextDouble() < src.critChance) {
       amt *= 1 + GameConfig.critBonus + src.items.critDamage;
       events.add(GameEvent(EventType.crit, a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: 4));
+    }
+    // Umbra: from behind (where the monster faces) = backstab +30 %, as on
+    // heroes.
+    if (basic && src.hero.passive.kind == PassiveKind.execute) {
+      final toSrc = math.atan2(src.y - m.y, src.x - m.x);
+      if (wrapAngle(toSrc - m.aim).abs() > 1.9) {
+        amt *= 1.3;
+        events.add(GameEvent(EventType.crit, a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: 4));
+      }
     }
     if (basic) amt += src.maxHp * src.items.hpOnHit * GameConfig.damageScale;
     if (basic && src.items.thirdHit > 0 && ++src.basicCount % 3 == 0) amt *= 1 + src.items.thirdHit;

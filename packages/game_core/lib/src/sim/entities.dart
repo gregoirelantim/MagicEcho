@@ -683,6 +683,10 @@ class Monster {
   /// Attack wind-up left (0 = not attacking).
   double windup = 0;
 
+  /// Planted after a strike (no move, no turn): the window to walk around
+  /// it, as on Wild Rift.
+  double recover = 0;
+
   /// Epic special: cooldown, wind-up left, target point / angle.
   double specialTimer = 0;
   double specialWindup = 0;

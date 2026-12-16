@@ -216,6 +216,13 @@ class GameConfig {
   static const double campRespawn = 60;
   static const double monsterLeash = 560;
 
+  /// Monsters turn at a capped rate, strike only when facing their target,
+  /// and stay planted (facing kept) for a moment after each strike.
+  static const double monsterTurnRate = 4.5; // rad/s
+  static const double monsterFaceToStrike = 0.6; // rad
+  static const double monsterRecoverMelee = 0.5;
+  static const double monsterRecoverRanged = 0.35;
+
   /// A monster keeps fighting a target up to this far beyond its leash
   /// (ranged heroes can pull without resetting it).
   static const double monsterReach = 200;
