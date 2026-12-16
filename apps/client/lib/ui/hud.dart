@@ -179,15 +179,21 @@ class _HudPainter extends CustomPainter {
   }
 
   /// A drake bonus badge: dark disc, tier-coloured ring and wing, tier pips.
+  static final Paint _badgeFill = Paint();
+  static final Paint _badgeLine = Paint()..style = PaintingStyle.stroke;
+  static final Paint _badgeBone = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
   static void paintDrakeBadge(Canvas canvas, Offset c0, double r, int tier) {
     final col = drakeTierColors[tier.clamp(0, 2)];
-    canvas.drawCircle(c0, r + 1.5 * r / 8, Paint()..color = const Color(0x66000000));
-    canvas.drawCircle(c0, r, Paint()..color = const Color(0xFF221432));
+    final f = _badgeFill..color = const Color(0x66000000);
+    canvas.drawCircle(c0, r + 1.5 * r / 8, f);
+    canvas.drawCircle(c0, r, f..color = const Color(0xFF221432));
     canvas.drawCircle(
         c0,
         r,
-        Paint()
-          ..style = PaintingStyle.stroke
+        _badgeLine
           ..strokeWidth = r * 0.2
           ..color = col);
     // Dragon wing: arm up to the wrist, three finger bones, scalloped membrane.
@@ -202,18 +208,16 @@ class _HudPainter extends CustomPainter {
       ..quadraticBezierTo(q(1.8, 1.6).dx, q(1.8, 1.6).dy, f3.dx, f3.dy)
       ..quadraticBezierTo(q(-1.2, 2.0).dx, q(-1.2, 2.0).dy, sh.dx, sh.dy)
       ..close();
-    canvas.drawPath(wing, Paint()..color = col);
-    final bone = Paint()
-      ..style = PaintingStyle.stroke
+    canvas.drawPath(wing, f..color = col);
+    final bone = _badgeBone
       ..strokeWidth = 0.7 * s
-      ..strokeCap = StrokeCap.round
       ..color = const Color(0xCC221432);
     for (final f in [f1, f2, f3]) {
       canvas.drawLine(wr, Offset(wr.dx + (f.dx - wr.dx) * 0.85, wr.dy + (f.dy - wr.dy) * 0.85), bone);
     }
     // Tier pips under the wing.
     for (var i = 0; i <= tier; i++) {
-      canvas.drawCircle(Offset(c0.dx + (i - tier / 2) * 2.6 * s, c0.dy + 5.6 * s), 0.9 * s, Paint()..color = col);
+      canvas.drawCircle(Offset(c0.dx + (i - tier / 2) * 2.6 * s, c0.dy + 5.6 * s), 0.9 * s, f..color = col);
     }
   }
 
