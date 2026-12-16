@@ -2758,7 +2758,8 @@ class WorldRenderer implements EventListener, CastSink {
       case EventType.decoyShatter:
         snd.play('glass_hit', x: e.x, y: e.y);
       case EventType.trapTrigger:
-        snd.play('shadow_hit', x: e.x, y: e.y);
+        final owner = s.entry(e.b)?.hero ?? -1;
+        if (!snd.heroImpact(owner, x: e.x, y: e.y)) snd.play('shadow_hit', x: e.x, y: e.y);
         snd.play(Sfx.stun, volume: 0.6, x: e.x, y: e.y);
       case EventType.monsterHit:
         snd.play(Sfx.monHit, volume: e.b == my ? 0.7 : 0.45, x: e.x, y: e.y, minGapMs: 70);

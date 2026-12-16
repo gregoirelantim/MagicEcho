@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:game_core/data.dart';
 
 import '../app/settings.dart';
@@ -61,8 +62,33 @@ abstract final class Sfx {
   /// Team pings by kind (1 danger, 2 attack, 3 on my way, 4 enemy spotted).
   static const pings = ['ping_danger', 'ping_attack', 'ping_go', 'ping_spot'];
 
-  /// Hero elements, by hero index.
+  /// Hero elements, by hero index (fallback sounds for the first 7 heroes).
   static const elements = ['fire', 'ice', 'nature', 'shadow', 'earth', 'astral', 'glass'];
+
+  /// Per-ability hero sounds (tools/gen_sounds2.py): `h<hero>_<slot>` for
+  /// each slot below, plus impacts `h<hero>_hit` (basic attack) and
+  /// `h<hero>_hit2` (spells and ultimate). Heroes past [heroCount] fall back
+  /// to the element sounds.
+  static const heroCount = 12;
+  static const slots = ['basic', 's1', 's2', 's3', 'ult', 'form'];
+
+  static SpellDef? spellOfSlot(HeroDef hero, int slot) => switch (slot) {
+        0 => hero.basic,
+        1 => hero.spell1,
+        2 => hero.spell2,
+        3 => hero.spell3,
+        4 => hero.ultimate,
+        _ => hero.formBasic,
+      };
+
+  static List<String> get heroFiles => [
+        for (var h = 0; h < Heroes.all.length && h < heroCount; h++) ...[
+          for (var k = 0; k < slots.length; k++)
+            if (spellOfSlot(Heroes.all[h], k) != null) 'h${h}_${slots[k]}',
+          'h${h}_hit',
+          'h${h}_hit2',
+        ],
+      ];
 
   static List<String> get all => [
         uiClick, uiSelect, uiConfirm, uiError, uiMatchFound, uiLock, uiBuy, uiInvite, uiRankUp, //
@@ -72,6 +98,7 @@ abstract final class Sfx {
         bulbBurst, fruitPop, bloomReveal, crystalFuse, crystalBoom, windLaunch, land, ultEnemy, ultAlly,
         ...pings,
         for (final e in elements) ...['${e}_cast', '${e}_hit', 'ult_$e'],
+        ...heroFiles,
       ];
 }
 
@@ -101,8 +128,15 @@ class Sound {
   double listenerX = 0, listenerY = 0;
   bool hasListener = false;
 
-  /// Spell index -> (element, ultimate?).
+  /// Spell index -> (hero, ultimate?).
   late final List<(int, bool)> _spellElement = _buildSpellMap();
+
+  /// Spell index -> (hero, slot index in [Sfx.slots]), or (-1, -1).
+  late final List<(int, int)> _spellSlot = _buildSlotMap();
+
+  /// sfx names present in the asset bundle (null until the manifest is read:
+  /// then every known name is assumed present).
+  Set<String>? _bundled;
 
   double get master => Settings.masterVolume;
   double get musicVolume => Settings.musicVolume;
@@ -132,10 +166,37 @@ class Sound {
       _pool.add(p);
       _startedAt.add(-100000);
     }
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      final names = {
+        for (final a in manifest.listAssets())
+          if (a.startsWith('assets/sfx/') && a.endsWith('.wav')) a.substring(11, a.length - 4),
+      };
+      if (names.isNotEmpty) _bundled = names;
+    } catch (_) {}
     if (!kIsWeb) {
       // Copy the assets out of the bundle once, so the first play is instant.
-      unawaited(AudioCache.instance.loadAll([for (final s in Sfx.all) 'sfx/$s.wav']).catchError((_) => <Uri>[]));
+      final files = [for (final s in Sfx.all) if (_has(s)) 'sfx/$s.wav'];
+      unawaited(AudioCache.instance.loadAll(files).catchError((_) => <Uri>[]));
     }
+  }
+
+  bool _has(String name) => _bundled?.contains(name) ?? true;
+
+  /// `h<hero>_<suffix>` when that hero has per-ability sounds and the file
+  /// is bundled, else null (callers fall back to the element sounds).
+  String? _heroSound(int hero, String suffix) {
+    if (hero < 0 || hero >= Sfx.heroCount) return null;
+    final name = 'h${hero}_$suffix';
+    return _has(name) ? name : null;
+  }
+
+  /// A hero's own heavy impact (traps, mines); false when it has none.
+  bool heroImpact(int hero, {double? x, double? y, double volume = 0.8}) {
+    final own = _heroSound(hero, 'hit2') ?? _heroSound(hero, 'hit');
+    if (own == null) return false;
+    play(own, volume: volume, x: x, y: y, rate: _vary, minGapMs: 60);
+    return true;
   }
 
   /// Browsers only allow audio after a user gesture.
@@ -198,11 +259,27 @@ class Sound {
   (int, bool) elementOf(int spellIndex) =>
       spellIndex >= 0 && spellIndex < _spellElement.length ? _spellElement[spellIndex] : (-1, false);
 
-  /// Cast sound for a spell (element of the hero that owns it).
+  /// (hero, slot) owning a spell; slot indexes [Sfx.slots], -1 if none.
+  (int, int) slotOf(int spellIndex) =>
+      spellIndex >= 0 && spellIndex < _spellSlot.length ? _spellSlot[spellIndex] : (-1, -1);
+
+  /// Cast sound for a spell: its own per-ability sound, else the element of
+  /// the hero that owns it.
   void cast(int spellIndex, {double? x, double? y, bool mine = false}) {
-    final (el, ult) = elementOf(spellIndex);
     final vol = mine ? 0.85 : 0.6;
-    if (el < 0) {
+    final (hero, slot) = slotOf(spellIndex);
+    final own = slot >= 0 ? _heroSound(hero, Sfx.slots[slot]) : null;
+    if (own != null) {
+      if (slot == 4) {
+        play(own, volume: 1.0, x: x, y: y, minGapMs: 300);
+      } else {
+        // Basic attacks repeat constantly: a touch softer than spells.
+        play(own, volume: slot == 0 || slot == 5 ? vol * 0.85 : vol, x: x, y: y, rate: _vary);
+      }
+      return;
+    }
+    final (el, ult) = elementOf(spellIndex);
+    if (el < 0 || el >= Sfx.elements.length) {
       play(Sfx.dash, volume: vol * 0.6, x: x, y: y);
       return;
     }
@@ -214,23 +291,48 @@ class Sound {
     }
   }
 
+  /// Impact of a spell: the hero's light hit for basic attacks, the heavier
+  /// one for spells and the ultimate.
   void hit(int spellIndex, {double? x, double? y, double volume = 0.7}) {
+    final (hero, slot) = slotOf(spellIndex);
+    if (slot >= 0) {
+      final heavy = slot >= 1 && slot <= 4;
+      final own = (heavy ? _heroSound(hero, 'hit2') : null) ?? _heroSound(hero, 'hit');
+      if (own != null) {
+        play(own, volume: volume, x: x, y: y, rate: _vary, minGapMs: 60);
+        return;
+      }
+    }
     final (el, _) = elementOf(spellIndex);
-    if (el < 0) {
+    if (el < 0 || el >= Sfx.elements.length) {
       play(Sfx.monHit, volume: volume * 0.8, x: x, y: y, rate: _vary);
       return;
     }
     play('${Sfx.elements[el]}_hit', volume: volume, x: x, y: y, rate: _vary, minGapMs: 60);
   }
 
+  /// Covers every hero (the ultimate flag drives the enemy-ult warning).
   static List<(int, bool)> _buildSpellMap() {
     final map = List<(int, bool)>.filled(Spells.all.length, (-1, false));
-    for (var h = 0; h < Heroes.all.length && h < Sfx.elements.length; h++) {
+    for (var h = 0; h < Heroes.all.length; h++) {
       final hero = Heroes.all[h];
       for (final s in [hero.basic, hero.spell1, hero.spell2, hero.spell3, hero.formBasic]) {
         if (s != null && map[s.index].$1 < 0) map[s.index] = (h, false);
       }
       map[hero.ultimate.index] = (h, true);
+    }
+    return map;
+  }
+
+  static List<(int, int)> _buildSlotMap() {
+    final map = List<(int, int)>.filled(Spells.all.length, (-1, -1));
+    for (var h = 0; h < Heroes.all.length; h++) {
+      final hero = Heroes.all[h];
+      for (var k = 0; k < Sfx.slots.length; k++) {
+        final s = Sfx.spellOfSlot(hero, k);
+        if (s == null || s.index < 0 || s.index >= map.length) continue;
+        if (k == 4 || map[s.index].$1 < 0) map[s.index] = (h, k);
+      }
     }
     return map;
   }

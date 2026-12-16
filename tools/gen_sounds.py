@@ -4,6 +4,9 @@
 Usage: python3 tools/gen_sounds.py  ->  apps/client/assets/sfx/*.wav,
                                         apps/client/assets/music/*.wav
 Only numpy is needed. Deterministic (fixed seeds).
+Hero ability sounds and the core effects listed by `gen_sounds2.py --list`
+now come from tools/gen_sounds2.py: this script skips them (pass a name
+explicitly to force the old version).
 """
 import os
 import wave
@@ -668,8 +671,14 @@ def build_music():
 if __name__ == '__main__':
     import sys
     only = sys.argv[1:]
+    try:
+        from gen_sounds2 import OWNED
+    except ImportError:
+        OWNED = set()
     for k, f in SFX.items():
         if only and k not in only:
+            continue
+        if not only and k in OWNED:
             continue
         save(k, f())
         print('sfx', k)
