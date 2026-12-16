@@ -241,6 +241,32 @@ void main() {
     expect(a.channel, Channel.none, reason: 'casting cancels the recall');
   });
 
+  test('bots do not hover at an enemy fountain after loot they cannot reach', () {
+    final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
+    final w = World(map: map, mode: GameMode.solo, seed: 9)
+      ..jungleEnabled = false
+      ..zoneEnabled = false
+      ..endless = true;
+    final a = w.addPlayer('A', 0, Heroes.brann, isBot: true);
+    final b = w.addPlayer('B', 1, Heroes.pyra);
+    start(w);
+    final brain = BotBrain(a.id, 3, skill: 0.6);
+    // B waits at its fountain; a gold pile lies inside its fountain's reach.
+    final base = w.map.bases[1];
+    final ang = math.atan2(w.map.centerY - base.y, w.map.centerX - base.x);
+    final (gx, gy) = w.map.pushOut(base.x + math.cos(ang) * 470, base.y + math.sin(ang) * 470, 16);
+    w.loot.add(LootDrop(w.nextId(), LootDrop.gold, 30, gx, gy));
+    w.debugTeleport(a, base.x + math.cos(ang) * 720, base.y + math.sin(ang) * 720);
+    var near = 0;
+    for (var i = 0; i < 30 * 20; i++) {
+      tick(w, {a.id: brain.think(w, a), b.id: PlayerInput()});
+      // Bots slide along the edge of an enemy base's reach (up to ~710).
+      if (dist(a.x, a.y, base.x, base.y) < GameConfig.fountainRange + 200) near++;
+    }
+    expect(a.alive, isTrue);
+    expect(near, lessThan(30 * 8), reason: 'the bot went on with its life instead of circling the fountain');
+  });
+
   test('a melee basic locked at the wind-up misses a target that vanished into stealth', () {
     final w = world();
     final a = w.addPlayer('A', 0, Heroes.brann);

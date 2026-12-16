@@ -289,15 +289,20 @@ class BotBrain {
     final vr = me.visionRadius;
     double bestD = vr;
     double? lx, ly;
+    // Not near an enemy base: the move steering slides along the edge of its
+    // reach (up to fountainRange + 190) and the bot would hover there.
+    const baseShy = 190.0;
     for (final l in w.loot) {
       final d = dist(me.x, me.y, l.x, l.y);
       if (d >= bestD || !_wants(me, l)) continue;
+      if (_nearEnemyBase(w, me.team, l.x, l.y, baseShy)) continue;
       bestD = d;
       lx = l.x;
       ly = l.y;
     }
     for (final ch in w.map.chests) {
       if (w.chestOpened[ch.id]) continue;
+      if (_nearEnemyBase(w, me.team, ch.x, ch.y, baseShy)) continue;
       final d = dist(me.x, me.y, ch.x, ch.y);
       if (d < bestD) {
         bestD = d;
