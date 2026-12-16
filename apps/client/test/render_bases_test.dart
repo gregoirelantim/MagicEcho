@@ -11,6 +11,7 @@ import 'package:game_core/game_core.dart';
 import 'package:magic_echo/game/match_controller.dart';
 import 'package:magic_echo/game/world_renderer.dart';
 import 'package:magic_echo/net/connection.dart';
+import 'package:magic_echo/ui/hud.dart';
 
 void main() {
   final out = Platform.environment['ART_OUT'];
@@ -85,5 +86,18 @@ void main() {
     place(me, w.map.centerX + 420, w.map.centerY + 120);
     run(1.2);
     await shot('4_drake_pit');
+
+    // 5. HUD: drake bonuses held (all three tiers).
+    me.drakeTier = 7;
+    run(0.3);
+    {
+      final rec = ui.PictureRecorder();
+      final canvas = Canvas(rec);
+      r.render(canvas, size);
+      debugHudPainter(c).paint(canvas, size);
+      final img = await rec.endRecording().toImage(size.width.toInt(), size.height.toInt());
+      final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+      File('$out/bases_5_hud_drake.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+    }
   });
 }

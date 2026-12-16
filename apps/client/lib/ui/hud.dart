@@ -31,6 +31,10 @@ class HudOverlay extends StatelessWidget {
   }
 }
 
+/// The HUD painter, for render tests.
+@visibleForTesting
+CustomPainter debugHudPainter(MatchController c) => _HudPainter(c);
+
 class _HudPainter extends CustomPainter {
   final MatchController c;
   static final TextCache _t = TextCache();
@@ -101,6 +105,7 @@ class _HudPainter extends CustomPainter {
     if (s.alive) {
       _health(canvas, size, u);
       _lives(canvas, u, c.me);
+      _drakeBadges(canvas, u, c.me);
     } else if (covered) {
       // nothing under the end screen
     } else if ((snap.self?.respawnTimer ?? 0) > 0 && !s.spectating) {
@@ -137,6 +142,72 @@ class _HudPainter extends CustomPainter {
     _t.get('RÉAP. ${GameConfig.clock(left)}', 9.5 * u, urgent ? const Color(0xFFFFC94D) : const Color(0xCCFFFFFF),
             weight: FontWeight.w800)
         .paint(canvas, Offset(180 * u, y + 1 * u));
+  }
+
+  /// Drake bonuses held (kept until the end): one badge per tier, then the
+  /// summed bonus.
+  static const List<Color> drakeTierColors = [Color(0xFF7FD8E8), Color(0xFFFF8A4C), Color(0xFFE9B8FF)];
+
+  void _drakeBadges(Canvas canvas, double u, Player me) {
+    if (me.drakeTier == 0) return;
+    final y = 45 * u;
+    var x = 170 * u;
+    var dmg = 0.0, spd = 0.0;
+    var soul = false;
+    for (var k = 0; k < 3; k++) {
+      if (me.drakeTier & (1 << k) == 0) continue;
+      dmg += GameConfig.drakeDamageBonus[k];
+      spd += GameConfig.drakeSpeedBonus[k];
+      soul |= k == 2;
+      paintDrakeBadge(canvas, Offset(x, y), 9 * u, k);
+      x += 21 * u;
+    }
+    final parts = [
+      '+${(dmg * 100).round()} % dég.',
+      if (spd > 0) '+${(spd * 100).round()} % vit.',
+      if (soul) 'régén.',
+    ];
+    final tp = _t.get(parts.join(' · '), 8.5 * u, const Color(0xFFE6D2FF), weight: FontWeight.w800);
+    tp.paint(canvas, Offset(x - 6 * u, y - tp.height / 2));
+  }
+
+  /// A drake bonus badge: dark disc, tier-coloured ring and wing, tier pips.
+  static void paintDrakeBadge(Canvas canvas, Offset c0, double r, int tier) {
+    final col = drakeTierColors[tier.clamp(0, 2)];
+    canvas.drawCircle(c0, r + 1.5 * r / 8, Paint()..color = const Color(0x66000000));
+    canvas.drawCircle(c0, r, Paint()..color = const Color(0xFF221432));
+    canvas.drawCircle(
+        c0,
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * 0.2
+          ..color = col);
+    // Dragon wing: arm up to the wrist, three finger bones, scalloped membrane.
+    final s = r / 8;
+    Offset q(double x, double y) => Offset(c0.dx + x * s, c0.dy + (y - 0.9) * s);
+    final sh = q(-4.6, 3.2), wr = q(1.2, -4.6), f1 = q(5.2, -2.2), f2 = q(4.6, 1.8), f3 = q(1.2, 4.4);
+    final wing = Path()
+      ..moveTo(sh.dx, sh.dy)
+      ..quadraticBezierTo(q(-3.2, -3.4).dx, q(-3.2, -3.4).dy, wr.dx, wr.dy)
+      ..lineTo(f1.dx, f1.dy)
+      ..quadraticBezierTo(q(3.0, -0.4).dx, q(3.0, -0.4).dy, f2.dx, f2.dy)
+      ..quadraticBezierTo(q(1.8, 1.6).dx, q(1.8, 1.6).dy, f3.dx, f3.dy)
+      ..quadraticBezierTo(q(-1.2, 2.0).dx, q(-1.2, 2.0).dy, sh.dx, sh.dy)
+      ..close();
+    canvas.drawPath(wing, Paint()..color = col);
+    final bone = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.7 * s
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xCC221432);
+    for (final f in [f1, f2, f3]) {
+      canvas.drawLine(wr, Offset(wr.dx + (f.dx - wr.dx) * 0.85, wr.dy + (f.dy - wr.dy) * 0.85), bone);
+    }
+    // Tier pips under the wing.
+    for (var i = 0; i <= tier; i++) {
+      canvas.drawCircle(Offset(c0.dx + (i - tier / 2) * 2.6 * s, c0.dy + 5.6 * s), 0.9 * s, Paint()..color = col);
+    }
   }
 
   void _respawnPanel(Canvas canvas, Size size, double u, Player self) {
