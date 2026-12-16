@@ -2010,7 +2010,9 @@ class World implements CastSink {
     }
     if (src != null && src != t) {
       src.damageDealt += amt;
-      src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt);
+      // The ultimate's own damage does not charge it again (AoE ultimates
+      // would refill themselves in a teamfight).
+      if (spellIdx != src.hero.ultimate.index) src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt);
       src.combatTimer = GameConfig.outOfCombatDelay;
       t.lastHitBy = src.id;
       t.lastHitByTime = time;

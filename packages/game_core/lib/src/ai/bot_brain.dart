@@ -55,7 +55,32 @@ class BotBrain {
   BotBrain(this.playerId, int seed, {this.skill = 0.6, List<int>? build}) : rng = Rng(seed) {
     _drakeDrive = rng.chance(0.55);
     _build = build;
+    aggression = rng.range(0.2, 0.85);
   }
+
+  /// Play style, like players differ: 0 careful .. 1 reckless. Shifts when
+  /// fights are taken, how long they last and when to back off.
+  late final double aggression;
+
+  /// Last read of the fight: our side's strength / theirs (noisier for
+  /// weaker bots, refreshed a few times a second).
+  double _ratio = 1;
+  double _assessTimer = 0;
+  bool _engaged = false;
+
+  /// Melee: a target that kept out of reach is dropped for a while.
+  int _giveUpId = -1;
+  double _giveUpTimer = 0;
+  double _outOfReach = 0;
+
+  /// Ultimate: held for a good moment (decided a few times a second).
+  double _ultCheck = 0;
+  bool _ultOk = false;
+
+  /// Projectile dodge in progress.
+  final Set<int> _seenProj = {};
+  double _dodgeTimer = 0;
+  double _dodgeX = 0, _dodgeY = 0;
 
   /// This bot contests the drake (about half of them).
   bool _drakeDrive = false;
@@ -97,6 +122,7 @@ class BotBrain {
       if (_nearEnemyBase(w, me.team, p.x, p.y, 40)) continue;
       if (!Vision.teamSees(team, me.team, p, w.map)) continue;
       final d = dist(me.x, me.y, p.x, p.y);
+      if (_giveUpTimer > 0 && p.id == _giveUpId && d > 260) continue;
       // Focus fire: a low-HP enemy is worth a few more steps (better bots).
       final score = d + (p.hp / p.maxHp) * 260 * skill;
       if (score < bestScore) {
@@ -105,12 +131,16 @@ class BotBrain {
         enemy = p;
       }
     }
+    if (_giveUpTimer > 0) _giveUpTimer -= dt;
     if (enemy == null || enemy.id != _targetId) {
       _targetId = enemy?.id ?? -1;
-      _reaction = 0.85 - skill * 0.45 + rng.range(0, 0.3);
+      // Human reaction to a new target: ~0.25 s (sharp) to ~0.6 s.
+      _reaction = 0.5 - skill * 0.3 + rng.range(0, 0.2);
+      _outOfReach = 0;
     } else {
       _reaction -= dt;
     }
+    if (enemy == null) _engaged = false;
 
     // Echo probe: when nobody is in sight, scan towards the zone centre (or
     // across the map) to find prey. Better bots use it more often.
@@ -137,29 +167,32 @@ class BotBrain {
 
     // Loot first: early on, or when outgeared, only fight when forced to
     // (enemy very close, we were just hit, or an easy finish).
+    // Like a player: read the fight (who is around, their health, levels,
+    // items, ultimates), take it when it looks good for this play style,
+    // stay in a fight already taken, back off when it turns.
     var engage = false;
     var flee = false;
-    if (enemy != null && ed < 800 && !(outside && ed > 350)) {
-      final myScore = _gearScore(me), theirScore = _gearScore(enemy);
+    if (enemy != null && ed < 900 && !(outside && ed > 350)) {
+      _assess(w, me, team, enemy);
       final hitByThem = w.time - me.lastDamageTime < 2.5 && me.lastHitBy == enemy.id;
-      final easy = enemy.hp / enemy.maxHp < 0.3 && ed < 600;
-      final midGame = w.gamePhase > 0;
-      final outgeared = theirScore >= myScore + 3;
-      // Farm phase: fight only when hit, on an easy finish or far ahead.
-      // Endgame (final deaths): pick fights more carefully.
+      final eFrac = enemy.hp / enemy.maxHp;
+      final early = w.gamePhase == 0 && w.time < 150 * w.mode.pace;
       final endgame = w.gamePhase >= 2;
-      final healthy = !endgame || hpFrac > 0.55;
-      engage = (midGame && ed < (endgame ? 260 : 360) && healthy) ||
-          easy ||
-          (hitByThem && !(outgeared && hpFrac < 0.6)) ||
-          (midGame && myScore >= theirScore - (endgame ? 0 : 1) && ed < 650 && healthy) ||
-          (myScore >= theirScore + 4 && ed < 550);
-      flee = !engage && ed < (midGame ? 650 : 320) && (outgeared || !midGame);
+      var need = 1.3 - 0.55 * aggression + (early ? 0.25 : 0) + (endgame ? 0.15 : 0);
+      if (_engaged) need -= 0.35;
+      final finish = eFrac < 0.25 && ed < 550 && _ratio > 0.55;
+      final hurt = hpFrac < 0.2 + 0.2 * (1 - aggression) && eFrac > hpFrac * 0.9;
+      final wants = _ratio >= need && ed < (early ? 450 : 700);
+      engage = !hurt &&
+          (wants || finish || (hitByThem && _ratio >= need - 0.25) || (hitByThem && ed < 230 && _ratio > 0.6));
+      // A melee hero that cannot catch its target lets it go.
+      if (engage && !finish && _giveUpTimer > 0 && enemy.id == _giveUpId) engage = false;
+      flee = !engage && (hurt || hitByThem || (ed < 450 && _ratio < need - 0.3));
     }
+    _engaged = engage;
+    _dodge(w, me, inp);
     if (flee && enemy != null) {
-      final dx = me.x - enemy.x, dy = me.y - enemy.y;
-      final l = math.max(1.0, math.sqrt(dx * dx + dy * dy));
-      _moveDir(w, me, inp, dx / l, dy / l);
+      _retreat(w, me, team, enemy, ed, inp, hpFrac);
       return _finish(me, inp);
     }
     if (engage && enemy != null) {
@@ -188,7 +221,7 @@ class BotBrain {
 
     // Low and safe: recall to the base (MOBA phase), heal up, come back.
     if (w.basesOn && me.channel == Channel.none && !w.inOwnBase(me)) {
-      final low = hpFrac < 0.33 || (hpFrac < 0.5 && me.mana < me.maxMana * 0.15);
+      final low = hpFrac < 0.28 + 0.17 * (1 - aggression) || (hpFrac < 0.5 && me.mana < me.maxMana * 0.15);
       if (low && (enemy == null || ed > 1000) && w.time - me.lastDamageTime > 1.2) {
         inp.recall = true;
         return _finish(me, inp);
@@ -546,6 +579,25 @@ class BotBrain {
       _strafeDir = rng.chance(0.5) ? 1 : -1;
     }
     final dx = (e.x - me.x) / math.max(d, 1), dy = (e.y - me.y) / math.max(d, 1);
+    // Melee: chasing a target that stays out of reach (kiting, faster) is
+    // a lost cause without a gap closer.
+    if (pref < 200) {
+      if (d > me.spellFor(0).range + e.radius + 60) {
+        _outOfReach += dt;
+      } else {
+        _outOfReach = 0;
+      }
+      if (_outOfReach > 2.5 + aggression * 2.5 && !_gapCloserReady(me)) {
+        _giveUpId = e.id;
+        _giveUpTimer = 5;
+        _outOfReach = 0;
+      }
+    }
+    if (_dodgeTimer > 0) {
+      _moveDir(w, me, inp, _dodgeX, _dodgeY);
+      _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
+      return;
+    }
     // Step out of a pending enemy blast / rain (skilled bots react faster).
     for (final a in w.areas) {
       if (a.team == me.team || a.delay <= 0) continue;
@@ -624,7 +676,7 @@ class BotBrain {
     for (final slot in const [4, 3, 5, 2, 1]) {
       if (_spellGap > 0) break; // humans do not chain every spell on one frame
       if (me.cooldownLeft(slot) > 0) continue;
-      if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
+      if (slot == 3 && !_ultWorth(w, me, e, d, hpFrac)) continue;
       final s = me.spellFor(slot);
       final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
       if (aim == null) continue;
@@ -633,7 +685,9 @@ class BotBrain {
       inp.aimY = aim.$2;
       _chargeTicks = 0;
       _chargeGoal = 0;
-      _spellGap = 0.55 - 0.35 * skill + rng.range(0, 0.35);
+      // A combo is quick for a good player, slower for a beginner.
+      _spellGap = 0.15 + 0.35 * (1 - skill) + rng.range(0, 0.2);
+      if (slot == 3) _ultOk = false;
       return;
     }
 
@@ -659,7 +713,6 @@ class BotBrain {
         _basicGap = rng.range(0.1, 0.35);
         continue;
       }
-      if (slot == 3 && rng.chance(0.3)) continue; // don't always ult instantly
       final s = me.spellFor(slot);
       final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
       if (aim == null) continue;
@@ -668,6 +721,190 @@ class BotBrain {
       inp.aimY = aim.$2;
       _chargeTicks = 0;
       _chargeGoal = 0;
+      return;
+    }
+  }
+
+  // ------------------------------------------------------- human decisions
+
+  /// Fighting strength of [p] as a player would read it: health, level,
+  /// items, augments, drake buffs, ultimate up.
+  double _power(Player p) {
+    final hp = (p.hp + p.shield * 0.7) / p.maxHp;
+    var gold = 0;
+    for (final i in p.inv) {
+      if (i >= 0) gold += ShopItems.byIndex(i).total;
+    }
+    final gear = 1 + 0.07 * (p.level - 1) + gold / 4000 + p.augmentCount * 0.03 + (p.hasDrake ? 0.08 : 0);
+    return math.max(0.05, hp) * gear * (p.ult >= 100 ? 1.15 : 1.0);
+  }
+
+  /// Our side's strength around us / the enemies' around the target. Weak
+  /// bots misjudge it and only count who is next to the target.
+  void _assess(World w, Player me, List<Player> team, Player target) {
+    _assessTimer -= GameConfig.dt;
+    if (_assessTimer > 0) return;
+    _assessTimer = 0.45 + rng.range(0, 0.3);
+    var mine = 0.0, theirs = 0.0;
+    final reach = 600 + 500 * skill;
+    for (final p in w.players) {
+      if (!p.alive || p.downed) continue;
+      if (p.team == me.team) {
+        if (dist2(p.x, p.y, me.x, me.y) < 750 * 750) mine += _power(p);
+      } else if (dist2(p.x, p.y, target.x, target.y) < reach * reach && Vision.teamSees(team, me.team, p, w.map)) {
+        theirs += _power(p);
+      }
+    }
+    _ratio = mine / math.max(0.05, theirs) * math.exp(rng.spread() * (1 - skill) * 0.5);
+  }
+
+  /// Is the ultimate worth it now? Players keep it for several enemies, a
+  /// kill, a close fight or to survive; beginners fire it on sight more.
+  bool _ultWorth(World w, Player me, Player e, double d, double hpFrac) {
+    _ultCheck -= GameConfig.dt;
+    if (_ultCheck > 0) return _ultOk;
+    _ultCheck = 0.35 + rng.range(0, 0.2);
+    final s = me.spellFor(3);
+    final eFrac = e.hp / e.maxHp;
+    switch (s.kind) {
+      case SpellKind.blast:
+      case SpellKind.rain:
+      case SpellKind.cone:
+      case SpellKind.volley:
+      case SpellKind.projectile:
+      case SpellKind.melee:
+      case SpellKind.trap:
+      case SpellKind.wall:
+        final r = math.max(s.radius, 200.0) * 1.1;
+        var n = 0;
+        for (final p in w.players) {
+          if (p.alive && p.team != me.team && dist2(p.x, p.y, e.x, e.y) < r * r) n++;
+        }
+        _ultOk = n >= 2 ||
+            eFrac < 0.45 ||
+            hpFrac < 0.35 ||
+            (_ratio > 0.7 && _ratio < 1.5 && eFrac < 0.75 && rng.chance(0.3 + 0.4 * skill)) ||
+            rng.chance(0.5 - 0.45 * skill);
+      default:
+        // Utility ultimates (forms, stealth, buffs...): their own rules.
+        _ultOk = true;
+    }
+    return _ultOk;
+  }
+
+  bool _gapCloserReady(Player me) {
+    for (final slot in const [1, 2, 5]) {
+      if (slot >= me.cooldowns.length || me.cooldownLeft(slot) > 0) continue;
+      final s = me.spellFor(slot);
+      if (s.kind == SpellKind.blink || (s.kind == SpellKind.dash && s.damage > 0)) return true;
+    }
+    return false;
+  }
+
+  /// Back off like a player: away from the enemies, towards the team or
+  /// home, with an escape spell when they are close.
+  void _retreat(World w, Player me, List<Player> team, Player enemy, double ed, PlayerInput inp, double hpFrac) {
+    var ex = 0.0, ey = 0.0, k = 0;
+    for (final p in w.players) {
+      if (!p.alive || p.team == me.team || dist2(p.x, p.y, me.x, me.y) > 900 * 900) continue;
+      if (!Vision.teamSees(team, me.team, p, w.map)) continue;
+      ex += p.x;
+      ey += p.y;
+      k++;
+    }
+    if (k == 0) {
+      ex = enemy.x;
+      ey = enemy.y;
+    } else {
+      ex /= k;
+      ey /= k;
+    }
+    var ax = me.x - ex, ay = me.y - ey;
+    final al = math.max(1.0, math.sqrt(ax * ax + ay * ay));
+    ax /= al;
+    ay /= al;
+    // Lean towards a teammate or the base when they are not towards the enemy.
+    final mate = _closest(me, team.where((p) => p.active && p != me));
+    double? hx, hy;
+    if (mate != null && dist(mate.x, mate.y, me.x, me.y) < 1400) {
+      hx = mate.x;
+      hy = mate.y;
+    } else if (w.basesOn && me.team < w.map.bases.length && w.baseActive[me.team]) {
+      hx = w.map.bases[me.team].x;
+      hy = w.map.bases[me.team].y;
+    }
+    if (hx != null && hy != null) {
+      var bx = hx - me.x, by = hy - me.y;
+      final bl = math.max(1.0, math.sqrt(bx * bx + by * by));
+      bx /= bl;
+      by /= bl;
+      if (bx * ax + by * ay > -0.2) {
+        ax = ax * 0.6 + bx * 0.4;
+        ay = ay * 0.6 + by * 0.4;
+      }
+    }
+    if (_dodgeTimer <= 0) _moveDir(w, me, inp, ax, ay);
+    // Escape spell when they are on us (after the usual reaction time).
+    if (ed < 380 && _reaction <= 0 && rng.chance(0.08 + 0.12 * skill)) {
+      for (final slot in const [2, 1, 5, 3]) {
+        if (slot >= me.cooldowns.length || me.cooldownLeft(slot) > 0) continue;
+        final s = me.spellFor(slot);
+        final escape = s.kind == SpellKind.blink ||
+            s.kind == SpellKind.stealth ||
+            s.kind == SpellKind.decoy ||
+            (s.kind == SpellKind.dash && (s.damage <= 0 || hpFrac < 0.3));
+        if (!escape) continue;
+        inp
+          ..cast = slot
+          ..aimX = ax * 300
+          ..aimY = ay * 300;
+        break;
+      }
+    }
+    // Ranged heroes still shoot back when the target is in reach.
+    if (inp.cast < 0 && me.hero.preferredRange >= 300 && _reaction <= 0 && me.cooldownLeft(0) <= 0 &&
+        ed < me.spellFor(0).range * me.rangeMul * 0.9 && rng.chance(0.3 * skill)) {
+      inp
+        ..cast = 0
+        ..aimX = enemy.x - me.x
+        ..aimY = enemy.y - me.y;
+    }
+    // Heal potion on the way out.
+    if (inp.cast < 0 && hpFrac < 0.45 && me.channel == Channel.none && me.healPotionCooldown <= 0) {
+      final slot = _potionSlot(me, ConsumableEffect.heal);
+      if (slot >= 0 && Items.byIndex(me.consumables[slot]).effect == ConsumableEffect.heal) inp.use = slot;
+    }
+  }
+
+  /// Sidestep enemy skillshots in flight once they are noticed (human
+  /// reaction time; sharper bots dodge more often). Guided basics cannot be
+  /// dodged.
+  void _dodge(World w, Player me, PlayerInput inp) {
+    if (_dodgeTimer > 0) {
+      _dodgeTimer -= GameConfig.dt;
+      _moveDir(w, me, inp, _dodgeX, _dodgeY);
+      return;
+    }
+    if (_seenProj.length > 300) _seenProj.clear();
+    final react = 0.22 + 0.25 * (1 - skill);
+    for (final pr in w.projectiles) {
+      if (pr.team == me.team || pr.guided || pr.homing >= 0 || pr.speed <= 0) continue;
+      if (_seenProj.contains(pr.id)) continue;
+      final rx = me.x - pr.x, ry = me.y - pr.y;
+      final along = rx * pr.dirX + ry * pr.dirY;
+      if (along <= 0 || along > pr.remaining + me.radius) continue;
+      final perp = -rx * pr.dirY + ry * pr.dirX;
+      final hitW = pr.radius + me.radius + 6;
+      if (perp.abs() > hitW + 25) continue;
+      if (pr.traveled / pr.speed < react) continue; // not noticed yet
+      _seenProj.add(pr.id);
+      final tti = along / pr.speed;
+      if (tti < 0.12 || !rng.chance(0.15 + 0.55 * skill)) continue;
+      final side = perp >= 0 ? 1.0 : -1.0;
+      _dodgeX = -pr.dirY * side;
+      _dodgeY = pr.dirX * side;
+      _dodgeTimer = math.min(tti + 0.05, 0.45);
+      _moveDir(w, me, inp, _dodgeX, _dodgeY);
       return;
     }
   }

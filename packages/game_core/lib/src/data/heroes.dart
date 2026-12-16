@@ -98,6 +98,10 @@ class HeroDef {
   /// Preferred fighting distance, used by bots.
   final double preferredRange;
 
+  /// Damage dealt to jungle monsters (Wild Rift style: heroes that clear
+  /// camps too fast deal less to monsters only, never to heroes).
+  final double monsterDamage;
+
   /// Difficulty 1..3 (shown in hero select).
   final int difficulty;
 
@@ -116,6 +120,7 @@ class HeroDef {
     required this.name,
     required this.title,
     required this.role,
+    this.monsterDamage = 1.0,
     required this.description,
     required this.maxHp,
     required this.speed,

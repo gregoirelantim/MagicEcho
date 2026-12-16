@@ -113,7 +113,7 @@ class GameConfig {
 
   /// Base ultimate cooldown (s); dealing/taking damage shortens it.
   static const double ultCooldown = 60;
-  static const double ultPerDamageDealt = 0.05;
+  static const double ultPerDamageDealt = 0.035;
   static const double ultPerDamageTaken = 0.025;
 
   // Vision

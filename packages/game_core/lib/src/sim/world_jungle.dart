@@ -343,12 +343,13 @@ extension _Jungle on World {
       src.spellbladeTimer = 0;
     }
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
+    amt *= src.hero.monsterDamage;
     m.hp -= amt;
     m.lastHitBy = src.id;
     m.lastHitTime = time;
     m.hitFlash = 1;
     src.combatTimer = GameConfig.outOfCombatDelay;
-    src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
+    if (spell.index != src.hero.ultimate.index) src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
     final steal = src.lifesteal + HeroMech.bloodSteal(src);
     if (steal > 0 && src.active) src.hp = math.min(src.maxHp, src.hp + amt * steal);
     events.add(GameEvent(EventType.monsterHit,

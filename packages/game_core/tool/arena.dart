@@ -13,7 +13,6 @@
 // snowball (gold leader at 5:00/8:00, drakes).
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:game_core/game_core.dart';
@@ -145,6 +144,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
   final healed = List<double>.filled(n, 0);
   final kills = List<int>.filled(n, 0), deaths = List<int>.filled(n, 0), recalls = List<int>.filled(n, 0);
   final prevGold = List<double>.filled(n, 0), earned = List<double>.filled(n, 0);
+  final phaseAlive = List.generate(3, (_) => List<double>.filled(n, 0));
   final goldSrc = List.generate(n, (_) => List<double>.filled(4, 0));
   final spellDmg = List.generate(n, (_) => <int, double>{});
   final casts = List.generate(n, (_) => <int, int>{});
@@ -210,6 +210,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
           if (cat == 0 && b != a && w.players[a].team != w.players[b].team) {
             dmgHero[b] += e.value;
             dmgTakenHero[a] += e.value;
+            A.add('all.ph${w.gamePhase}.dmg.${_heroNames[hero[b]]}', e.value);
             spellDmg[b][e.extra] = (spellDmg[b][e.extra] ?? 0) + e.value;
             for (final id in [a, b]) {
               if (t - lastCombat[id] > 3) {
@@ -274,6 +275,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
           final v = e.a, k = e.b;
           if (!isPlayer(v)) break;
           deaths[v]++;
+          A.add('all.ph${w.gamePhase}.deaths.${_heroNames[hero[v]]}', 1);
           if (firstDeath[v] < 0) firstDeath[v] = t;
           final mi = (t / 60).floor();
           minuteKills[mi] = (minuteKills[mi] ?? 0) + 1;
@@ -293,6 +295,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
           if (isPlayer(k) && w.players[k].team != w.players[v].team) {
             cause = 0;
             kills[k]++;
+            A.add('all.ph${w.gamePhase}.kills.${_heroNames[hero[k]]}', 1);
             if (firstKill[k] < 0) firstKill[k] = t;
             if (firstBlood < 0) firstBlood = t;
             if (engageStart[v] >= 0) {
@@ -331,6 +334,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
       }
       if (!p.alive) continue;
       aliveT[i] += dt;
+      phaseAlive[w.gamePhase][i] += dt;
       if (t - lastCombat[i] <= 3) {
         combatT[i] += dt;
       } else if (t - lastFarm[i] <= 2) {
@@ -464,6 +468,9 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
       A.add('all.casts.$hn.$name', c);
     });
     A.add('all.spellDmgTotal.$hn', dmgHero[i]);
+    for (var ph = 0; ph < 3; ph++) {
+      A.add('all.ph$ph.alive.$hn', phaseAlive[ph][i]);
+    }
     // items held at the end
     final bk = buildName[i] == 'random' ? 'rand' : 'preset';
     for (final ii in p.inv) {
@@ -499,6 +506,12 @@ Map<String, dynamic> _work(List<int> seeds, List<String> modes, double randomBui
 }
 
 Future<void> main(List<String> args) async {
+  // Worker process: arena work <randomBuilds> <seed:mode,...> -> agg JSON on stdout.
+  if (args.isNotEmpty && args[0] == 'work') {
+    final items = args[2].split(',').map((x) => x.split(':')).toList();
+    stdout.write(jsonEncode(_work([for (final x in items) int.parse(x[0])], [for (final x in items) x[1]], double.parse(args[1]))));
+    return;
+  }
   if (args.isNotEmpty && args[0] == 'report') {
     final dir = args[1];
     final a = Agg()..merge(jsonDecode(File('$dir/agg.json').readAsStringSync()) as Map<String, dynamic>);
@@ -538,8 +551,15 @@ Future<void> main(List<String> args) async {
       next = math.min(games, next + chunk);
       final seeds = [for (var g = from; g < next; g++) seed0 + g];
       final modes = modeOf.sublist(from, next);
-      final r = await Isolate.run(() => _work(seeds, modes, rb));
-      total.merge(r);
+      // Separate processes: isolates share one heap and stall on each
+      // other's garbage collections.
+      final pr = await Process.run(Platform.resolvedExecutable,
+          ['work', '$rb', [for (var k = 0; k < seeds.length; k++) '${seeds[k]}:${modes[k]}'].join(',')]);
+      if (pr.exitCode != 0) {
+        stderr.writeln('worker failed: ${pr.stderr}');
+        continue;
+      }
+      total.merge(jsonDecode(pr.stdout as String) as Map<String, dynamic>);
       done += seeds.length;
       if (done % 200 < chunk || done == games) {
         final el = sw.elapsed.inSeconds;
@@ -606,6 +626,11 @@ String report(Agg a) {
   final order = List.of(_heroNames)..sort((x, y) => a.mean('all.hero.$x.place').compareTo(a.mean('all.hero.$y.place')));
   for (final hn in order) {
     b.writeln('- $hn: ${_f(a.mean('all.hero.$hn.place'), 3)} (sd ${_f(a.sd('all.hero.$hn.place'), 3)}, n ${a.n('all.hero.$hn.place').toInt()}) / skill 0.9: ${_f(a.mean('all.hero9.$hn.place'), 3)}');
+  }
+  b.writeln('\n### Power curve by phase (0 early, 1 from the first drake, 2 final deaths): kills/deaths, hero damage per alive minute\n');
+  for (final hn in order) {
+    final role = Heroes.all[_heroNames.indexOf(hn)].role;
+    b.writeln('- $hn ($role): ${[for (var ph = 0; ph < 3; ph++) 'P$ph K/D ${_f(a.sum('all.ph$ph.kills.$hn') / math.max(1, a.sum('all.ph$ph.deaths.$hn')), 2)} dmg/min ${_f(a.sum('all.ph$ph.dmg.$hn') / math.max(1, a.sum('all.ph$ph.alive.$hn') / 60), 0)}'].join(' · ')}');
   }
   b.writeln('\n### Builds per hero (placement, win)\n');
   for (final hn in _heroNames) {
