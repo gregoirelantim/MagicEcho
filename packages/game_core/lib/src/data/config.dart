@@ -190,7 +190,7 @@ class GameConfig {
   static const double killCreditTime = 10;
 
   /// Damage reduction cap (hero + items).
-  static const double maxDamageReduction = 0.35;
+  static const double maxDamageReduction = 0.45;
 
   // ---- gold (shop)
   static const double passiveGoldPerSecond = 0.8;
@@ -315,7 +315,7 @@ class GameConfig {
   static const int chestOrbs = 2;
 
   // Critical strikes (basic attacks)
-  static const double critBonus = 0.6;
+  static const double critBonus = 0.75;
 
   /// Ranged basic attacks lock on an enemy within this angle of the aim.
   static const double basicLockAngle = 0.42;

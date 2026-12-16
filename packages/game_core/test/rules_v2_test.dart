@@ -67,7 +67,8 @@ void main() {
     expect(p.inv.contains(grim), isTrue);
     expect(p.inv.contains(tome), isFalse);
     expect(p.gold, closeTo(1000 - 560, 1));
-    expect(p.damageMul, closeTo(before - 0.07 + 0.22, 1e-6));
+    // Item power is its own multiplier: tome x1.10 -> grimoire x1.32.
+    expect(p.damageMul, closeTo(before / 1.10 * 1.32, 1e-6));
     // No duplicate completed item.
     p.gold = 5000;
     tick(w, PlayerInput(buy: grim + 1));

@@ -298,6 +298,9 @@ extension _Jungle on World {
     _grantGold(killer, gold, share: def.epic ? GameConfig.assistGoldShare : 0);
     events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: gold, extra: def.epic ? 2 : 0));
     this._heroMonsterKill(killer, def);
+    if (killer.items.trophyStacks > 0) {
+      killer.trophyPower = math.min(killer.items.trophyStacks, killer.trophyPower + 0.01);
+    }
 
     // No consumables: gold is the reward.
     final drops = <int>[];

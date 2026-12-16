@@ -1126,6 +1126,18 @@ class World implements CastSink {
       if (p.openerCd > 0) p.openerCd -= dt;
       if (p.spellbladeTimer > 0) p.spellbladeTimer -= dt;
       if (p.tormentCd > 0) p.tormentCd -= dt;
+      if (p.spellBurnTimer > 0) {
+        p.spellBurnTimer -= dt;
+        p.spellBurnTick += dt;
+        if (p.spellBurnTick >= 0.5) {
+          p.spellBurnTick -= 0.5;
+          final src = _byId[p.spellBurnSrc];
+          if (src != null && src.items.spellBurn > 0) {
+            _damage(src, p, p.maxHp * src.items.spellBurn * 0.5 / GameConfig.heroDamageScale, -6, passive: true);
+          }
+        }
+        if (!p.alive) continue;
+      }
 
       if (p.burnStacks > 0) {
         p.burnTimer -= dt;
@@ -1763,6 +1775,13 @@ class World implements CastSink {
         amt += t.maxHp * src.items.spellPctHp * GameConfig.heroDamageScale;
         src.tormentCd = 1;
       }
+      // Bâton du tourment: spells set the target burning (max HP share, 3 s).
+      if (spellHit && src.items.spellBurn > 0) {
+        if (t.spellBurnTimer <= 0) t.spellBurnTick = 0;
+        t
+          ..spellBurnTimer = 3
+          ..spellBurnSrc = src.id;
+      }
       // Sceptre de givre: spells slow.
       if (spellHit && src.items.spellSlow > 0) _applyEffect(src, t, StatusEffect.slow, src.items.spellSlow, 1.5);
       if (basic) {
@@ -1875,7 +1894,14 @@ class World implements CastSink {
       t.lastHitByTime = time;
       final steal = src.lifesteal;
       if (steal > 0 && src.active) {
-        src.hp = math.min(src.maxHp, src.hp + amt * steal * (passive ? 0.5 : 1));
+        final heal = amt * steal * (passive ? 0.5 : 1);
+        final over = src.hp + heal - src.maxHp;
+        src.hp = math.min(src.maxHp, src.hp + heal);
+        // Lame sangsue: overheal becomes a shield (capped).
+        if (over > 0 && src.items.overhealShield > 0) {
+          final cap = src.maxHp * src.items.overhealShield;
+          if (src.shield < cap) src.shield = math.min(cap, src.shield + over);
+        }
       }
     }
     t.combatTimer = GameConfig.outOfCombatDelay;
@@ -1901,6 +1927,7 @@ class World implements CastSink {
       // Cotte d'épines: basic damage sent back.
       if (basicHit && t.items.thorns > 0 && src.alive) {
         _damage(t, src, amt * t.items.thorns / GameConfig.heroDamageScale, -5, passive: true);
+        if (t.items.thornSlow > 0) _applyEffect(t, src, StatusEffect.slow, t.items.thornSlow, 1);
       }
       // Arc des rafales: the basic also hits the nearest other enemy.
       if (basicHit && src.items.splash > 0) {
@@ -1928,8 +1955,8 @@ class World implements CastSink {
     if (t.hp <= 0 && !t.downed && (t.has(Items.relicSecondWind) || t.items.secondWind) && !t.secondWindUsed) {
       t
         ..secondWindUsed = true
-        ..hp = t.maxHp * 0.15
-        ..shield = math.max(t.shield, 200)
+        ..hp = t.maxHp * 0.30
+        ..shield = math.max(t.shield, 300)
         ..veilArmorTimer = 1.5;
       events.add(GameEvent(EventType.lastStand, a: t.id, x: t.x, y: t.y, value: 1));
     }
@@ -2056,6 +2083,9 @@ class World implements CastSink {
       }
       this._grantXp(killer, xp, share: true);
       this._heroKill(killer, t);
+      if (killer.items.trophyStacks > 0) {
+        killer.trophyPower = math.min(killer.items.trophyStacks, killer.trophyPower + 0.03);
+      }
       gold = gold.roundToDouble();
       _grantGold(killer, gold, share: GameConfig.assistGoldShare);
       events.add(GameEvent(EventType.goldGain, a: killer.id, x: t.x, y: t.y, value: gold, extra: 1));

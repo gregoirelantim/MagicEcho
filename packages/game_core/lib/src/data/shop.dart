@@ -41,6 +41,12 @@ class ItemStats {
   double ultCooldown = 0; // seconds
   bool secondWind = false; // once per match: a lethal hit leaves 1 HP
   bool blink = false; // active: short teleport
+  double overhealShield = 0; // lifesteal beyond max HP becomes a shield (cap: max HP fraction)
+  double spellBurn = 0; // spells burn heroes: max HP fraction per second for 3 s
+  double manaPower = 0; // + damage per max mana point (capped at 20 %)
+  double ultRefund = 0; // casting the ultimate cuts the spells' cooldowns by this
+  double thornSlow = 0; // thorns also slow the attacker by this for 1 s
+  double trophyStacks = 0; // max power from monster kills (+1 %) and takedowns (+3 %)
 
   void clear() {
     power = hp = speed = haste = reduction = lifesteal = range = crit = 0;
@@ -50,6 +56,7 @@ class ItemStats {
     critDamage = pctOnHit = splash = opener = stealthOnKill = spellblade = amplify = spellSlow = spellPctHp = thorns = antiBurst = 0;
     secondWind = false;
     blink = false;
+    overhealShield = spellBurn = manaPower = ultRefund = thornSlow = trophyStacks = 0;
   }
 
   void add(ShopItemDef d) {
@@ -89,6 +96,12 @@ class ItemStats {
     ultCooldown += d.ultCooldown;
     secondWind |= d.secondWind;
     blink |= d.blink;
+    overhealShield += d.overhealShield;
+    spellBurn += d.spellBurn;
+    manaPower += d.manaPower;
+    ultRefund += d.ultRefund;
+    thornSlow += d.thornSlow;
+    trophyStacks += d.trophyStacks;
   }
 }
 
@@ -111,6 +124,7 @@ class ShopItemDef {
   final double immolate, hpOnHit, attackSpeed, thirdHit, basicSlow;
   final double critDamage, pctOnHit, splash, opener, stealthOnKill, spellblade, amplify, spellSlow, spellPctHp, thorns, antiBurst;
   final bool secondWind, blink;
+  final double overhealShield, spellBurn, manaPower, ultRefund, thornSlow, trophyStacks;
 
   /// Icon colour (ARGB) and glyph kind for the client.
   final int color;
@@ -158,6 +172,12 @@ class ShopItemDef {
     this.antiBurst = 0,
     this.secondWind = false,
     this.blink = false,
+    this.overhealShield = 0,
+    this.spellBurn = 0,
+    this.manaPower = 0,
+    this.ultRefund = 0,
+    this.thornSlow = 0,
+    this.trophyStacks = 0,
     required this.color,
     required this.glyph,
   });
@@ -216,134 +236,166 @@ abstract final class ItemGlyph {
 class ShopItems {
   // ---- components
   static const tome = ShopItemDef(
-      id: 'tome', name: "Tome d'apprenti", cost: 170, power: 0.07, color: 0xFFB06CFF, glyph: ItemGlyph.tome);
+      id: 'tome',
+      name: "Tome d'apprenti",
+      cost: 170,
+      power: 0.1,
+      color: 0xFFB06CFF,
+      glyph: ItemGlyph.tome);
   static const crystal = ShopItemDef(
-      id: 'crystal', name: 'Cristal de vie', cost: 150, hp: 110, color: 0xFFFF5C7A, glyph: ItemGlyph.crystal);
+      id: 'crystal',
+      name: 'Cristal de vie',
+      cost: 150,
+      hp: 160,
+      color: 0xFFFF5C7A,
+      glyph: ItemGlyph.crystal);
   static const boots = ShopItemDef(
       id: 'boots', name: 'Bottes', cost: 140, speed: 0.05, color: 0xFFC9A26A, glyph: ItemGlyph.boots);
   static const glass = ShopItemDef(
-      id: 'glass', name: 'Sablier fêlé', cost: 160, haste: 0.4, color: 0xFF7FD8FF, glyph: ItemGlyph.hourglass);
+      id: 'glass',
+      name: 'Sablier fêlé',
+      cost: 160,
+      haste: 0.5,
+      color: 0xFF7FD8FF,
+      glyph: ItemGlyph.hourglass);
   static const plate = ShopItemDef(
-      id: 'plate', name: 'Plaque runique', cost: 170, reduction: 0.05, color: 0xFF9DB4CC, glyph: ItemGlyph.plate);
+      id: 'plate',
+      name: 'Plaque runique',
+      cost: 170,
+      reduction: 0.06,
+      color: 0xFF9DB4CC,
+      glyph: ItemGlyph.plate);
   static const fang = ShopItemDef(
-      id: 'fang', name: 'Croc', cost: 160, lifesteal: 0.05, color: 0xFFE8E0C8, glyph: ItemGlyph.fang);
+      id: 'fang',
+      name: 'Croc',
+      cost: 160,
+      lifesteal: 0.06,
+      color: 0xFFE8E0C8,
+      glyph: ItemGlyph.fang);
 
   // ---- completed items
   static const grimoire = ShopItemDef(
       id: 'grimoire',
       name: 'Grimoire du brasier',
-      unique: '+10 % de dégâts contre les héros sous 40 % de PV.',
+      unique: '+25 % de dégâts contre les héros sous 40 % de PV.',
       cost: 220,
       from: ['tome', 'tome'],
-      power: 0.22,
-      execute: 0.10,
+      power: 0.32,
+      execute: 0.25,
       color: 0xFFFF7A3C,
       glyph: ItemGlyph.grimoire);
   static const leechBlade = ShopItemDef(
       id: 'leech_blade',
       name: 'Lame sangsue',
+      unique: 'Le vol de vie au-delà de tes PV max devient un bouclier (jusqu\'à 12 % de tes PV max).',
       cost: 210,
       from: ['tome', 'fang'],
-      power: 0.12,
-      lifesteal: 0.12,
-      attackSpeed: 0.08,
+      power: 0.18,
+      lifesteal: 0.15,
+      attackSpeed: 0.12,
+      overhealShield: 0.12,
       color: 0xFFE0344F,
       glyph: ItemGlyph.blade);
   static const lynxLens = ShopItemDef(
       id: 'lynx_lens',
       name: 'Lunette du lynx',
+      unique: '+20 % de portée : tu touches de plus loin que tout le monde.',
       cost: 220,
       from: ['tome', 'boots'],
-      power: 0.10,
+      power: 0.12,
       speed: 0.05,
-      range: 0.18,
-      crit: 0.10,
-      attackSpeed: 0.12,
+      range: 0.2,
+      crit: 0.15,
+      attackSpeed: 0.2,
       color: 0xFF5CF2C8,
       glyph: ItemGlyph.lens);
   static const golemHeart = ShopItemDef(
       id: 'golem_heart',
       name: 'Cœur de golem',
-      unique: 'Hors combat, régénère 14 PV/s.',
+      unique: 'Hors combat, régénère 25 PV/s.',
       cost: 220,
       from: ['crystal', 'crystal'],
-      hp: 340,
-      regenOutOfCombat: 14,
+      hp: 550,
+      regenOutOfCombat: 25,
       color: 0xFF8FD16A,
       glyph: ItemGlyph.heart);
   static const runicCuirass = ShopItemDef(
       id: 'runic_cuirass',
       name: 'Cuirasse runique',
-      unique: 'Sous 40 % de PV : bouclier de 15 % de tes PV max (toutes les 30 s). '
-          'Tes attaques de base infligent +2 % de tes PV max.',
+      unique: 'Sous 40 % de PV : bouclier de 25 % de tes PV max (toutes les 30 s). Tes attaques de base infligent +3 % de tes PV max.',
       cost: 220,
       from: ['plate', 'crystal'],
       reduction: 0.12,
-      hp: 200,
-      lowHpShield: 0.15,
-      hpOnHit: 0.02,
+      hp: 320,
+      lowHpShield: 0.25,
+      hpOnHit: 0.03,
       color: 0xFF6FA8FF,
       glyph: ItemGlyph.cuirass);
   static const watcherCloak = ShopItemDef(
       id: 'watcher_cloak',
       name: 'Manteau de braise',
-      unique: 'En combat, brûle les ennemis autour de toi (220) : 2,5 % de tes PV max par seconde.',
+      unique: 'En combat, brûle les ennemis autour de toi (220) : 3,5 % de tes PV max par seconde.',
       cost: 200,
       from: ['crystal', 'plate'],
       reduction: 0.06,
-      hp: 260,
-      immolate: 0.025,
+      hp: 420,
+      immolate: 0.035,
       color: 0xFF8C7BFF,
       glyph: ItemGlyph.cloak);
   static const stormBoots = ShopItemDef(
       id: 'storm_boots',
       name: 'Bottes de tempête',
-      unique: '+8 % de vitesse supplémentaire hors combat.',
+      unique: '+15 % de vitesse supplémentaire hors combat.',
       cost: 180,
       from: ['boots', 'boots'],
-      speed: 0.14,
-      speedOutOfCombat: 0.08,
+      speed: 0.16,
+      speedOutOfCombat: 0.15,
       color: 0xFF4FC3FF,
       glyph: ItemGlyph.stormBoots);
   static const goldenGlass = ShopItemDef(
       id: 'golden_glass',
       name: 'Sablier doré',
+      unique: 'Lancer ton ultime réduit de moitié le délai restant de tes sorts.',
       cost: 220,
       from: ['glass', 'glass'],
-      haste: 1.4,
-      ultCooldown: 15,
+      haste: 1.8,
+      ultCooldown: 20,
+      ultRefund: 0.5,
       color: 0xFFFFD45C,
       glyph: ItemGlyph.goldenGlass);
   static const springStaff = ShopItemDef(
       id: 'spring_staff',
       name: 'Bâton de source',
+      unique: 'Ton mana max te donne de la puissance : +1 % par 12,5 mana (20 % max).',
       cost: 200,
       from: ['glass', 'tome'],
-      power: 0.10,
-      haste: 0.5,
-      mana: 40,
+      power: 0.15,
+      haste: 0.8,
+      mana: 60,
       manaRegen: 0.4,
+      manaPower: 0.0008,
       color: 0xFF5C9DFF,
       glyph: ItemGlyph.staff);
   static const hunterTrophy = ShopItemDef(
       id: 'hunter_trophy',
       name: 'Trophée du chasseur',
-      unique: '+30 % de dégâts contre les monstres, +20 % d\'or et d\'XP des monstres.',
+      unique: '+40 % de dégâts contre les monstres, +30 % d\'or et d\'XP des monstres. Chaque monstre tué : +1 % de puissance, chaque élimination : +3 % (15 % max).',
       cost: 170,
       from: ['fang', 'boots'],
-      monsterDamage: 0.30,
-      monsterReward: 0.20,
+      monsterDamage: 0.4,
+      monsterReward: 0.3,
       lifesteal: 0.06,
       speed: 0.05,
+      trophyStacks: 0.15,
       color: 0xFFD9A441,
       glyph: ItemGlyph.trophy);
   static const secondWind = ShopItemDef(
       id: 'second_wind',
       name: 'Second souffle',
-      unique: 'Une fois par partie, un coup mortel te laisse à 15 % de PV avec un bouclier de 200.',
+      unique: 'Une fois par partie, un coup mortel te laisse à 30 % de PV avec un bouclier de 300.',
       cost: 280,
       from: ['crystal', 'plate'],
-      hp: 150,
+      hp: 250,
       reduction: 0.06,
       secondWind: true,
       color: 0xFFF2F2F2,
@@ -351,166 +403,183 @@ class ShopItems {
   static const blinkShard = ShopItemDef(
       id: 'blink_shard',
       name: 'Éclat de translocation',
-      unique: 'Actif : téléportation de 240 (délai 50 s).',
+      unique: 'Actif : téléportation de 300 (délai 40 s).',
       cost: 260,
       from: ['boots', 'glass'],
-      speed: 0.05,
-      haste: 0.4,
+      speed: 0.06,
+      haste: 0.5,
       blink: true,
       color: 0xFFB8F1FF,
       glyph: ItemGlyph.shard);
 
   /// Network order: append only.
   static const dagger = ShopItemDef(
-      id: 'dagger', name: 'Dague véloce', cost: 150, attackSpeed: 0.12, color: 0xFFF2C14E, glyph: ItemGlyph.blade);
+      id: 'dagger',
+      name: 'Dague véloce',
+      cost: 150,
+      attackSpeed: 0.18,
+      color: 0xFFF2C14E,
+      glyph: ItemGlyph.blade);
   static const stormBow = ShopItemDef(
       id: 'storm_bow',
       name: 'Arc-tempête',
-      unique: 'Une attaque de base sur trois inflige +50 % de dégâts.',
+      unique: 'Une attaque de base sur trois inflige +80 % de dégâts.',
       cost: 230,
       from: ['dagger', 'dagger'],
-      power: 0.08,
-      attackSpeed: 0.30,
-      crit: 0.15,
-      thirdHit: 0.5,
+      power: 0.1,
+      attackSpeed: 0.45,
+      crit: 0.25,
+      thirdHit: 0.8,
       color: 0xFF6FD3FF,
       glyph: ItemGlyph.lens);
   static const twilightBlade = ShopItemDef(
       id: 'twilight_blade',
       name: 'Lame du crépuscule',
-      unique: 'Tes attaques de base ralentissent de 25 % pendant 1 s.',
+      unique: 'Tes attaques de base ralentissent de 30 % pendant 1 s.',
       cost: 220,
       from: ['dagger', 'tome'],
-      power: 0.18,
-      attackSpeed: 0.08,
-      basicSlow: 0.25,
+      power: 0.25,
+      attackSpeed: 0.12,
+      basicSlow: 0.3,
       color: 0xFF9B6BFF,
       glyph: ItemGlyph.blade);
 
   static const critGem = ShopItemDef(
-      id: 'crit_gem', name: 'Gemme acérée', cost: 160, crit: 0.08, color: 0xFFFF8A5C, glyph: ItemGlyph.shard);
+      id: 'crit_gem',
+      name: 'Gemme acérée',
+      cost: 160,
+      crit: 0.12,
+      color: 0xFFFF8A5C,
+      glyph: ItemGlyph.shard);
   static const manaPearl = ShopItemDef(
-      id: 'mana_pearl', name: 'Perle de mana', cost: 140, mana: 40, manaRegen: 0.25, color: 0xFF6A9BFF, glyph: ItemGlyph.crystal);
+      id: 'mana_pearl',
+      name: 'Perle de mana',
+      cost: 140,
+      mana: 60,
+      manaRegen: 0.25,
+      color: 0xFF6A9BFF,
+      glyph: ItemGlyph.crystal);
   static const dawnEdge = ShopItemDef(
       id: 'dawn_edge',
       name: "Lame de l'aube",
-      unique: 'Tes coups critiques infligent +35 % de dégâts.',
+      unique: 'Tes coups critiques infligent +50 % de dégâts.',
       cost: 230,
       from: ['crit_gem', 'tome'],
-      power: 0.12,
-      crit: 0.20,
-      critDamage: 0.35,
+      power: 0.18,
+      crit: 0.3,
+      critDamage: 0.5,
       color: 0xFFFFD27A,
       glyph: ItemGlyph.blade);
   static const ruinBow = ShopItemDef(
       id: 'ruin_bow',
       name: 'Arc de la ruine',
-      unique: 'Attaques de base : +3 % des PV max de la cible (40 max contre les monstres).',
+      unique: 'Attaques de base : +4 % des PV max de la cible (40 max contre les monstres). Fait fondre les tanks.',
       cost: 220,
       from: ['dagger', 'fang'],
-      attackSpeed: 0.20,
-      lifesteal: 0.08,
-      pctOnHit: 0.03,
-      color: 0xFF7FE0B0,
+      attackSpeed: 0.35,
+      lifesteal: 0.1,
+      pctOnHit: 0.04,
+      color: 0xFFE0302A,
       glyph: ItemGlyph.fang);
   static const galeBow = ShopItemDef(
       id: 'gale_bow',
       name: 'Arc des rafales',
-      unique: "Tes attaques de base touchent aussi l'ennemi le plus proche de la cible (40 % des dégâts).",
+      unique: "Tes attaques de base touchent aussi l'ennemi le plus proche de la cible (50 % des dégâts).",
       cost: 210,
       from: ['dagger', 'boots'],
-      attackSpeed: 0.22,
-      speed: 0.05,
-      splash: 0.4,
+      attackSpeed: 0.35,
+      speed: 0.07,
+      splash: 0.5,
       color: 0xFFB8F0FF,
       glyph: ItemGlyph.wings);
   static const nightFang = ShopItemDef(
       id: 'night_fang',
       name: 'Croc de minuit',
-      unique: 'Ton premier coup sur un héros inflige +30 % de dégâts (toutes les 8 s).',
+      unique: 'Ton premier coup sur un héros inflige +60 % de dégâts (toutes les 8 s).',
       cost: 230,
       from: ['crit_gem', 'tome'],
-      power: 0.16,
-      crit: 0.08,
-      opener: 0.30,
+      power: 0.25,
+      crit: 0.12,
+      opener: 0.6,
       color: 0xFF8E5CFF,
       glyph: ItemGlyph.fang);
   static const stalkerVeil = ShopItemDef(
       id: 'stalker_veil',
       name: 'Voile du traqueur',
-      unique: "Après une élimination : invisible 2 s, et l'Écho de mort ne te révèle pas.",
+      unique: "Après une élimination : invisible 3 s, et l'Écho de mort ne te révèle pas.",
       cost: 210,
       from: ['fang', 'boots'],
-      power: 0.10,
-      speed: 0.06,
-      lifesteal: 0.04,
-      stealthOnKill: 2,
+      power: 0.18,
+      speed: 0.08,
+      lifesteal: 0.05,
+      stealthOnKill: 3,
       color: 0xFF5C6B8A,
       glyph: ItemGlyph.cloak);
   static const runeBlade = ShopItemDef(
       id: 'rune_blade',
       name: 'Lame runique',
-      unique: 'Après un sort, ta prochaine attaque de base (dans les 3 s) inflige +50 % de dégâts.',
+      unique: 'Après un sort, ta prochaine attaque de base (dans les 3 s) inflige +100 % de dégâts.',
       cost: 220,
       from: ['tome', 'glass'],
-      power: 0.10,
-      haste: 0.4,
-      spellblade: 0.5,
+      power: 0.15,
+      haste: 0.6,
+      spellblade: 1.0,
       color: 0xFF5CE0FF,
       glyph: ItemGlyph.blade);
   static const archCrown = ShopItemDef(
       id: 'arch_crown',
       name: "Couronne de l'archimage",
-      unique: '+12 % de dégâts, multipliés par tous tes autres bonus.',
+      unique: '+20 % de dégâts, multipliés par tous tes autres bonus.',
       cost: 250,
       from: ['tome', 'mana_pearl'],
-      power: 0.18,
-      mana: 40,
-      amplify: 0.12,
+      power: 0.25,
+      mana: 60,
+      amplify: 0.2,
       color: 0xFFFFB347,
       glyph: ItemGlyph.grimoire);
   static const frostScepter = ShopItemDef(
       id: 'frost_scepter',
       name: 'Sceptre de givre',
-      unique: 'Tes sorts ralentissent de 20 % pendant 1,5 s.',
+      unique: 'Tes sorts ralentissent de 30 % pendant 1,5 s.',
       cost: 220,
       from: ['crystal', 'tome'],
-      power: 0.10,
-      hp: 150,
-      spellSlow: 0.2,
+      power: 0.15,
+      hp: 240,
+      spellSlow: 0.3,
       color: 0xFF9BE8FF,
       glyph: ItemGlyph.staff);
   static const tormentStaff = ShopItemDef(
       id: 'torment_staff',
       name: 'Bâton du tourment',
-      unique: 'Une fois par seconde, un sort inflige +3 % des PV max de la cible (40 max contre les monstres).',
+      unique: 'Tes sorts brûlent les héros : 1,5 % de leurs PV max par seconde pendant 3 s.',
       cost: 220,
       from: ['tome', 'mana_pearl'],
-      power: 0.12,
-      manaRegen: 0.25,
-      spellPctHp: 0.03,
+      power: 0.18,
+      manaRegen: 0.3,
+      spellBurn: 0.015,
       color: 0xFFE0603A,
       glyph: ItemGlyph.staff);
   static const thornMail = ShopItemDef(
       id: 'thorn_mail',
       name: "Cotte d'épines",
-      unique: "Renvoie 25 % des dégâts d'attaque de base reçus à l'attaquant.",
+      unique: "Renvoie 40 % des dégâts d'attaque de base reçus à l'attaquant et le ralentit de 15 % pendant 1 s.",
       cost: 220,
       from: ['plate', 'plate'],
-      hp: 120,
-      reduction: 0.10,
-      thorns: 0.25,
+      hp: 200,
+      reduction: 0.12,
+      thorns: 0.4,
+      thornSlow: 0.15,
       color: 0xFF6FA86A,
       glyph: ItemGlyph.cuirass);
   static const colossusAegis = ShopItemDef(
       id: 'colossus_aegis',
       name: 'Égide du colosse',
-      unique: 'Un coup qui dépasse 10 % de tes PV max est réduit de 35 % au-delà.',
+      unique: 'Un coup qui dépasse 10 % de tes PV max est réduit de 45 % au-delà.',
       cost: 220,
       from: ['plate', 'crystal'],
-      hp: 260,
-      reduction: 0.04,
-      antiBurst: 0.35,
+      hp: 420,
+      reduction: 0.05,
+      antiBurst: 0.45,
       color: 0xFFC9B27A,
       glyph: ItemGlyph.heart);
 
@@ -561,8 +630,8 @@ class ShopItems {
   static const int slots = 5;
 
   /// Blink active.
-  static const double blinkRange = 240;
-  static const double blinkCooldown = 50;
+  static const double blinkRange = 300;
+  static const double blinkCooldown = 40;
 
   /// Low-HP shield cooldown.
   static const double shieldCooldown = 30;

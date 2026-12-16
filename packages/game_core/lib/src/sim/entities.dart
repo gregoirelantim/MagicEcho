@@ -267,6 +267,11 @@ class Player {
 
   /// Deaths in a row without a kill or assist (devalues the kill bounty).
   int deathStreak = 0;
+  /// Hunter trophy stacks (power, capped by items.trophyStacks).
+  double trophyPower = 0;
+  /// Torment staff burn on this player: time left, tick timer, source.
+  double spellBurnTimer = 0, spellBurnTick = 0;
+  int spellBurnSrc = -1;
 
   /// Last enemy that killed this player and when (repeat-kill farming).
   int lastKillerId = -1;
@@ -423,11 +428,13 @@ class Player {
       (1 +
       equipValue(ItemCategory.power) +
       augValue(Items.augPower) +
-      items.power +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
-      HeroMech.bonusDamage(this)) *
+      HeroMech.bonusDamage(this) +
+      trophyPower +
+      math.min(0.20, maxMana * items.manaPower)) *
+      (1 + items.power) *
       (1 + items.amplify);
 
   /// Flat cooldown reduction (seconds) on the three spells.
@@ -560,6 +567,10 @@ class Player {
     ranks.setAll(0, o.ranks);
     lastRankSlot = o.lastRankSlot;
     spareLives = o.spareLives;
+    trophyPower = o.trophyPower;
+    spellBurnTimer = o.spellBurnTimer;
+    spellBurnTick = o.spellBurnTick;
+    spellBurnSrc = o.spellBurnSrc;
     respawnTimer = o.respawnTimer;
     lastStand = o.lastStand;
     spawnShieldTimer = o.spawnShieldTimer;

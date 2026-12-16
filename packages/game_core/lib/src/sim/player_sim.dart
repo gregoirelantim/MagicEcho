@@ -289,6 +289,12 @@ class PlayerSim {
     // Costs.
     if (slot == 3) {
       p.ult = 0;
+      // Sablier doré: the ultimate refunds part of the spells' cooldowns.
+      if (p.items.ultRefund > 0) {
+        for (final i in const [1, 2, 5]) {
+          if (i < p.cooldowns.length) p.cooldowns[i] *= 1 - p.items.ultRefund;
+        }
+      }
     } else if (slot == 4) {
       p.echoSpell = -1;
     } else {
