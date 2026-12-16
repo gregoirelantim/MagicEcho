@@ -118,24 +118,32 @@ void main() {
     expect(w.collider.walls, isEmpty);
   });
 
-  test('Rikko: ricochet bolt bounces off a wall', () {
-    setup(Heroes.rikko);
-    // Fire straight down at the map's bottom edge from close by.
-    a
-      ..x = sx
-      ..y = w.map.height - 120;
-    e
-      ..x = sx + 80
-      ..y = w.map.height - 330;
-    var bounced = false;
-    cast(0, 0, 200);
-    for (var i = 0; i < 30; i++) {
-      tick();
-      for (final p in w.projectiles) {
-        if (p.bounced > 0) bounced = true;
+  test('Rikko: every third basic ricochets to the enemy closest to the target', () {
+    setup(Heroes.rikko, gap: 300);
+    final f = w.addPlayer('F', 2, Heroes.brann)
+      ..x = e.x + 150
+      ..y = e.y;
+    var hitsOnE = 0;
+    var fHit = false;
+    for (var i = 0; i < 30 * 6 && !fHit; i++) {
+      for (final p in [e, f]) {
+        p
+          ..hp = p.maxHp
+          ..spawnShieldTimer = 0
+          ..x = p == e ? sx + 300 : sx + 450
+          ..y = sy;
       }
+      final f0 = f.hp;
+      if (a.cooldowns[0] <= 0 && a.windupTimer <= 0) {
+        cast(0, e.x - a.x, e.y - a.y);
+      } else {
+        tick();
+      }
+      if (w.events.any((ev) => ev.type == EventType.hit && ev.a == e.id)) hitsOnE++;
+      if (f.hp < f0) fHit = true;
     }
-    expect(bounced, isTrue);
+    expect(fHit, isTrue);
+    expect(hitsOnE, greaterThanOrEqualTo(3));
   });
 
   test('Vhar: HP costs, blood pact, undying floor', () {

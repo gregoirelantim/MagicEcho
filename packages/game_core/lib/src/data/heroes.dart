@@ -337,7 +337,7 @@ class Heroes {
     title: 'Archer astral',
     role: 'Tireur',
     description:
-        'Charge ses flèches et punit à très longue distance. Voit plus loin que tous.',
+        'Punit à très longue distance. Voit plus loin que tous.',
     maxHp: 900,
     speed: 198,
     vision: 480,
@@ -480,7 +480,7 @@ class Heroes {
     title: "L'Artificier",
     role: 'Tireur',
     description:
-        'Fait ricocher ses carreaux sur les murs et bondit par-dessus les obstacles.',
+        'Ses carreaux ricochent d\'un ennemi à l\'autre ; bondit par-dessus les obstacles.',
     maxHp: 1150,
     speed: 202,
     vision: 440,
@@ -488,10 +488,11 @@ class Heroes {
       kind: PassiveKind.ricochet,
       name: 'Ricochet',
       description:
-          'Ses carreaux rebondissent une fois sur les murs, les rochers et les murs de glace, '
-          'et infligent +30 % de dégâts après un rebond.',
-      a: 1, // bounces of the basic
-      b: 0.3, // bonus after a bounce
+          'Une attaque de base sur trois ricoche sur l\'ennemi le plus proche de la cible '
+          '(350 unités) et lui inflige 60 % des dégâts.',
+      a: 3, // every n-th basic hit
+      b: 0.6, // damage share of the ricochet
+      c: 350, // reach of the ricochet
     ),
     basic: Spells.ricochetBolt,
     spell1: Spells.bounceGrenade,

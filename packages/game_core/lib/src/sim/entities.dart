@@ -438,6 +438,9 @@ class Player {
 
   /// Basic attacks landed (Arc-tempête: every third one is empowered).
   int basicCount = 0;
+
+  /// Guided basic hits landed (Rikko's ricochet, Kael's signature).
+  int basicStreak = 0;
   /// Additive so bonuses do not compound into runaway snowballs.
   double get damageMul =>
       (1 +

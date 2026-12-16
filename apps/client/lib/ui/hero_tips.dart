@@ -50,9 +50,9 @@ class HeroTips {
         'Kael le harcèle sans jamais se laisser toucher ; Glacius le ralentit avant le contact.'),
     // Kael: long-range archer poke
     HeroTips([
-      'Maintiens l\'attaque pour charger : un tir plein va plus loin et frappe bien plus fort.',
+      'Tes flèches frappent 30 % plus fort au-delà de 250 unités : attaque à portée maximale.',
       'Reste à distance maximale : ta Flèche d\'entrave immobilise ceux qui s\'approchent.',
-      'Garde la Roulade pour esquiver un plongeon ; la flèche suivante sera chargée à fond.',
+      'Garde la Roulade pour esquiver un plongeon, puis recule en tirant.',
     ], [4, 1], [3, 2], 'Il garde Brann et Glacius hors de portée et les use à distance.',
         'Umbra le rattrape dans l\'ombre ; Sylve soigne plus vite qu\'il ne harcèle.'),
     // Vesper: traps and ambush
@@ -78,7 +78,7 @@ class HeroTips {
         'Glacius la ralentit avant le contact ; les pièges de Hakon la clouent sur place.'),
     // Rikko: ricochet shooter
     HeroTips([
-      'Tes carreaux rebondissent une fois sur les murs et font +30 % après le rebond : vise les angles.',
+      'Une attaque sur trois ricoche sur l\'ennemi le plus proche : attaque les groupes.',
       'La Grenade rebondissante s\'arrête sur un ennemi ou à la distance visée : bloque une sortie.',
       'Garde le Propulseur pour fuir : il saute par-dessus les murs et repousse les ennemis au départ.',
     ], [4, 10], [8, 3], 'Brann et Vhar foncent dans les couloirs où ses rebonds font mal.',

@@ -325,7 +325,7 @@ class Items {
       id: 'sig_brann', name: 'Tambour runique', description: 'Le coup runique se charge en 2 runes au lieu de 3.',
       category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 16, hero: 4, maxLevel: 1);
   static const sigKael = ItemDef(
-      id: 'sig_kael', name: 'Flèche clouante', description: 'Un tir entièrement chargé immobilise 0,6 s.',
+      id: 'sig_kael', name: 'Flèche clouante', description: 'Une attaque de base sur cinq immobilise 0,5 s.',
       category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 17, hero: 5, maxLevel: 1);
   static const sigVesper = ItemDef(
       id: 'sig_vesper', name: 'Éclats miroirs', description: 'Le double de Mirage explose 60 % plus fort et ralentit davantage.',

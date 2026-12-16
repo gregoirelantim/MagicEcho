@@ -430,8 +430,25 @@ class World implements CastSink {
           this._propsCone(p, c.angle, spell.angle, range);
           break;
         }
+        // Wild Rift: a basic attack hits one target. Without a lock, the
+        // closest enemy in reach (a hero before a monster); only the
+        // passive-empowered strike (Brann's runes) hits all around.
+        final single = c.slot == 0 && !c.empowered;
+        Player? one;
+        if (single) {
+          var bd = double.infinity;
+          for (final t in players) {
+            if (!_isEnemy(p, t) || !inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) continue;
+            final d = dist2(p.x, p.y, t.x, t.y);
+            if (d < bd) {
+              bd = d;
+              one = t;
+            }
+          }
+        }
         for (final t in players) {
           if (!_isEnemy(p, t)) continue;
+          if (single && t != one) continue;
           if (!inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) {
             continue;
           }
@@ -445,7 +462,11 @@ class World implements CastSink {
           events.add(GameEvent(EventType.hit,
               a: t.id, x: t.x, y: t.y, extra: spell.index));
         }
-        this._monstersCone(p, c.angle, spell.angle, range, dmg, spell, basic: c.slot == 0);
+        if (!single) {
+          this._monstersCone(p, c.angle, spell.angle, range, dmg, spell, basic: c.slot == 0);
+        } else if (one == null) {
+          this._monsterClosestInCone(p, c.angle, spell.angle, range, dmg, spell);
+        }
         _empowerNow = -1;
         this._propsCone(p, c.angle, spell.angle, range);
       case SpellKind.cone:
@@ -766,6 +787,56 @@ class World implements CastSink {
     ));
   }
 
+  /// Rikko: the bolt bounces from the target ([fromId]) to the closest other
+  /// enemy of the same kind nearby, guided, for a share of the damage.
+  void _ricochet(Player owner, Projectile pr, double x, double y, int fromId, bool monster) {
+    final ps = owner.hero.passive;
+    var best = ps.c * ps.c;
+    var to = -1;
+    if (monster) {
+      for (final m in monsters) {
+        if (m.id == fromId || m.hp <= 0 || m.returning) continue;
+        final d = dist2(x, y, m.x, m.y);
+        if (d < best) {
+          best = d;
+          to = m.id;
+        }
+      }
+    } else {
+      for (final t in players) {
+        if (t.id == fromId || !_isEnemy(owner, t) || (t.stealthed && !_teamSees(owner.team, t))) continue;
+        final d = dist2(x, y, t.x, t.y);
+        if (d < best) {
+          best = d;
+          to = t.id;
+        }
+      }
+    }
+    if (to < 0) return;
+    final p2 = Projectile(
+      id: nextId(),
+      owner: owner.id,
+      team: owner.team,
+      spell: pr.spell,
+      x: x,
+      y: y,
+      dirX: pr.dirX,
+      dirY: pr.dirY,
+      speed: GameConfig.guidedSpeed,
+      radius: pr.radius,
+      remaining: ps.c + 200,
+      damage: pr.damage * ps.b,
+      castSeq: pr.castSeq,
+      pierce: false,
+      maxHits: 1,
+    )
+      ..homing = to
+      ..homingMonster = monster
+      ..guided = true
+      ..bounced = 1;
+    projectiles.add(p2);
+  }
+
   /// Ranged basic attacks lock on the enemy they were aimed at (closest to
   /// the aim line, heroes slightly preferred) and follow it: they only miss when a wall, a barrier or
   /// another enemy gets in the way.
@@ -949,7 +1020,11 @@ class World implements CastSink {
           break;
         }
         final owner = _byId[pr.owner]!;
+        // Wild Rift: a basic attack needs a target in reach; one fired at
+        // nothing (or whose target got away) only breaks map props.
+        final stray = !guided && _isBasic(owner, pr.def) && pr.bounced == 0;
         for (final t in players) {
+          if (stray) break;
           if (!t.alive || t.team == pr.team || pr.hits.contains(t.id)) continue;
           // Frontal barrier.
           if (t.barrierTimer > 0 && !t.downed) {
@@ -989,7 +1064,13 @@ class World implements CastSink {
           _empowerNow = -1;
           final bonus = spell.effect == StatusEffect.root && owner.has(Items.sigSylve) ? 0.4 : 0.0;
           _applyEffect(owner, t, spell.effect, spell.effectPower, spell.effectDuration + bonus);
-          if (pr.maxHits == 2 && owner.has(Items.sigKael)) _applyEffect(owner, t, StatusEffect.root, 0, 0.6);
+          if (guided && _isBasic(owner, spell) && pr.bounced == 0) {
+            owner.basicStreak++;
+            if (owner.has(Items.sigKael) && owner.basicStreak % 5 == 0) _applyEffect(owner, t, StatusEffect.root, 0, 0.5);
+            if (passive.kind == PassiveKind.ricochet && owner.basicStreak % passive.a.round() == 0) {
+              _ricochet(owner, pr, t.x, t.y, t.id, false);
+            }
+          }
           if (identical(spell, Spells.zenithArrow) || spell.id == Spells.zenithArrow.id) {
             t.teamReveal[owner.team] = 4;
           }
@@ -1014,7 +1095,7 @@ class World implements CastSink {
             break;
           }
         }
-        if (!dead && monsters.isNotEmpty) {
+        if (!dead && !stray && monsters.isNotEmpty) {
           // Reverse index loop: a kill removes only the monster just hit, so
           // no per-sub-step copy of the list is needed.
           for (var mi = monsters.length - 1; mi >= 0; mi--) {
@@ -1031,6 +1112,10 @@ class World implements CastSink {
             _empowerNow = pr.empower;
             this._hitMonster(owner, m, dmg, pr.def, basic: pr.def.index == owner.hero.basic.index);
             _empowerNow = -1;
+            if (guided && _isBasic(owner, pr.def) && pr.bounced == 0 && passive.kind == PassiveKind.ricochet &&
+                ++owner.basicStreak % passive.a.round() == 0) {
+              _ricochet(owner, pr, m.x, m.y, m.id, true);
+            }
             events.add(GameEvent(EventType.hit, a: -1, x: pr.x, y: pr.y, extra: pr.spell));
             if (pr.pierce) {
               pr.hits.add(m.id);

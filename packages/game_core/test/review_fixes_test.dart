@@ -54,7 +54,7 @@ void main() {
     fail('no open ground');
   }
 
-  test('a fully charged basic pierces its locked target and flies on to the next enemy', () {
+  test('a basic hits its locked target only (Wild Rift: one target)', () {
     final w = world();
     final a = w.addPlayer('A', 0, Heroes.kael);
     final b = w.addPlayer('B', 1, Heroes.pyra);
@@ -63,8 +63,7 @@ void main() {
     final (x, y) = openGround(w);
     a
       ..x = x
-      ..y = y
-      ..fullCharge = true;
+      ..y = y;
     b
       ..x = x + 200
       ..y = y;
@@ -72,13 +71,15 @@ void main() {
       ..x = x + 330
       ..y = y;
     events.clear();
-    tick(w, {a.id: PlayerInput(cast: 0, aimX: 200, aimY: 0)});
+    for (var i = 0; i < 15 && w.projectiles.isEmpty; i++) {
+      tick(w, {a.id: PlayerInput(cast: 0, aimX: 200, aimY: 0)});
+    }
     expect(w.projectiles.length, 1);
     for (var i = 0; i < 45; i++) {
       tick(w);
     }
     expect(b.hp, lessThan(b.maxHp), reason: 'locked target hit');
-    expect(c.hp, lessThan(c.maxHp), reason: 'the piercing arrow goes on to the enemy behind');
+    expect(c.hp, c.maxHp, reason: 'the enemy behind is not hit');
     expect(w.projectiles, isEmpty, reason: 'no arrow left hovering on its first target');
   });
 

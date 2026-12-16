@@ -480,7 +480,7 @@ class Spells {
   static const shadowBlade = SpellDef(
     id: 'shadow_blade',
     name: "Lame d'ombre",
-    description: 'Attaque de mêlée rapide qui vole 15 % des dégâts. Dans le dos : +50 %.',
+    description: 'Attaque de mêlée rapide qui vole 15 % des dégâts. Dans le dos : +30 %.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.5,
@@ -543,7 +543,7 @@ class Spells {
   static const hammerSwing = SpellDef(
     id: 'hammer_swing',
     name: 'Coup de marteau',
-    description: 'Large coup de marteau. À 3 runes : onde de choc étourdissante.',
+    description: 'Coup de marteau sur une cible. À 3 runes : onde de choc étourdissante autour de lui.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.85,
@@ -604,7 +604,7 @@ class Spells {
   static const astralArrow = SpellDef(
     id: 'astral_arrow',
     name: 'Flèche astrale',
-    description: 'Maintenir pour charger : jusqu\'à +150 % de dégâts et +35 % de portée ; chargée à fond, elle traverse une cible.',
+    description: 'Flèche à cible unique.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.55,
@@ -612,10 +612,6 @@ class Spells {
     damage: 88,
     radius: 10,
     speed: 1280,
-    chargeable: true,
-    chargeTime: 0.8,
-    chargeDamage: 1.5,
-    chargeRange: 0.35,
   );
   static const volley = SpellDef(
     id: 'volley',
@@ -940,7 +936,7 @@ class Spells {
   static const flail = SpellDef(
     id: 'flail',
     name: 'Fléau',
-    description: 'Large coup de fléau devant elle : 84 dégâts.',
+    description: 'Coup de fléau sur une cible : 84 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.8,
@@ -1010,7 +1006,7 @@ class Spells {
   static const ricochetBolt = SpellDef(
     id: 'ricochet_bolt',
     name: 'Carreau ricochet',
-    description: "Carreau de 95 dégâts sur 340 unités. Rebondit une fois sur les murs : +30 % après le rebond.",
+    description: "Carreau de 95 dégâts sur 340 unités. Une attaque sur trois ricoche sur l'ennemi le plus proche.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 0.55,
@@ -1018,7 +1014,6 @@ class Spells {
     damage: 95,
     radius: 10,
     speed: 1150,
-    bounces: 1,
   );
   static const bounceGrenade = SpellDef(
     id: 'bounce_grenade',
@@ -1096,7 +1091,7 @@ class Spells {
   static const bloodAxes = SpellDef(
     id: 'blood_axes',
     name: 'Haches jumelles',
-    description: 'Coup de haches en arc large : 88 dégâts.',
+    description: 'Coup de haches sur une cible : 88 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 0.6,

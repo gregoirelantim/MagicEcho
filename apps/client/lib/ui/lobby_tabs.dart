@@ -1928,7 +1928,7 @@ final List<_GuideEntry> _guide = [
     "Joystick à gauche pour bouger. Touchez un sort pour viser automatiquement un ennemi à portée "
         "(le moins de PV par défaut, réglable), ou faites-le glisser pour viser vous-même. "
         "Maintenez l'attaque puis glissez sur un portrait pour verrouiller un ennemi. Glissez sur la croix pour annuler. "
-        'Certains sorts se relancent (RELANCER) ; Kael charge ses flèches en maintenant.',
+        'Certains sorts se relancent (RELANCER). L\'attaque de base frappe une seule cible à portée.',
     Color(0xFF8C7CFF),
     icon: Glyph.hand,
   ),

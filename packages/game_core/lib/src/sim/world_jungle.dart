@@ -301,6 +301,22 @@ extension _Jungle on World {
     }
   }
 
+  /// A single-target basic swing with no locked target: the closest monster
+  /// in reach.
+  void _monsterClosestInCone(Player src, double angle, double aperture, double range, double dmg, SpellDef spell) {
+    Monster? one;
+    var bd = double.infinity;
+    for (final m in monsters) {
+      if (!inCone(src.x, src.y, angle, aperture, range, m.x, m.y, m.radius)) continue;
+      final d = dist2(src.x, src.y, m.x, m.y);
+      if (d < bd) {
+        bd = d;
+        one = m;
+      }
+    }
+    if (one != null) _hitMonster(src, one, dmg, spell, basic: true);
+  }
+
   bool _isDrake(Monster m) => m.camp < 0 && isDrakeLair(-1 - m.camp);
 
   /// [p] takes part in the drake fight (unless it already died in it).
