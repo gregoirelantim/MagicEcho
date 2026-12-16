@@ -57,6 +57,7 @@ class MatchController extends ChangeNotifier {
 
   /// When the current unspent skill point appeared (-1: none).
   double _pointSince = -1;
+  int _drakeSeen = 0;
 
   /// Camera centre and half extents in world units (written by the renderer,
   /// read by the minimap frame).
@@ -563,6 +564,16 @@ class MatchController extends ChangeNotifier {
       raw.interact = true;
       i.interact = false;
     }
+    // New drake bonus on me (kept until the end of the match).
+    final dk = me.drakeTier;
+    if (dk & ~_drakeSeen != 0) {
+      for (var k = 0; k < 3; k++) {
+        if (dk & ~_drakeSeen & (1 << k) == 0) continue;
+        _showBanner('Bonus obtenu : ${Monsters.drakeBuffNames[k]} !', 3.5);
+        _push('${Monsters.drakeBuffNames[k]} : ${Monsters.drakeBuffDescriptions[k]}', 0xFFC9A0FF);
+      }
+    }
+    _drakeSeen = dk;
     if (me.skillPoints <= 0) {
       _pointSince = -1;
     } else if (_pointSince < 0) {
@@ -1193,7 +1204,8 @@ class MatchController extends ChangeNotifier {
           final tier = e.value.round();
           final name = Monsters.drakeName(tier);
           _showBanner(e.y2 >= 1 ? 'Le drake évolue : $name !' : '$name est apparu au centre !', 3.5);
-          _push('$name : ${Monsters.drakeBuff(tier)} à prendre (${Monsters.drakeBuffDescriptions[(tier - 1).clamp(0, 2)]})',
+          _push('$name : ${Monsters.drakeBuff(tier)} pour ceux qui le combattent et survivent '
+              '(${Monsters.drakeBuffDescriptions[(tier - 1).clamp(0, 2)]})',
               0xFFC9A0FF);
           break;
         }
@@ -1204,10 +1216,10 @@ class MatchController extends ChangeNotifier {
         final ours = e.value.round() == myTeam;
         final drake = e.extra % 2 == 1;
         final buff = drake ? Monsters.drakeBuff(e.x2.round()) : Monsters.epicBuffNames[e.extra % 2];
-        _showBanner(ours ? 'Votre équipe obtient $buff !' : 'L\'ennemi a pris $buff', 3.5);
+        // Drake: each fighter who survived gets the bonus (banner from update()).
+        if (!drake) _showBanner(ours ? 'Votre équipe obtient $buff !' : 'L\'ennemi a pris $buff', 3.5);
         final victim = drake ? Monsters.drakeName(e.x2.round()) : Monsters.epics[e.extra % 2].name;
         _push('${nameOf(e.b)} a vaincu $victim', ours ? 0xFFFFD45C : 0xFFFF5A5A);
-        if (ours && drake) _push(Monsters.drakeBuffDescriptions[(e.x2.round() - 1).clamp(0, 2)], 0xFFC9A0FF);
       case EventType.drakeSoon:
         if (training || tutorial != null) break;
         final tier = e.value.round();

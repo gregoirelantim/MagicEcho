@@ -173,13 +173,13 @@ class GameConfig {
   static const List<double> drakeHpMul = [1.0, 1.45, 2.0];
   static const List<double> drakeDamageMul = [1.0, 1.2, 1.4];
 
-  /// Team bonus per drake tier: duration (<= 0: rest of the match), damage,
-  /// move speed, and (soul) HP regeneration (share of max HP per second,
-  /// even in combat).
-  static const List<double> drakeBuffDuration = [90, 120, 0];
-  static const List<double> drakeDamageBonus = [0.08, 0.15, 0.20];
-  static const List<double> drakeSpeedBonus = [0.0, 0.10, 0.10];
-  static const double drakeSoulRegen = 0.006;
+  /// Drake bonus per tier, kept until the end of the match and stacking
+  /// (one per drake): damage, move speed, and (soul) HP regeneration (share
+  /// of max HP per second, even in combat). Granted to every hero who fought
+  /// that drake (hit it or was hit by it) and did not die meanwhile.
+  static const List<double> drakeDamageBonus = [0.06, 0.10, 0.15];
+  static const List<double> drakeSpeedBonus = [0.0, 0.05, 0.08];
+  static const double drakeSoulRegen = 0.005;
 
   /// "4:30".
   static String clock(double s) => '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';

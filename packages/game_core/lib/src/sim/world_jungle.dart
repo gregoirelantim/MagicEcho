@@ -164,7 +164,10 @@ extension _Jungle on World {
       if (m.windup <= 0) {
         m.attackTimer = def.attackCooldown;
         if (def.attack == MonsterAttack.melee) {
-          if (d <= def.range + t.radius + 35) _damage(null, t, m.damage, -3);
+          if (d <= def.range + t.radius + 35) {
+            if (_isDrake(m)) _drakeJoin(t);
+            _damage(null, t, m.damage, -3);
+          }
         } else {
           final travel = d / 650;
           _bolts.add(_Bolt(m.id, t.id, m.damage, travel));
@@ -242,6 +245,7 @@ extension _Jungle on World {
           ? dist2(t.x, t.y, m.specialX, m.specialY) <= sqr(def.specialRadius + t.radius)
           : inCone(m.x, m.y, ang, 75 * math.pi / 180, def.specialRadius, t.x, t.y, t.radius);
       if (!hit) continue;
+      if (_isDrake(m)) _drakeJoin(t);
       _damage(null, t, def.specialDamage * (m.damage / def.damage), -3);
       if (colossus) {
         t.stunTimer = math.max(t.stunTimer, 0.6);
@@ -271,8 +275,16 @@ extension _Jungle on World {
     }
   }
 
+  bool _isDrake(Monster m) => m.camp < 0 && isDrakeLair(-1 - m.camp);
+
+  /// [p] takes part in the drake fight (unless it already died in it).
+  void _drakeJoin(Player p) {
+    if (!drakeFallen.contains(p.id)) drakeFighters.add(p.id);
+  }
+
   void _hitMonster(Player src, Monster m, double amount, SpellDef spell, {bool basic = false}) {
     if (m.hp <= 0 || m.returning || !src.alive) return;
+    if (_isDrake(m)) _drakeJoin(src);
     // Monsters keep the gentler level curve (jungle pacing is tuned on it).
     final dm = src.damageMul;
     final levelFix = (dm - (Levels.damagePerLevel - Levels.monsterDamagePerLevel) * (src.level - 1)) / dm;
@@ -345,16 +357,17 @@ extension _Jungle on World {
       final lair = -1 - m.camp;
       final type = map.lairs[lair].type;
       if (isDrakeLair(lair)) {
-        // Team bonus by tier; the soul (tier 3) lasts until the end.
+        // Bonus of this tier, for good, to every hero who fought this drake
+        // and did not die in the fight (any team).
         final t = math.max(1, m.tier);
-        final d = GameConfig.drakeBuffDuration[t - 1];
+        _drakeJoin(killer);
         for (final p in players) {
-          if (p.team != killer.team || !p.alive) continue;
-          if (p.hasDrake && p.drakeTier > t) continue;
-          p
-            ..drakeTier = t
-            ..epicBuff[1] = d > 0 ? d : 1e6;
+          if (!p.alive || !drakeFighters.contains(p.id)) continue;
+          p.drakeTier |= 1 << (t - 1);
+          p.epicBuff[1] = 1e6;
         }
+        drakeFighters.clear();
+        drakeFallen.clear();
         drakeKills.add(killer.team);
         events.add(GameEvent(EventType.epicKilled,
             b: killer.id, x: m.x, y: m.y, extra: type, value: killer.team.toDouble(), x2: t.toDouble()));

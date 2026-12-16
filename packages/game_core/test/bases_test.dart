@@ -194,9 +194,8 @@ void main() {
       tick(w, {a.id: PlayerInput(cast: 0, aimX: d1.x - a.x, aimY: d1.y - a.y)});
     }
     expect(w.monsters.contains(d1), isFalse);
-    expect(a.drakeTier, 1);
+    expect(a.drakeTier, 1); // tier 1 bonus bit
     expect(a.hasDrake, isTrue);
-    expect(a.epicBuff[1], closeTo(GameConfig.drakeBuffDuration[0], 2));
     expect(events.any((e) => e.type == EventType.epicKilled && e.x2 == 1), isTrue);
     expect(w.epicTimerView(0), greaterThan(200)); // next one at 9:00
 
@@ -251,5 +250,75 @@ void main() {
     // Recall is gone too.
     tick(w, {b.id: PlayerInput(recall: true)});
     expect(b.channel, Channel.none);
+  });
+
+  test('drake bonus: every surviving fighter (any team), for good, stacking', () {
+    final map = MapGenerator.generate(9, size: GameMode.solo.mapSize, spawns: 16);
+    final w = World(map: map, mode: GameMode.solo, seed: 9)
+      ..jungleEnabled = true
+      ..zoneEnabled = false
+      ..endless = true;
+    final a = w.addPlayer('A', 0, Heroes.kael);
+    final b = w.addPlayer('B', 1, Heroes.kael);
+    final c = w.addPlayer('C', 0, Heroes.brann);
+    final d = w.addPlayer('D', 2, Heroes.kael);
+    while (!w.started) {
+      w.beginTick();
+      w.update();
+    }
+    while (w.time < 301) {
+      tick(w);
+    }
+    final drake = w.monsters.firstWhere((m) => m.def == Monsters.wyrm);
+    void place(Player p, double ang) {
+      final (px, py) = w.map.pushOut(drake.x + math.cos(ang) * 260, drake.y + math.sin(ang) * 260, p.radius);
+      p
+        ..x = px
+        ..y = py
+        ..spawnShieldTimer = 0;
+    }
+
+    place(a, 0);
+    place(b, math.pi / 2);
+    place(d, math.pi);
+    // A, B and D hit the drake (players far from each other: no hero fights).
+    for (var i = 0; i < 45; i++) {
+      for (final p in [a, b, d]) {
+        p
+          ..hp = p.maxHp
+          ..cooldowns[0] = 0;
+      }
+      drake.hp = drake.maxHp;
+      tick(w, {
+        for (final p in [a, b, d]) p.id: PlayerInput(cast: 0, aimX: drake.x - p.x, aimY: drake.y - p.y),
+      });
+    }
+    expect(w.drakeFighters, containsAll([a.id, b.id, d.id]));
+    expect(w.drakeFighters.contains(c.id), isFalse);
+    // D dies during the fight: no bonus, even after coming back.
+    w.debugDamage(b, d, 1e6, -1);
+    expect(w.drakeFallen.contains(d.id), isTrue);
+    drake.hp = 1;
+    for (var i = 0; i < 60 && w.monsters.contains(drake); i++) {
+      a
+        ..hp = a.maxHp
+        ..cooldowns[0] = 0;
+      tick(w, {a.id: PlayerInput(cast: 0, aimX: drake.x - a.x, aimY: drake.y - a.y)});
+    }
+    expect(w.monsters.contains(drake), isFalse);
+    expect(a.hasDrakeTier(1), isTrue);
+    expect(b.hasDrakeTier(1), isTrue, reason: 'enemy fighter who survived');
+    expect(c.hasDrake, isFalse, reason: 'teammate who did not fight');
+    expect(d.hasDrake, isFalse, reason: 'died during the fight');
+    // Kept for good, through deaths, and stacking with the next tier.
+    final mul1 = a.damageMul;
+    a.drakeTier |= 1 << 1;
+    expect(a.damageMul, greaterThan(mul1));
+    w.debugDamage(b, a, 1e6, -1);
+    for (var i = 0; i < 30 * 5; i++) {
+      tick(w);
+    }
+    expect(a.alive, isTrue);
+    expect(a.hasDrakeTier(1) && a.hasDrakeTier(2), isTrue);
   });
 }

@@ -299,12 +299,18 @@ class Player {
   /// Epic monster team buffs (index = Monsters.epics), seconds left.
   final List<double> epicBuff = [0, 0];
 
-  /// Tier (1..3) of the drake bonus held while [epicBuff][1] runs (0 none).
+  /// Drake bonuses held for the rest of the match (bit k = tier k + 1).
   int drakeTier = 0;
 
-  /// Drake bonus running (the soul, tier 3, lasts until the end).
-  bool get hasDrake => drakeTier > 0 && epicBuff[1] > 0;
-  int get _dk => (drakeTier - 1).clamp(0, 2);
+  bool get hasDrake => drakeTier != 0;
+  bool hasDrakeTier(int tier) => drakeTier & (1 << (tier - 1)) != 0;
+  double _drakeSum(List<double> v) {
+    var s = 0.0;
+    for (var k = 0; k < 3; k++) {
+      if (drakeTier & (1 << k) != 0) s += v[k];
+    }
+    return s;
+  }
 
   // ---- new heroes (sim/world_heroes.dart)
   /// Vhar's Refus de mourir: cannot drop below 1 HP while > 0.
@@ -439,7 +445,7 @@ class Player {
       augValue(Items.augPower) +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
-      (hasDrake ? GameConfig.drakeDamageBonus[_dk] : 0) +
+      _drakeSum(GameConfig.drakeDamageBonus) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
       HeroMech.bonusDamage(this) +
       trophyPower +
@@ -509,7 +515,7 @@ class Player {
             augValue(Items.augSwift) +
             items.speed +
             (combatTimer <= 0 ? items.speedOutOfCombat : 0));
-    if (hasDrake) s *= 1 + GameConfig.drakeSpeedBonus[_dk];
+    if (hasDrake) s *= 1 + _drakeSum(GameConfig.drakeSpeedBonus);
     if (underdogTimer > 0) s *= 1 + GameConfig.underdogSpeed;
     if (attackSlowTimer > 0) s *= GameConfig.attackMoveSlow;
     // Planted during a basic attack's wind-up.

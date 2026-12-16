@@ -106,6 +106,9 @@ class World implements CastSink {
   int drakeSpawns = 0;
   bool _drakeWarned = false;
   final List<int> drakeKills = [];
+  /// Heroes fighting the current drake (hit it or were hit by it), and those
+  /// who died during that fight (no bonus for them).
+  final Set<int> drakeFighters = {}, drakeFallen = {};
 
   /// The drake pit (map centre) is the wyrm-type lair.
   bool isDrakeLair(int i) => map.lairs[i].type == 1;
@@ -1271,7 +1274,7 @@ class World implements CastSink {
           final calm = time - p.lastDamageTime;
           var regen = 0.0;
           if (calm > GameConfig.hpRegenDelay) regen += p.maxHp * GameConfig.hpRegenRate;
-          if (p.hasDrake && p.drakeTier >= 3) regen += p.maxHp * GameConfig.drakeSoulRegen;
+          if (p.hasDrakeTier(3)) regen += p.maxHp * GameConfig.drakeSoulRegen;
           if (calm > GameConfig.outOfCombatDelay) regen += p.augValue(Items.augRegen) + p.items.regenOutOfCombat;
           if (regen > 0) p.hp = math.min(p.maxHp, p.hp + regen * dt);
         }
@@ -2089,6 +2092,7 @@ class World implements CastSink {
       time - t.lastHitByTime <= GameConfig.killCreditTime ? _byId[t.lastHitBy] : null;
 
   void _onZeroHp(Player t, Player? src) {
+    if (drakeFighters.remove(t.id)) drakeFallen.add(t.id);
     final taker = src ?? _credit(t);
     if (taker != null &&
         !t.downed &&

@@ -1965,7 +1965,9 @@ final List<_GuideEntry> _guide = [
     'Le drake',
     'Au centre de la carte, le drake apparaît à ${GameConfig.drakeTimes.map(GameConfig.clock).join(', ')} '
         '(deux fois plus tôt en partie rapide), plus fort à chaque fois ; s\'il n\'a pas été tué, il évolue. '
-        'L\'équipe qui l\'abat gagne : ${Monsters.drakeBuffNames[0]} (${Monsters.drakeBuffDescriptions[0]}), puis '
+        'Quand il meurt, tous ceux qui l\'ont combattu (frappé ou été frappés) sans mourir pendant le combat, '
+        'quelle que soit leur équipe, gagnent son bonus pour toute la partie, et les bonus s\'additionnent : '
+        '${Monsters.drakeBuffNames[0]} (${Monsters.drakeBuffDescriptions[0]}), puis '
         '${Monsters.drakeBuffNames[1]} (${Monsters.drakeBuffDescriptions[1]}), enfin ${Monsters.drakeBuffNames[2]} '
         '(${Monsters.drakeBuffDescriptions[2]}). Il est annoncé 30 s avant. Les camps de la jungle sont plus forts '
         'et plus riches vers le centre : lisière près des bases, sous-bois, puis cœur.',

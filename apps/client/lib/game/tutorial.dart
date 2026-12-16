@@ -127,7 +127,8 @@ class TutorialDirector {
     TutStep('Les épiques',
         'Le drake apparaît au centre à ${GameConfig.drakeTimes.map(GameConfig.clock).join(', ')}, plus fort à chaque '
         'fois, et les deux Colosses à ${GameConfig.clock(GameConfig.epicFirstSpawn[0])} (annoncés à l\'écran et sur '
-        'la mini-carte). Les vaincre donne beaucoup d\'or et un bonus puissant à toute ton équipe : tout le monde les convoite.',
+        'la mini-carte). Le bonus du drake va à tous ceux qui l\'ont combattu sans mourir, pour toute la partie ; '
+        'celui du Colosse à l\'équipe qui l\'abat. Tout le monde les convoite.',
         manual: true),
     TutStep('Objets de la carte',
         'Frappe ce bulbe explosif (attaque ou sort) : il projette tout ce qui l\'entoure, même par-dessus les murs. '

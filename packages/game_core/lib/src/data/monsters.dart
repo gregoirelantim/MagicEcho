@@ -202,9 +202,9 @@ class Monsters {
   static const List<String> drakeNames = ['Drake des brumes', 'Drake ancien', 'Drake primordial'];
   static const List<String> drakeBuffNames = ['Souffle du drake', 'Fureur du drake', 'Âme du drake'];
   static const List<String> drakeBuffDescriptions = [
-    '+8 % de dégâts pendant 90 s.',
-    '+15 % de dégâts et +10 % de vitesse pendant 120 s.',
-    '+20 % de dégâts, +10 % de vitesse et 0,6 % PV max/s, jusqu\'à la fin.',
+    '+6 % de dégâts, jusqu\'à la fin de la partie.',
+    '+10 % de dégâts et +5 % de vitesse, jusqu\'à la fin de la partie.',
+    '+15 % de dégâts, +8 % de vitesse et 0,5 % PV max/s, jusqu\'à la fin de la partie.',
   ];
   static String drakeName(int tier) => drakeNames[(tier - 1).clamp(0, 2)];
   static String drakeBuff(int tier) => drakeBuffNames[(tier - 1).clamp(0, 2)];
