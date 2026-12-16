@@ -169,6 +169,9 @@ extension _Jungle on World {
             _damage(null, t, m.damage, -3);
           }
         } else {
+          // The drake attacks from range and its bolts always land: shot at
+          // = hit by it (counted now, while this fight is on).
+          if (_isDrake(m)) _drakeJoin(t);
           final travel = d / 650;
           _bolts.add(_Bolt(m.id, t.id, m.damage, travel));
           events.add(GameEvent(EventType.monsterBolt,
@@ -228,6 +231,12 @@ extension _Jungle on World {
     m.windup = 0;
     m.specialWindup = 0;
     m.returning = true;
+    // A drake going home (full heal) ends its fight: the next one starts
+    // afresh (no bonus for who left, no ban for who fell).
+    if (_isDrake(m)) {
+      drakeFighters.clear();
+      drakeFallen.clear();
+    }
   }
 
   void _resolveSpecial(Monster m) {

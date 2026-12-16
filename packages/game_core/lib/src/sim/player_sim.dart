@@ -325,7 +325,9 @@ class PlayerSim {
         ..empowerCharges = 0
         ..empowerSpell = spell.index;
     }
-    if (p.channel == Channel.potion) p.channel = Channel.none;
+    // Casting cancels a potion or a recall (also a spell released at the end
+    // of its wind-up).
+    if (p.channel == Channel.potion || p.channel == Channel.recall) p.channel = Channel.none;
 
     final keepsStealth =
         spell.kind == SpellKind.stealth || spell.kind == SpellKind.decoy;

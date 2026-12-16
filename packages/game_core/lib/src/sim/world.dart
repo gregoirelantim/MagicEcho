@@ -224,6 +224,8 @@ class World implements CastSink {
       p.inv[slot] = -1;
       p.gold += (d.total * ShopItems.sellRefund).roundToDouble();
       p.refreshItems();
+      // Hunter trophy stacks belong to the trophy.
+      if (p.items.trophyStacks <= 0) p.trophyPower = 0;
       p.hp = math.min(p.hp, p.maxHp);
       return;
     }
@@ -785,6 +787,8 @@ class World implements CastSink {
     }
     final t = _byId[id];
     if (t == null || !_isEnemy(p, t)) return false;
+    // Vanished into stealth during the wind-up: the lock is lost.
+    if (t.stealthed && !_teamSees(p.team, t)) return false;
     if (dist(p.x, p.y, t.x, t.y) > range + t.radius + GameConfig.meleeCommitLeeway) return false;
     p.aim = math.atan2(t.y - p.y, t.x - p.x);
     final dealt = _hit(p, t, spell, dmg);
@@ -829,6 +833,11 @@ class World implements CastSink {
       ..homingMonster = mon;
   }
 
+  /// Does [team] see [t]? Only that team's heroes look (with every player
+  /// as a viewer, a stealthed target would always see itself).
+  bool _teamSees(int team, Player t) =>
+      Vision.teamSees([for (final o in players) if (o.team == team) o], team, t, map);
+
   (int, bool) _pickBasicTarget(Player p, double angle, double reach, double maxDev) {
     var best = -1, bestMon = false;
     var bestScore = double.infinity;
@@ -838,7 +847,7 @@ class World implements CastSink {
       if (d > reach + t.radius) continue;
       final dev = wrapAngle(math.atan2(t.y - p.y, t.x - p.x) - angle).abs();
       if (dev > maxDev) continue;
-      if (t.stealthed && !Vision.teamSees(players, p.team, t, map)) continue;
+      if (t.stealthed && !_teamSees(p.team, t)) continue;
       final score = dev * 400 + d * 0.2 - 15;
       if (score < bestScore) {
         bestScore = score;
@@ -888,8 +897,7 @@ class World implements CastSink {
     if (d < 1) return;
     if (pr.guided) {
       final t = pr.homingMonster ? null : _byId[pr.homing];
-      final lost = d > GameConfig.guidedLoseRange ||
-          (t != null && t.stealthed && !Vision.teamSees(players, pr.team, t, map));
+      final lost = d > GameConfig.guidedLoseRange || (t != null && t.stealthed && !_teamSees(pr.team, t));
       if (lost) {
         pr
           ..homing = -1
@@ -994,6 +1002,13 @@ class World implements CastSink {
               a: t.id, x: pr.x, y: pr.y, extra: pr.spell));
           if (pr.pierce && pr.hits.length + 1 < pr.maxHits) {
             pr.hits.add(t.id);
+            // Through its locked target: flies on straight (else it would
+            // keep circling a target it can no longer hit).
+            if (!pr.homingMonster && pr.homing == t.id) {
+              pr
+                ..homing = -1
+                ..guided = false;
+            }
           } else {
             dead = true;
             break;
@@ -1019,6 +1034,11 @@ class World implements CastSink {
             events.add(GameEvent(EventType.hit, a: -1, x: pr.x, y: pr.y, extra: pr.spell));
             if (pr.pierce) {
               pr.hits.add(m.id);
+              if (pr.homingMonster && pr.homing == m.id) {
+                pr
+                  ..homing = -1
+                  ..guided = false;
+              }
             } else {
               dead = true;
               break;
@@ -2143,7 +2163,13 @@ class World implements CastSink {
     t.shield = 0;
     t.channel = Channel.none;
     t.dashTimer = 0;
+    // A wind-up in progress (basic or spell) dies with the hero: else it
+    // fires after the respawn, planting it at the fountain.
+    t.windupTimer = 0;
+    t.windupSlot = -1;
+    t.basicTarget = -1;
     t.burnStacks = 0;
+    t.spellBurnTimer = 0;
     t.chillStacks = 0;
     t.markOwner = -1;
     t.markTimer = 0;
