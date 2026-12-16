@@ -347,7 +347,15 @@ class World implements CastSink {
       case SpellKind.projectile:
         _spawnProjectile(p, spell, c.dirX, c.dirY, mul, c.charge, c.seq);
         if (emp >= 0) projectiles.last.empower = emp;
-        if (c.slot == 0) _lockBasic(p, projectiles.last, c.angle);
+        if (c.slot == 0) {
+          final pr = projectiles.last;
+          _lockBasic(p, pr, c.angle);
+          if (pr.homing >= 0 && !HeroMech.special(pr.def)) {
+            pr
+              ..guided = true
+              ..speed = math.max(pr.speed, GameConfig.guidedSpeed);
+          }
+        }
       case SpellKind.volley:
         final n = math.max(1, spell.count);
         for (var i = 0; i < n; i++) {
@@ -364,6 +372,13 @@ class World implements CastSink {
               a: p.id, x: p.x, y: p.y, value: c.angle));
         }
         _empowerNow = emp;
+        // Basic attack locked at the wind-up: the hit lands on that target
+        // if it is still within reach (no whiff on a dodge step).
+        if (c.slot == 0 && !c.empowered && p.basicTarget >= 0 && _meleeCommit(p, spell, dmg, range)) {
+          _empowerNow = -1;
+          this._propsCone(p, c.angle, spell.angle, range);
+          break;
+        }
         for (final t in players) {
           if (!_isEnemy(p, t)) continue;
           if (!inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) {
@@ -703,8 +718,69 @@ class World implements CastSink {
   /// Ranged basic attacks lock on the enemy they were aimed at (closest to
   /// the aim line, heroes slightly preferred) and follow it: they only miss when a wall, a barrier or
   /// another enemy gets in the way.
+  /// Melee basic on the target locked at the wind-up. Returns false (the
+  /// regular swing then applies) when that target is gone or out of reach.
+  bool _meleeCommit(Player p, SpellDef spell, double dmg, double range) {
+    final id = p.basicTarget;
+    p.basicTarget = -1;
+    if (p.basicTargetMonster) {
+      for (final m in monsters) {
+        if (m.id != id || m.hp <= 0) continue;
+        if (dist(p.x, p.y, m.x, m.y) > range + m.radius + GameConfig.meleeCommitLeeway) return false;
+        p.aim = math.atan2(m.y - p.y, m.x - p.x);
+        this._hitMonster(p, m, dmg, spell, basic: true);
+        events.add(GameEvent(EventType.hit, a: -1, x: m.x, y: m.y, extra: spell.index));
+        return true;
+      }
+      return false;
+    }
+    final t = _byId[id];
+    if (t == null || !_isEnemy(p, t)) return false;
+    if (dist(p.x, p.y, t.x, t.y) > range + t.radius + GameConfig.meleeCommitLeeway) return false;
+    p.aim = math.atan2(t.y - p.y, t.x - p.x);
+    final dealt = _hit(p, t, spell, dmg);
+    if (spell.effect != StatusEffect.none) {
+      _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+    }
+    if (spell.lifeSteal > 0 && dealt > 0) _heal(p, dealt * spell.lifeSteal);
+    events.add(GameEvent(EventType.hit, a: t.id, x: t.x, y: t.y, extra: spell.index));
+    return true;
+  }
+
+  @override
+  void onBasicWindup(Player p, double aimX, double aimY) {
+    final spell = p.spellFor(0);
+    final melee = spell.kind == SpellKind.melee;
+    final l = math.sqrt(aimX * aimX + aimY * aimY);
+    final angle = l >= 1 ? math.atan2(aimY, aimX) : p.aim;
+    final reach = spell.range * (melee ? 1 : p.rangeMul) + (melee ? GameConfig.meleeCommitLeeway : 40);
+    final (id, mon) = _pickBasicTarget(p, angle, reach, melee ? GameConfig.meleeLockAngle : GameConfig.basicLockAngle);
+    p
+      ..basicTarget = id
+      ..basicTargetMonster = mon;
+  }
+
   void _lockBasic(Player p, Projectile pr, double angle) {
-    final reach = pr.remaining + 40;
+    // Locked at the start of the wind-up: keep that target if still valid.
+    if (p.basicTarget >= 0) {
+      final ok = p.basicTargetMonster
+          ? monsters.any((m) => m.id == p.basicTarget && m.hp > 0)
+          : (_byId[p.basicTarget]?.alive ?? false);
+      if (ok) {
+        pr
+          ..homing = p.basicTarget
+          ..homingMonster = p.basicTargetMonster;
+        p.basicTarget = -1;
+        return;
+      }
+    }
+    final (id, mon) = _pickBasicTarget(p, angle, pr.remaining + 40, GameConfig.basicLockAngle);
+    pr
+      ..homing = id
+      ..homingMonster = mon;
+  }
+
+  (int, bool) _pickBasicTarget(Player p, double angle, double reach, double maxDev) {
     var best = -1, bestMon = false;
     var bestScore = double.infinity;
     for (final t in players) {
@@ -712,7 +788,7 @@ class World implements CastSink {
       final d = dist(p.x, p.y, t.x, t.y);
       if (d > reach + t.radius) continue;
       final dev = wrapAngle(math.atan2(t.y - p.y, t.x - p.x) - angle).abs();
-      if (dev > GameConfig.basicLockAngle) continue;
+      if (dev > maxDev) continue;
       if (t.stealthed && !Vision.teamSees(players, p.team, t, map)) continue;
       final score = dev * 400 + d * 0.2 - 15;
       if (score < bestScore) {
@@ -726,7 +802,7 @@ class World implements CastSink {
         final d = dist(p.x, p.y, m.x, m.y);
         if (d > reach + m.radius) continue;
         final dev = wrapAngle(math.atan2(m.y - p.y, m.x - p.x) - angle).abs();
-        if (dev > GameConfig.basicLockAngle) continue;
+        if (dev > maxDev) continue;
         final score = dev * 400 + d * 0.2;
         if (score < bestScore) {
           bestScore = score;
@@ -735,9 +811,7 @@ class World implements CastSink {
         }
       }
     }
-    pr
-      ..homing = best
-      ..homingMonster = bestMon;
+    return (best, bestMon);
   }
 
   void _steerHoming(Projectile pr) {
@@ -763,8 +837,18 @@ class World implements CastSink {
     }
     final d = dist(pr.x, pr.y, tx, ty);
     if (d < 1) return;
-    // Flashed/dashed far away: the attack is lost.
-    if (d > pr.remaining + 260) {
+    if (pr.guided) {
+      final t = pr.homingMonster ? null : _byId[pr.homing];
+      final lost = d > GameConfig.guidedLoseRange ||
+          (t != null && t.stealthed && !Vision.teamSees(players, pr.team, t, map));
+      if (lost) {
+        pr
+          ..homing = -1
+          ..guided = false;
+        return;
+      }
+    } else if (d > pr.remaining + 260) {
+      // Flashed/dashed far away: the attack is lost.
       pr.homing = -1;
       return;
     }
@@ -793,8 +877,10 @@ class World implements CastSink {
         pr.y += pr.dirY * sub;
         pr.remaining -= sub;
         pr.traveled += sub;
-        if (map.circleBlocked(pr.x, pr.y, pr.radius * 0.5) ||
-            collider.wallAt(pr.x, pr.y, pr.radius * 0.5) != null) {
+        final guided = pr.guided && pr.homing >= 0;
+        if (!guided &&
+            (map.circleBlocked(pr.x, pr.y, pr.radius * 0.5) ||
+                collider.wallAt(pr.x, pr.y, pr.radius * 0.5) != null)) {
           events.add(GameEvent(EventType.projectileEnd,
               x: pr.x, y: pr.y, extra: pr.spell));
           dead = true;
@@ -817,6 +903,8 @@ class World implements CastSink {
               }
             }
           }
+          // A guided basic only hits its own target (a barrier still blocks it).
+          if (guided && (pr.homingMonster || t.id != pr.homing)) continue;
           if (dist2(pr.x, pr.y, t.x, t.y) > sqr(t.radius + pr.radius)) continue;
           if (pr.def.kind == SpellKind.volley) {
             if (t.volleySeq != pr.castSeq || t.volleyOwner != pr.owner) {
@@ -864,6 +952,7 @@ class World implements CastSink {
             if (mi >= monsters.length) continue;
             final m = monsters[mi];
             if (pr.hits.contains(m.id)) continue;
+            if (guided && (!pr.homingMonster || m.id != pr.homing)) continue;
             if (dist2(pr.x, pr.y, m.x, m.y) > sqr(m.radius + pr.radius)) continue;
             var dmg = pr.damage;
             final passive = owner.hero.passive;

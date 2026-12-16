@@ -827,7 +827,8 @@ class WorldRenderer implements EventListener, CastSink {
     if (v.has(PF.inBush) && !enemy) hv.opacity = math.min(hv.opacity, 0.75);
     // Wind-up of a telegraphed spell: the caster flashes (and enemies show
     // where it will go).
-    if (v.windingUp) {
+    // (A basic attack's short wind-up is just the swing: no flash.)
+    if (v.windingUp && v.castSlot != 0) {
       hv.hitFlash = math.max(hv.hitFlash, 0.55 + 0.45 * math.sin(time * 38).abs());
       if (enemy) _windupLine(canvas, v, e.hero);
     }
@@ -2821,6 +2822,9 @@ class WorldRenderer implements EventListener, CastSink {
 
   @override
   void onDashStep(Player p, double fromX, double fromY) {}
+
+  @override
+  void onBasicWindup(Player p, double aimX, double aimY) {}
 
   @override
   void onInteract(Player p) {}

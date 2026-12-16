@@ -256,6 +256,11 @@ class Player {
   int volleyHits = 0;
   bool lastStand = false;
 
+  /// Basic attack target locked at the start of the wind-up (server only):
+  /// a player id, or a monster id when [basicTargetMonster]; -1 = none.
+  int basicTarget = -1;
+  bool basicTargetMonster = false;
+
   /// Spawn protection after a respawn (no damage taken; ends early on the
   /// first damage dealt).
   double spawnShieldTimer = 0;
@@ -490,6 +495,8 @@ class Player {
     if (epicBuff[1] > 0) s *= 1.15;
     if (underdogTimer > 0) s *= 1 + GameConfig.underdogSpeed;
     if (attackSlowTimer > 0) s *= GameConfig.attackMoveSlow;
+    // Planted during a basic attack's wind-up.
+    if (windupTimer > 0 && windupSlot == 0) return 0;
     if (slowTimer > 0) s *= 1 - slowAmount;
     if (chillStacks > 0) {
       s *= 1 - chillStacks * Heroes.glacius.passive.a;
@@ -556,6 +563,8 @@ class Player {
     respawnTimer = o.respawnTimer;
     lastStand = o.lastStand;
     spawnShieldTimer = o.spawnShieldTimer;
+    basicTarget = o.basicTarget;
+    basicTargetMonster = o.basicTargetMonster;
     deathStreak = o.deathStreak;
     lastKillerId = o.lastKillerId;
     lastKilledAt = o.lastKilledAt;
@@ -711,9 +720,13 @@ class Projectile {
   double y;
   double dirX;
   double dirY;
-  final double speed;
+  double speed;
   final double radius;
   double remaining;
+
+  /// A basic attack locked on its target: flies over walls and through
+  /// other enemies, and cannot miss (server only).
+  bool guided = false;
 
   /// Ranged basic attack locked on a target (Wild Rift style): hero id, or
   /// monster id when [homingMonster]; -1 = flies straight.

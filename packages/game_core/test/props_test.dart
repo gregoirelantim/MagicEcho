@@ -42,6 +42,10 @@ void main() {
   /// [b] strikes the prop with Brann's hammer.
   void strike(PropSpot pr) {
     tick(PlayerInput(seq: ++seq, cast: 0, aimX: pr.x - b.x, aimY: pr.y - b.y));
+    // basic attack wind-up, then the hit
+    for (var k = 0; k < 10 && b.windupTimer > 0; k++) {
+      tick();
+    }
   }
 
   setUp(() {

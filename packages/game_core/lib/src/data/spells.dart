@@ -486,6 +486,7 @@ class Spells {
     cooldown: 0.5,
     range: 100,
     angle: 120 * math.pi / 180,
+    lunge: 60,
     damage: 92,
     lifeSteal: 0.15,
   );
@@ -549,6 +550,7 @@ class Spells {
     cooldown: 0.85,
     range: 110,
     angle: 140 * math.pi / 180,
+    lunge: 60,
     damage: 82,
   );
   static const runicCharge = SpellDef(
@@ -947,6 +949,7 @@ class Spells {
     cooldown: 0.8,
     range: 125,
     angle: 100 * math.pi / 180,
+    lunge: 60,
     damage: 84,
   );
   static const grapple = SpellDef(
@@ -1103,6 +1106,7 @@ class Spells {
     cooldown: 0.6,
     range: 110,
     angle: 130 * math.pi / 180,
+    lunge: 60,
     damage: 88,
   );
   static const bloodLeap = SpellDef(

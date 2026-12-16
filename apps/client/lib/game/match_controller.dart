@@ -467,7 +467,26 @@ class MatchController extends ChangeNotifier {
     // A melee basic on auto-aim only swings when the target is in reach
     // (no whiffs planting the hero); with nothing around it still swings
     // (props), and a manual drag always swings.
-    if (attackOnTop && !basic.chargeable && me.cooldowns[0] <= 0 && (att.dragging || _meleeInReach(basic, sel))) {
+    // Wild Rift: holding attack with the stick at rest walks to the target
+    // (acquired a bit beyond reach) and attacks once in range.
+    final stickIdle = i.moveX * i.moveX + i.moveY * i.moveY < 0.04;
+    var walking = false;
+    if (attackOnTop && !att.dragging && !basic.chargeable && stickIdle && me.windupSlot != 0) {
+      final acq = spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100);
+      final t = sel ?? _target(acq);
+      if (t != null) {
+        final dx = t.x - session.selfX, dy = t.y - session.selfY;
+        final d = math.sqrt(dx * dx + dy * dy);
+        final reach = spellRange(basic) + t.radius + (basic.kind == SpellKind.melee ? 10 : 0);
+        if (d > reach && d > 1) {
+          raw
+            ..moveX = dx / d
+            ..moveY = dy / d;
+          walking = true;
+        }
+      }
+    }
+    if (attackOnTop && !walking && !basic.chargeable && me.cooldowns[0] <= 0 && (att.dragging || _meleeInReach(basic, sel))) {
       final (ax, ay) = sel != null
           ? _aimAt(0, sel)
           : att.dragging
@@ -497,6 +516,24 @@ class MatchController extends ChangeNotifier {
       c.ttl = 0;
     }
     i.casts.removeWhere((c) => c.ttl <= 0);
+
+    // Basic wind-up: keep the attack order until the hit commits (a tap is
+    // enough); starting to move the stick from rest cancels it.
+    if (me.windupSlot == 0 && me.windupTimer > 0) {
+      final moving = i.moveX * i.moveX + i.moveY * i.moveY > 0.09;
+      if (!_wuSeen) {
+        _wuSeen = true;
+        _wuStickAtStart = moving;
+      }
+      if (raw.cast < 0 && (!moving || _wuStickAtStart)) {
+        raw
+          ..cast = 0
+          ..aimX = me.windupAimX
+          ..aimY = me.windupAimY;
+      }
+    } else {
+      _wuSeen = false;
+    }
 
     // Echo probe (only on a tick without a spell: they share the aim).
     if (i.probeFire && raw.cast < 0) {
@@ -699,11 +736,14 @@ class MatchController extends ChangeNotifier {
     return reach;
   }
 
-  /// Aim vector at [t], leading moving heroes for projectiles.
+  bool _wuSeen = false, _wuStickAtStart = false;
+
+  /// Aim vector at [t], leading moving heroes for projectiles (not basics:
+  /// they lock on and follow their target).
   (double, double) _aimAt(int slot, _Target t) {
     final s = spellFor(slot);
     var dx = t.x - session.selfX, dy = t.y - session.selfY;
-    if (t.speed > 0) {
+    if (t.speed > 0 && slot != 0) {
       // Projectiles: lead by travel time; delayed ground spells: by delay.
       final d = math.sqrt(dx * dx + dy * dy);
       final lead = s.speed > 0

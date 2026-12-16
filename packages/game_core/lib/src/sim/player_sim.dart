@@ -18,6 +18,9 @@ abstract class Collider {
 /// projectiles, areas...). Client prediction passes null or a visual sink.
 abstract class CastSink {
   void onCast(Player p, CastInfo cast);
+
+  /// A basic attack started its wind-up (the world locks its target).
+  void onBasicWindup(Player p, double aimX, double aimY);
   void onRecast(Player p, int slot, SpellDef spell, double fromX, double fromY);
   void onDashStep(Player p, double fromX, double fromY);
   void onInteract(Player p);
@@ -58,6 +61,11 @@ class CastInfo {
 class PlayerSim {
   static const double dt = GameConfig.dt;
 
+  /// Wind-up of a basic attack: a fifth of the attack interval (scales with
+  /// attack speed), 0.09 to 0.20 s.
+  static double basicWindup(Player p, SpellDef basic) =>
+      clampD(GameConfig.basicWindupShare * p.cooldownFor(0, basic), 0.09, 0.20);
+
   static void step(Player p, PlayerInput inp, Collider col, CastSink? sink,
       {required bool started}) {
     _advanceOwnTimers(p);
@@ -82,8 +90,15 @@ class PlayerSim {
     final canAct = p.canAct;
 
     // Telegraphed spell: fires when the wind-up ends (cancelled by CC).
+    // A basic attack's wind-up (Wild Rift): letting go of the attack while
+    // moving, or casting a spell, cancels it for free; once it ends the hit
+    // is committed.
     if (p.windupTimer > 0) {
-      if (!canAct || p.silenceTimer > 0) {
+      final basicWu = p.windupSlot == 0;
+      final moving = inp.moveX * inp.moveX + inp.moveY * inp.moveY > 0.09;
+      if (!canAct ||
+          (p.silenceTimer > 0 && !basicWu) ||
+          (basicWu && ((inp.cast != 0 && moving) || (inp.cast > 0 && inp.cast <= 5)))) {
         p
           ..windupTimer = 0
           ..windupSlot = -1;
@@ -211,6 +226,31 @@ class PlayerSim {
     final manaCost = p.manaCost(slot);
     if (manaCost > p.mana) return;
 
+    if (slot == 0 && !released && !spell.chargeable) {
+      final wu = basicWindup(p, spell);
+      final ax = inp.aimX, ay = inp.aimY;
+      final l = math.sqrt(ax * ax + ay * ay);
+      if (l >= 1) p.aim = math.atan2(ay, ax);
+      p
+        ..windupTimer = wu
+        ..windupSlot = 0
+        ..windupAimX = ax
+        ..windupAimY = ay
+        ..castAnim = 0
+        ..castSlot = 0;
+      // Melee opener: hop toward the target at the start of the swing.
+      if (spell.kind == SpellKind.melee && spell.lunge > 0 && p.lungeCooldown <= 0 && l >= 1) {
+        final step = math.min(spell.lunge, math.max(0.0, l - p.radius - 34));
+        if (step > 8) {
+          p.lungeCooldown = spell.cooldown < 0.6 ? 2.5 : 3.0;
+          final (nx, ny) = col.resolve(p.x + ax / l * step, p.y + ay / l * step, p.radius);
+          p.x = nx;
+          p.y = ny;
+        }
+      }
+      sink?.onBasicWindup(p, ax, ay);
+      return;
+    }
     if (spell.windup > 0 && !released) {
       p
         ..windupTimer = spell.windup
@@ -244,6 +284,7 @@ class PlayerSim {
     if (slot == 0) {
       p.attackSlowTimer = spell.kind == SpellKind.melee ? GameConfig.meleeAttackPause : GameConfig.attackSlowTime;
     }
+    final committedBasic = slot == 0 && released && !spell.chargeable;
 
     // Costs.
     if (slot == 3) {
@@ -252,6 +293,8 @@ class PlayerSim {
       p.echoSpell = -1;
     } else {
       p.cooldowns[slot] = p.cooldownFor(slot, spell);
+      // The basic's wind-up was part of its attack interval.
+      if (committedBasic) p.cooldowns[0] = math.max(0.05, p.cooldowns[0] - basicWindup(p, spell));
       p.mana -= manaCost;
     }
     // Vhar: spells paid in health (a share of the current HP, never lethal).

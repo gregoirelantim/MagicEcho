@@ -96,6 +96,11 @@ void main() {
     w.beginTick();
     w.applyInput(b, PlayerInput(seq: 1, cast: 0, aimX: 60, aimY: 0));
     w.update();
+    for (var k = 0; k < 10 && b.windupTimer > 0; k++) {
+      w.beginTick();
+      w.applyInput(b, PlayerInput(seq: 2 + k));
+      w.update();
+    }
     run(0.5);
     expect(w.areas.contains(t2) && t2.remaining > 0, isFalse);
   });

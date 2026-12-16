@@ -65,6 +65,9 @@ void main() {
     final hp = e.hp;
     final dx = e.x - v.x, dy = e.y - v.y;
     tick(PlayerInput(seq: ++seq, cast: 0, aimX: dx, aimY: dy));
+    for (var k = 0; k < 10 && v.windupTimer > 0; k++) {
+      tick();
+    }
     expect(v.camouflaged, isFalse);
     run(0.6);
     final dealt = hp - e.hp;
@@ -122,6 +125,11 @@ void main() {
     w.beginTick();
     w.applyInput(u, PlayerInput(seq: 1, cast: 0, aimX: 1, aimY: 0));
     w.update();
+    for (var k = 0; k < 10 && u.windupTimer > 0; k++) {
+      w.beginTick();
+      w.applyInput(u, PlayerInput(seq: 2 + k));
+      w.update();
+    }
     expect(e.alive, isFalse);
     expect(u.cooldowns[1], 0);
   });
