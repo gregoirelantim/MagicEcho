@@ -8,7 +8,7 @@ import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
-import 'art/art_kit.dart' show Fx;
+import 'art/art_kit.dart' show Fx, FxBatch, Sprite;
 import 'art/base_art.dart';
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
@@ -17,6 +17,7 @@ import 'art/monster_art.dart';
 import 'art/prop_art.dart';
 import 'art/vfx.dart';
 import 'art/vfx_heroes.dart';
+import 'adaptive_quality.dart';
 import 'match_controller.dart';
 import 'palette.dart';
 import 'pings.dart';
@@ -75,14 +76,32 @@ class _FloatText {
   BakedText baked(double res) {
     final b = _baked;
     if (b != null && b.res == res) return b;
-    b?.dispose();
-    return _baked = BakedText(_layout(1), pad: crit ? 22 : 11, res: res);
+    if (!crit && BakedText.volatile(text)) {
+      return _baked = BakedText.run(
+          text,
+          'float|$size|${color.value}',
+          TextStyle(fontSize: size, fontWeight: FontWeight.w900, letterSpacing: 0, color: color),
+          const [Shadow(color: Color(0xE6000000), blurRadius: 4, offset: Offset(0, 1.5))],
+          pad: 11,
+          res: res);
+    }
+    // Words and crits repeat (a few sizes): shared images.
+    final key = '$text|$size|${color.value}|$crit|$res';
+    final hit = _shared[key];
+    if (hit != null) return _baked = hit;
+    if (_shared.length > 120) {
+      for (final s in _shared.values) {
+        s.dispose();
+      }
+      _shared.clear();
+    }
+    return _baked = _shared[key] = BakedText(_layout(1), pad: crit ? 22 : 11, res: res);
   }
 
-  void dispose() {
-    _baked?.dispose();
-    _baked = null;
-  }
+  static final Map<String, BakedText> _shared = {};
+
+  /// Images are shared between texts: nothing to free per text.
+  void dispose() => _baked = null;
 
   TextPainter _layout(double a) => TextPainter(
         text: TextSpan(
@@ -106,7 +125,6 @@ class _FloatText {
       )..layout();
 }
 
-/// Edge marker of a hit from off-screen (angle from the hero, life 0..1).
 class _DmgDir {
   final double angle;
   double life = 1;
@@ -174,6 +192,7 @@ class WorldRenderer implements EventListener, CastSink {
   final Paint _stroke = Paint()..style = PaintingStyle.stroke;
 
   WorldRenderer(this.c) : env = EnvArt(seed: c.session.map.seed) {
+    AdaptiveQuality.reset();
     c.listener = this;
     c.session.localSink = this;
     _paths = [
@@ -299,9 +318,10 @@ class WorldRenderer implements EventListener, CastSink {
   void update(double dt) {
     _warmPortraits();
     _warmStep(4);
+    // The player's setting, else the frame-rate safety net.
     final lowFx = Settings.graphics == 0;
-    EnvArt.lowQuality = lowFx;
-    VfxSystem.lowQuality = lowFx;
+    EnvArt.lowQuality = lowFx || AdaptiveQuality.level >= 2;
+    VfxSystem.lowQuality = lowFx || AdaptiveQuality.level >= 1;
     // Hit-stop: effects and animations nearly freeze for a few ms.
     final rdt = _hitStop > 0 ? dt * 0.08 : dt;
     if (_hitStop > 0) _hitStop -= dt;
@@ -553,7 +573,54 @@ class WorldRenderer implements EventListener, CastSink {
 
   // ================================================================ render
 
+  /// Benches only: time per section of [render] (microseconds, summed).
+  static bool debugProfile = false;
+  static const List<String> debugSections = [
+    'setup', 'ground', 'paths', 'decor', 'bases+areas', 'obstacles', 'props+loot', 'monsters+under',
+    'heroes', 'projectiles', 'canopies+bushes', 'vfxTop', 'markers+aim', 'bars+texts', 'zone+fog', 'overlay'
+  ];
+  static final List<int> debugSectionUs = List.filled(16, 0);
+  static final Stopwatch _mkClock = Stopwatch();
+  static void _mk(int i) {
+    if (!debugProfile) return;
+    debugSectionUs[i] += _mkClock.elapsedMicroseconds;
+    _mkClock
+      ..reset()
+      ..start();
+  }
+
+  /// Heroes drawn by the last [render].
+  int debugHeroesDrawn = 0;
+
+  /// Benches only: sizes of the lists and caches that could grow in a match.
+  Map<String, int> debugSizes() => {
+        'tracks': _tracks.length,
+        'monTracks': _monTracks.length,
+        'spawnAt': _spawnAt.length,
+        'aims': _aims.length,
+        'texts': _texts.length,
+        'corpses': _corpses.length,
+        'propFx': _propFx.length,
+        'baseFx': _baseFx.length,
+        'dmgDirs': _dmgDirs.length,
+        'myHitAt': _myHitAt.length,
+        'echoSeen': _echoSeen.length,
+        'ccTotal': _ccTotal.length,
+        'nameCache': _nameCache.length,
+        'beamPaints': _beamPaints.length,
+        'warmQ': _warmQ.length,
+        ...vfx.debugSizes(),
+        ...Fx.debugSizes(),
+        ...env.debugSizes(),
+        ...BakedText.debugSizes(),
+      };
+
   void render(Canvas canvas, Size size) {
+    if (debugProfile) {
+      _mkClock
+        ..reset()
+        ..start();
+    }
     final snap = s.display;
     if (snap == null) {
       canvas.drawRect(Offset.zero & size, _paint..color = const Color(0xFF0E1A17));
@@ -589,9 +656,13 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.scale(zoom);
     canvas.translate(-cx, -cy);
 
+    _mk(0);
     env.drawGround(canvas, view, time);
+    _mk(1);
     env.drawPaths(canvas, _paths, 78, cull);
+    _mk(2);
     env.drawDecor(canvas, view, time);
+    _mk(3);
 
     // Team bases (platform, runes) and the drake pit: ground layer.
     final basesOn = s.basesOn;
@@ -633,6 +704,7 @@ class WorldRenderer implements EventListener, CastSink {
       _drawReveal(canvas, z);
     }
 
+    _mk(4);
     // Obstacle bases.
     final map = s.map;
     final stones = map.runestones;
@@ -648,6 +720,7 @@ class WorldRenderer implements EventListener, CastSink {
       }
     });
 
+    _mk(5);
     // Chests.
     for (final ch in map.chests) {
       if (!cull.contains(Offset(ch.x, ch.y))) continue;
@@ -714,7 +787,9 @@ class WorldRenderer implements EventListener, CastSink {
         VfxArt.drawIceWall(canvas, w.x1, w.y1, w.x2, w.y2, w.remaining, time);
       }
     }
+    FxBatch.flush(canvas);
 
+    _mk(6);
     final views = _allViews()..sort((a, b) => a.y.compareTo(b.y));
 
     // Umbra shadows.
@@ -756,9 +831,12 @@ class WorldRenderer implements EventListener, CastSink {
       BaseArt.fountain(canvas, b.x, b.y, _baseRgb(b.id), time, active: basesOn && s.baseOf(b.id) != null);
     }
 
+    _mk(7);
+    debugHeroesDrawn = 0;
     // Heroes (and Vesper's doubles), then the ones dissolving.
     for (final v in views) {
       if (!cull.contains(Offset(v.x, v.y))) continue;
+      debugHeroesDrawn++;
       _drawHero(canvas, v);
     }
     // Recall: light column while channelling.
@@ -798,6 +876,7 @@ class WorldRenderer implements EventListener, CastSink {
       _drawDecoy(canvas, d);
     }
 
+    _mk(8);
     // Projectiles.
     for (final p in s.projectiles) {
       if (!cull.contains(Offset(p.x, p.y))) continue;
@@ -818,6 +897,7 @@ class WorldRenderer implements EventListener, CastSink {
       ..clear()
       ..addAll(s.projectiles.where((p) => p.team != c.myTeam));
 
+    _mk(9);
     // Canopies and bushes over heroes.
     final self = _selfView;
     final fx = self?.x ?? camX, fy = self?.y ?? camY;
@@ -857,7 +937,9 @@ class WorldRenderer implements EventListener, CastSink {
       PropArt.paintBurst(canvas, f.type, f.x, f.y, f.age / f.dur, angle: f.angle);
     }
 
+    _mk(10);
     vfx.renderTop(canvas);
+    _mk(11);
     for (final f in _baseFx) {
       final t = f.age / f.dur;
       switch (f.kind) {
@@ -889,6 +971,7 @@ class WorldRenderer implements EventListener, CastSink {
     if (s.alive) _drawAim(canvas);
     _drawTutorialTarget(canvas);
 
+    _mk(12);
     // Bars and names.
     for (final v in views) {
       if (!cull.contains(Offset(v.x, v.y))) continue;
@@ -928,8 +1011,10 @@ class WorldRenderer implements EventListener, CastSink {
       }
     }
 
+    _mk(13);
     _drawZone(canvas, view);
     _drawFog(canvas, view);
+    _mk(14);
     if (Settings.captures && _rangeRing) {
       // ?rangering=1 (captures): basic attack range around me.
       final me = s.predicted;
@@ -946,6 +1031,7 @@ class WorldRenderer implements EventListener, CastSink {
     _drawVignette(canvas, size);
     if (_hurt > 0) _drawHurt(canvas, size);
     if (_dmgDirs.isNotEmpty) _drawDmgDirs(canvas, size);
+    _mk(15);
   }
 
   // ---------------------------------------------------------------- heroes
@@ -1458,10 +1544,19 @@ class WorldRenderer implements EventListener, CastSink {
       _paint
         ..strokeWidth = 2.5
         ..color = const Color(0x55FFFFFF);
-      for (var k = 0; k < 32; k += 2) {
-        final a0 = k * math.pi / 16, a1 = (k + 1) * math.pi / 16;
-        canvas.drawArc(Rect.fromCircle(center: o, radius: r), a0, a1 - a0, false, _paint);
-      }
+      // the 16 dashes: one cached path per radius
+      final dashes = _ringDashes[r] ??= () {
+        final p = Path();
+        final rect = Rect.fromCircle(center: Offset.zero, radius: r);
+        for (var k = 0; k < 32; k += 2) {
+          p.addArc(rect, k * math.pi / 16, math.pi / 16);
+        }
+        return p;
+      }();
+      canvas.save();
+      canvas.translate(x, y);
+      canvas.drawPath(dashes, _paint);
+      canvas.restore();
     } else {
       final pulse = 0.5 + 0.5 * math.sin(time * 2.2 + x * 0.01);
       _paint
@@ -1478,33 +1573,43 @@ class WorldRenderer implements EventListener, CastSink {
       ..strokeCap = StrokeCap.butt;
   }
 
+  static final Map<double, Path> _ringDashes = {};
+  static Sprite? _denSprite;
+  static final Paint _denPaint = Paint()..filterQuality = FilterQuality.low;
+
   void _drawCampDen(Canvas canvas, CampSpot cp, int timer) {
     const r = 120.0;
     final empty = timer > 0;
-    _paint
-      ..style = PaintingStyle.fill
-      ..shader = ui.Gradient.radial(Offset(cp.x, cp.y), r, [
-        const Color(0x40281A0E),
-        const Color(0x30281A0E),
-        const Color(0x00281A0E),
-      ], [0, 0.7, 1]);
-    canvas.drawCircle(Offset(cp.x, cp.y), r, _paint);
-    _paint.shader = null;
-    // claw marks around the den
-    _paint
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 3
-      ..color = const Color(0x55120B06);
-    for (var k = 0; k < 4; k++) {
-      final a = k * math.pi / 2 + cp.id * 0.7;
-      final cx = cp.x + math.cos(a) * r * 0.78, cy = cp.y + math.sin(a) * r * 0.78;
-      for (var j = -1; j <= 1; j++) {
-        final ox = -math.sin(a) * j * 6, oy = math.cos(a) * j * 6;
-        canvas.drawLine(Offset(cx + ox - math.cos(a) * 10, cy + oy - math.sin(a) * 10),
-            Offset(cx + ox + math.cos(a) * 10, cy + oy + math.sin(a) * 10), _paint);
+    // Den ground (dark patch + claw marks): one sprite, turned per camp.
+    final den = _denSprite ??= Sprite.bake(const Rect.fromLTRB(-r, -r, r, r), (cv) {
+      final p = Paint()
+        ..shader = ui.Gradient.radial(Offset.zero, r, [
+          const Color(0x40281A0E),
+          const Color(0x30281A0E),
+          const Color(0x00281A0E),
+        ], [0, 0.7, 1]);
+      cv.drawCircle(Offset.zero, r, p);
+      p
+        ..shader = null
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 3
+        ..color = const Color(0x55120B06);
+      for (var k = 0; k < 4; k++) {
+        final a = k * math.pi / 2;
+        final cx = math.cos(a) * r * 0.78, cy = math.sin(a) * r * 0.78;
+        for (var j = -1; j <= 1; j++) {
+          final ox = -math.sin(a) * j * 6, oy = math.cos(a) * j * 6;
+          cv.drawLine(Offset(cx + ox - math.cos(a) * 10, cy + oy - math.sin(a) * 10),
+              Offset(cx + ox + math.cos(a) * 10, cy + oy + math.sin(a) * 10), p);
+        }
       }
-    }
+    });
+    canvas.save();
+    canvas.translate(cp.x, cp.y);
+    canvas.rotate(cp.id * 0.7);
+    den.draw(canvas, _denPaint);
+    canvas.restore();
     // Camp boundary: a clear ring in the camp's colour (dim dashes when empty)
     // so a camp is never missed.
     // Colour by jungle ring: green (weak, near the bases), blue, amber
@@ -1544,27 +1649,27 @@ class WorldRenderer implements EventListener, CastSink {
         ..originX = _textOx
         ..originY = _textOy;
     }
-    return _nameCache.putIfAbsent(key, () {
+    if (_nameCache.length > 400) {
+      for (final b in _nameCache.values) {
+        b.dispose();
+      }
+      _nameCache.clear();
+    }
+    const shadows = [Shadow(color: Color(0xCC000000), blurRadius: 3, offset: Offset(0, 1))];
+    final style = TextStyle(fontSize: size, color: color, fontWeight: bold ? FontWeight.w800 : FontWeight.w600);
+    final BakedText bt;
+    if (BakedText.volatile(text)) {
+      bt = BakedText.run(text, 'world|$size|${color.value}|$bold', style, shadows, pad: 9, res: _textRes);
+    } else {
       final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            fontSize: size,
-            color: color,
-            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-            shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 3, offset: Offset(0, 1))],
-          ),
-        ),
+        text: TextSpan(text: text, style: style.copyWith(shadows: shadows)),
         textDirection: TextDirection.ltr,
       )..layout();
-      if (_nameCache.length > 400) {
-        for (final b in _nameCache.values) {
-          b.dispose();
-        }
-        _nameCache.clear();
-      }
-      return BakedText(tp, pad: 9, res: _textRes, originX: _textOx, originY: _textOy);
-    });
+      bt = BakedText(tp, pad: 9, res: _textRes);
+    }
+    return _nameCache[key] = bt
+      ..originX = _textOx
+      ..originY = _textOy;
   }
 
   static final Path _augGem = Path()
@@ -1573,6 +1678,12 @@ class WorldRenderer implements EventListener, CastSink {
     ..lineTo(4, 5)
     ..lineTo(0, 0)
     ..close();
+
+  static final Float32List _tickPts = Float32List(160);
+  static final Paint _tickPaint = Paint()
+    ..color = const Color(0x66000000)
+    ..strokeWidth = 1
+    ..strokeCap = StrokeCap.butt;
 
   void _drawBars(Canvas canvas, PlayerView v) {
     if (!v.has(PF.alive)) return;
@@ -1630,11 +1741,17 @@ class WorldRenderer implements EventListener, CastSink {
     final lt = _label('${v.level}', 13, diff >= 2 && !ally && !isMe ? const Color(0xFFFFB3B3) : const Color(0xFFFFF2C8));
     lt.paint(canvas, lv - Offset(lt.width / 2, lt.height / 2));
     // ticks every 250 hp
-    _paint.color = const Color(0x66000000);
-    for (var k = 250.0; k < maxHp; k += 250) {
-      final tx = x + w * k / total;
-      canvas.drawRect(Rect.fromLTWH(tx, y, 1, h), _paint);
+    // (1 unit wide lines, all in one draw)
+    var nt = 0;
+    for (var k = 250.0; k < maxHp && nt < 40; k += 250) {
+      final tx = x + w * k / total + 0.5;
+      _tickPts[nt * 4] = tx;
+      _tickPts[nt * 4 + 1] = y;
+      _tickPts[nt * 4 + 2] = tx;
+      _tickPts[nt * 4 + 3] = y + h;
+      nt++;
     }
+    if (nt > 0) canvas.drawRawPoints(ui.PointMode.lines, Float32List.sublistView(_tickPts, 0, nt * 4), _tickPaint);
     var below = y + h + 2;
     // mana (self and allies)
     if ((isMe || ally) && !v.has(PF.downed)) {
@@ -2376,7 +2493,9 @@ class WorldRenderer implements EventListener, CastSink {
     _bakeHole.shader = null;
     _bakeMask.shader = null;
     _fogImg?.dispose();
-    _fogImg = rec.endRecording().toImageSync(w, h);
+    final fogPic = rec.endRecording();
+    _fogImg = fogPic.toImageSync(w, h);
+    fogPic.dispose();
     _fogRect = Rect.fromLTWH(rect.left, rect.top, w / _fogRes, h / _fogRes);
     _fogAt = c.time;
     _fogBakeX = srcs.first.$1;

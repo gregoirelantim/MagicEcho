@@ -2171,7 +2171,7 @@ class VfxSystem {
       final n = (2 + r / 14).clamp(2, 7).toInt();
       switch (e) {
         case 0: // fire: flickering tongues on a glowing scorch
-          Fx.glow(c, x, y, r * 1.2, 0xC0300C, 0.32 * fade);
+          FxBatch.glow(c, x, y, r * 1.2, 0xC0300C, 0.32 * fade);
           final fs = VfxArt.lingerSprite(0);
           for (var j = 0; j < n; j++) {
             final a = j * 2.39996 + sd;
@@ -2188,7 +2188,7 @@ class VfxSystem {
           for (var j = 0; j < 3; j++) {
             final ph0 = t * 1.4 + j * 0.33 + sd;
             final ph = ph0 - ph0.floorToDouble();
-            Fx.glow(c, x + math.sin(j * 2.1 + sd) * r * 0.5, y - ph * 30, 2.4, 0xFFB050, (1 - ph) * fade);
+            FxBatch.glow(c, x + math.sin(j * 2.1 + sd) * r * 0.5, y - ph * 30, 2.4, 0xFFB050, (1 - ph) * fade);
           }
         case 1: // frost: crystals sprouting, mist, glints (melt at the end)
           Fx.soft(c, x, y, r * 1.25, 0xBFE8FF, 0.2 * fade);
@@ -2206,7 +2206,7 @@ class VfxSystem {
             c.restore();
           }
           final tw = 0.5 + 0.5 * math.sin(t * 6 + sd);
-          Fx.flare(c, x + r * 0.3, y - r * 0.2, 4 + 3 * tw, 0xF2FCFF, 0.7 * fade * tw, sd);
+          FxBatch.flare(c, x + r * 0.3, y - r * 0.2, 4 + 3 * tw, 0xF2FCFF, 0.7 * fade * tw, sd);
         case 2: // nature: thorny sprouts, blossoms, rising spores
           Fx.glow(c, x, y, r * 1.1, 0x7C9A52, 0.2 * fade);
           final vs = VfxArt.lingerSprite(2);
@@ -2225,7 +2225,7 @@ class VfxSystem {
           for (var j = 0; j < 4; j++) {
             final ph0 = t * 0.7 + j * 0.25 + sd;
             final ph = ph0 - ph0.floorToDouble();
-            Fx.glow(c, x + math.sin(j * 1.9 + sd + ph * 2) * r * 0.6, y - ph * 26, 2.2, j.isEven ? 0xC8E870 : 0xE0B060,
+            FxBatch.glow(c, x + math.sin(j * 1.9 + sd + ph * 2) * r * 0.6, y - ph * 26, 2.2, j.isEven ? 0xC8E870 : 0xE0B060,
                 (1 - ph) * 0.8 * fade);
           }
         case 3: // void: ink pool, violet cracks, tendrils
@@ -2280,7 +2280,7 @@ class VfxSystem {
             final a = j * 2.39996 + sd;
             final d = r * (0.2 + 0.6 * ((j * 0.618 + sd) % 1.0));
             final tw = 0.5 + 0.5 * math.sin(t * 7 + j * 1.7 + sd);
-            Fx.flare(c, x + math.cos(a) * d, y + math.sin(a) * d * 0.8, 3 + 3 * tw, j.isEven ? 0xEAF2FF : 0xFFE08A,
+            FxBatch.flare(c, x + math.cos(a) * d, y + math.sin(a) * d * 0.8, 3 + 3 * tw, j.isEven ? 0xEAF2FF : 0xFFE08A,
                 fade * (0.3 + 0.7 * tw), a);
           }
         case 6: // glass: shards strewn on the ground, rose glints
@@ -2296,15 +2296,35 @@ class VfxSystem {
           for (var j = 0; j < 3; j++) {
             final a = j * 2.39996 + sd;
             final tw = 0.5 + 0.5 * math.sin(t * 8 + j * 2.3 + sd);
-            Fx.flare(c, x + math.cos(a) * r * 0.5, y + math.sin(a) * r * 0.4, 3 + 3 * tw, j == 0 ? 0xFFFFFF : 0xF08CC0,
+            FxBatch.flare(c, x + math.cos(a) * r * 0.5, y + math.sin(a) * r * 0.4, 3 + 3 * tw, j == 0 ? 0xFFFFFF : 0xF08CC0,
                 fade * tw * 0.8, a);
           }
       }
     }
+    // the small glows and glints of every patch: one additive draw
+    FxBatch.flush(c);
   }
 
   /// Low graphics quality: no lingering ground effects.
   static bool lowQuality = false;
+
+  /// Benches only: live counts of the pools.
+  Map<String, int> debugSizes() {
+    var p = 0, e = 0, d = 0, l = 0;
+    for (var i = 0; i < _cap; i++) {
+      if (_life[i] > 0) p++;
+    }
+    for (var i = 0; i < _effCap; i++) {
+      if (_et[i] != 0) e++;
+    }
+    for (var i = 0; i < _decalCap; i++) {
+      if (_dlife[i] > 0) d++;
+    }
+    for (var i = 0; i < _linCap; i++) {
+      if (_lk[i] != 0) l++;
+    }
+    return {'vfx.particles': p, 'vfx.effects': e, 'vfx.decals': d, 'vfx.linger': l};
+  }
 
   /// Decals under characters (scorch marks, cracks, frost).
   void renderGround(Canvas c) {

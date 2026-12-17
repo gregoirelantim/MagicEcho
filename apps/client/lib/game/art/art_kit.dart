@@ -1,5 +1,6 @@
 // Shared helpers for the procedural art (colours, RNG, sprite baking, glows).
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'dart:ui';
 
@@ -117,6 +118,14 @@ class Fx {
   static final Map<int, Paint> _soft = {};
   static Paint? _shadow;
 
+  /// Sprites queued by a batch (see Rig) that must be drawn before the next
+  /// live effect: set while such a queue is not empty.
+  static void Function(Canvas c)? pending;
+
+  /// Benches only: sizes of the caches.
+  static Map<String, int> debugSizes() =>
+      {'fx.glowPaints': _glow.length, 'fx.softPaints': _soft.length, 'fx.blurOvals': _blurOvals.length};
+
   /// Additive radial glow paint of colour [rgb], unit radius at the origin.
   static Paint glowPaint(int rgb) {
     return _glow.putIfAbsent(rgb & 0xFFFFFF, () {
@@ -156,6 +165,7 @@ class Fx {
 
   static void glow(Canvas c, double x, double y, double r, int rgb, [double a = 1]) {
     if (a <= 0.004 || r <= 0) return;
+    pending?.call(c);
     final p = glowPaint(rgb);
     p.color = Color.fromRGBO(255, 255, 255, a > 1 ? 1 : a);
     c.save();
@@ -168,6 +178,7 @@ class Fx {
   static void glowOval(Canvas c, double x, double y, double rx, double ry, int rgb,
       [double a = 1]) {
     if (a <= 0.004) return;
+    pending?.call(c);
     final p = glowPaint(rgb);
     p.color = Color.fromRGBO(255, 255, 255, a > 1 ? 1 : a);
     c.save();
@@ -179,6 +190,7 @@ class Fx {
 
   static void soft(Canvas c, double x, double y, double r, int rgb, [double a = 1]) {
     if (a <= 0.004) return;
+    pending?.call(c);
     final p = softPaint(rgb);
     p.color = Color.fromRGBO(255, 255, 255, a > 1 ? 1 : a);
     c.save();
@@ -198,6 +210,7 @@ class Fx {
   /// [h] height (world up = -y).
   static void shaft(Canvas c, double x, double y, double w, double h, int rgb, [double a = 1]) {
     if (a <= 0.004) return;
+    pending?.call(c);
     final p = _shaftP ??= Paint()
       ..blendMode = BlendMode.plus
       ..shader = lg(Offset.zero, const Offset(0, -1), const [
@@ -227,6 +240,7 @@ class Fx {
   /// Thin 4-point lens glint (additive strokes).
   static void flare(Canvas c, double x, double y, double r, int rgb, [double a = 1, double rot = 0]) {
     if (a <= 0.004) return;
+    pending?.call(c);
     final cr = (rgb >> 16) & 0xff, cg = (rgb >> 8) & 0xff, cb = rgb & 0xff;
     final ca = math.cos(rot), sa = math.sin(rot);
     _flareP
@@ -246,6 +260,7 @@ class Fx {
   /// GPU every frame.
   static void blurOval(Canvas c, Rect r, double sigma, int rgb, double a) {
     if (a <= 0.004) return;
+    pending?.call(c);
     final key = Object.hash(r.width, r.height, sigma, rgb);
     final sp = _blurOvals[key] ??= () {
       final m = sigma * 3 + 1;
@@ -264,6 +279,7 @@ class Fx {
 
   /// Soft cast shadow (ellipse) on the ground.
   static void shadow(Canvas c, double x, double y, double rx, double ry, [double a = 1]) {
+    pending?.call(c);
     final p = _shadow ??= Paint()
       ..shader = rg(Offset.zero, 1, const [
         Color(0x8C0A1030),
@@ -280,6 +296,194 @@ class Fx {
     c.scale(rx, ry);
     c.drawCircle(Offset.zero, 1, p);
     c.restore();
+  }
+}
+
+// ------------------------------------------------------------------ batched fx
+/// Small live effects drawn many times a frame (glows, glints, chain
+/// links), queued and sent in one atlas draw per blend instead of one
+/// gradient / stroke draw each. Same shapes as [Fx.glow], [Fx.flare] and
+/// [Fx.soft]. The queue is in the canvas' current coordinates: [flush]
+/// before the transform changes, and where the draw order matters (the
+/// queued sprites are drawn at the flush: normal blend first, then the
+/// additive ones).
+class FxBatch {
+  static const int _cap = 384;
+  static const double _cell = 128, _mid = 64;
+
+  /// Glow / soft radius in the cell (px), glint half-length.
+  static const double _gr = 62, _fr = 52;
+  static const int cGlow = 0, cGlint = 1, cLink = 4, cLinkHot = 5, cPost = 6, cSoft = 7;
+
+  /// Small chain links (orbiting guard): long grey, long hot, round grey.
+  static const int cRingLink = 8, cRingLinkHot = 9, cRingLinkRound = 10;
+  static const double ringLinkRes = 14;
+
+  /// Pixels per unit of the link and post cells.
+  static const double linkRes = 8, postRes = 3.5;
+  static const List<double> _glintW = [0.08, 0.14, 0.22];
+
+  static ui.Image? _atlas;
+  static final Float32List _xfA = Float32List(_cap * 4), _rcA = Float32List(_cap * 4);
+  static final Int32List _colA = Int32List(_cap);
+  static final Float32List _xfN = Float32List(_cap * 4), _rcN = Float32List(_cap * 4);
+  static final Int32List _colN = Int32List(_cap);
+  static int _nA = 0, _nN = 0;
+  static final Paint _plus = Paint()
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low;
+  static final Paint _normal = Paint()..filterQuality = FilterQuality.low;
+
+  static ui.Image _build() {
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    void cell(int i, void Function() paint) {
+      c.save();
+      c.translate(i * _cell + _mid, _mid);
+      paint();
+      c.restore();
+    }
+
+    const w = Color(0xFFFFFFFF);
+    cell(cGlow, () {
+      c.drawCircle(
+          Offset.zero,
+          _gr,
+          Paint()
+            ..shader = rg(Offset.zero, _gr, [w, w.withOpacity(0.45), w.withOpacity(0.12), w.withOpacity(0)],
+                const [0, 0.25, 0.6, 1]));
+    });
+    for (var k = 0; k < 3; k++) {
+      cell(cGlint + k, () {
+        final p = Paint()
+          ..blendMode = BlendMode.plus
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = _fr * _glintW[k]
+          ..color = w;
+        c.drawLine(const Offset(-_fr, 0), const Offset(_fr, 0), p);
+        c.drawLine(const Offset(0, -_fr * 0.6), const Offset(0, _fr * 0.6), p);
+      });
+    }
+    for (var k = 0; k < 2; k++) {
+      cell(cLink + k, () {
+        c.scale(linkRes);
+        final p = Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 3.4
+          ..color = const Color.fromRGBO(14, 8, 8, 0.9);
+        c.drawOval(const Rect.fromLTRB(-5, -2.6, 5, 2.6), p);
+        p
+          ..strokeWidth = 1.6
+          ..color = k == 1 ? const Color.fromRGBO(255, 138, 58, 1) : const Color.fromRGBO(154, 138, 128, 1);
+        c.drawOval(const Rect.fromLTRB(-5, -2.6, 5, 2.6), p);
+      });
+    }
+    for (var k = 0; k < 3; k++) {
+      cell(cRingLink + k, () {
+        c.scale(ringLinkRes);
+        final r = Rect.fromCenter(center: Offset.zero, width: k == 2 ? 4 : 6, height: k == 2 ? 4 : 3);
+        final p = Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 1.6
+          ..color = const Color(0xE0140C0C);
+        c.drawOval(r, p);
+        p
+          ..strokeWidth = 0.9
+          ..color = Color(k == 1 ? 0xFFFF8A3A : 0xFF9A8A80);
+        c.drawOval(r, p);
+      });
+    }
+    cell(cPost, () {
+      c.scale(postRes);
+      Fx.shadow(c, 3, 4, 9, 7, 0.6);
+      final p = Paint()..isAntiAlias = true;
+      c.drawCircle(Offset.zero, 8, p..color = const Color.fromRGBO(30, 26, 28, 1));
+      c.drawCircle(const Offset(-1.5, -1.5), 5, p..color = const Color.fromRGBO(106, 100, 102, 1));
+    });
+    cell(cSoft, () {
+      c.drawCircle(Offset.zero, _gr,
+          Paint()..shader = rg(Offset.zero, _gr, [w, w.withOpacity(0.6), w.withOpacity(0)], const [0, 0.5, 1]));
+    });
+    final pic = rec.endRecording();
+    final img = pic.toImageSync((_cell * 11).toInt(), _cell.toInt());
+    pic.dispose();
+    return img;
+  }
+
+  /// Bakes the atlas up front.
+  static void warmUp() => _atlas ??= _build();
+
+  static int _argb(int rgb, double a) =>
+      (((a >= 1 ? 1.0 : a) * 255).round() << 24) | (rgb & 0xFFFFFF);
+
+  static void _put(Float32List xf, Float32List rc, Int32List col, int n, int cell, double x, double y, double k,
+      double rot, int argb) {
+    final sc = rot == 0 ? k : math.cos(rot) * k, ss = rot == 0 ? 0.0 : math.sin(rot) * k;
+    final i = n * 4;
+    xf[i] = sc;
+    xf[i + 1] = ss;
+    xf[i + 2] = x - (sc - ss) * _mid;
+    xf[i + 3] = y - (ss + sc) * _mid;
+    rc[i] = cell * _cell;
+    rc[i + 1] = 0;
+    rc[i + 2] = cell * _cell + _cell;
+    rc[i + 3] = _cell;
+    col[n] = argb;
+  }
+
+  /// A sprite of the additive pass: [k] = units per atlas pixel.
+  static void add(Canvas c, int cell, double x, double y, double k, double rot, int rgb, double a) {
+    if (_nA >= _cap) flush(c);
+    _put(_xfA, _rcA, _colA, _nA++, cell, x, y, k, rot, _argb(rgb, a));
+  }
+
+  /// A sprite of the normal-blend pass.
+  static void addNormal(Canvas c, int cell, double x, double y, double k, double rot, int rgb, double a) {
+    if (_nN >= _cap) flush(c);
+    _put(_xfN, _rcN, _colN, _nN++, cell, x, y, k, rot, _argb(rgb, a));
+  }
+
+  /// [Fx.glow], queued.
+  static void glow(Canvas c, double x, double y, double r, int rgb, [double a = 1]) {
+    if (a <= 0.004 || r <= 0) return;
+    add(c, cGlow, x, y, r / _gr, 0, rgb, a);
+  }
+
+  /// [Fx.soft], queued (normal blend).
+  static void soft(Canvas c, double x, double y, double r, int rgb, [double a = 1]) {
+    if (a <= 0.004 || r <= 0) return;
+    addNormal(c, cSoft, x, y, r / _gr, 0, rgb, a);
+  }
+
+  /// [Fx.flare], queued.
+  static void flare(Canvas c, double x, double y, double r, int rgb, [double a = 1, double rot = 0]) {
+    if (a <= 0.004) return;
+    // stroke width max(0.6, 0.08 r): the closest of three baked widths
+    final wr = math.max(0.6, r * 0.08) / r;
+    add(c, cGlint + (wr < 0.11 ? 0 : (wr < 0.18 ? 1 : 2)), x, y, r / _fr, rot, rgb, a);
+    glow(c, x, y, r * 0.45, rgb, a * 0.8);
+  }
+
+  /// Draws what is queued.
+  static void flush(Canvas c) {
+    Fx.pending?.call(c);
+    if (_nN == 0 && _nA == 0) return;
+    final atlas = _atlas ??= _build();
+    if (_nN > 0) {
+      c.drawRawAtlas(atlas, Float32List.sublistView(_xfN, 0, _nN * 4), Float32List.sublistView(_rcN, 0, _nN * 4),
+          Int32List.sublistView(_colN, 0, _nN), BlendMode.modulate, null, _normal);
+      _nN = 0;
+    }
+    if (_nA > 0) {
+      c.drawRawAtlas(atlas, Float32List.sublistView(_xfA, 0, _nA * 4), Float32List.sublistView(_rcA, 0, _nA * 4),
+          Int32List.sublistView(_colA, 0, _nA), BlendMode.modulate, null, _plus);
+      _nA = 0;
+    }
   }
 }
 

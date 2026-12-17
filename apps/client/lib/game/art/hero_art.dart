@@ -2768,21 +2768,20 @@ class HeroArt {
       for (var i = 0; i < n; i++) {
         final a = (ring.isEven ? t : -t) * 1.4 + i * _pi * 2 / n;
         final lx = x + math.cos(a) * r, ly = y + math.sin(a) * r * 0.92;
-        c.save();
-        c.translate(lx, ly);
-        c.rotate(a + _pi / 2);
-        _s
-          ..strokeWidth = 1.6
-          ..color = const Color(0xE0140C0C);
-        c.drawOval(Rect.fromCenter(center: Offset.zero, width: i.isEven ? 6 : 4, height: i.isEven ? 3 : 4), _s);
-        _s
-          ..strokeWidth = 0.9
-          ..color = Color(i % 4 == 0 ? 0xFFFF8A3A : 0xFF9A8A80);
-        c.drawOval(Rect.fromCenter(center: Offset.zero, width: i.isEven ? 6 : 4, height: i.isEven ? 3 : 4), _s);
-        c.restore();
-        if (i % 4 == 0) Fx.glow(c, lx, ly, 4, 0xFF7A2A, 0.45);
+        FxBatch.addNormal(
+            c,
+            i.isEven ? (i % 4 == 0 ? FxBatch.cRingLinkHot : FxBatch.cRingLink) : FxBatch.cRingLinkRound,
+            lx,
+            ly,
+            1 / FxBatch.ringLinkRes,
+            a + _pi / 2,
+            0xFFFFFF,
+            1);
+        if (i % 4 == 0) FxBatch.glow(c, lx, ly, 4, 0xFF7A2A, 0.45);
       }
     }
+    // every link and ember of the two rings: two draws
+    FxBatch.flush(c);
   }
 
   /// Vhar's Pacte: pulsing blood aura, droplets rising, red rim.

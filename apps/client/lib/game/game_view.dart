@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../app/settings.dart';
+import 'adaptive_quality.dart';
 import 'match_controller.dart';
 import 'world_renderer.dart';
 
@@ -119,6 +120,8 @@ class _GameViewState extends State<GameView> {
     final w = _fpsWindow.elapsedMicroseconds;
     if (w >= 500000) {
       widget.controller.measuredFps = (_frames * 1e6 / w).round();
+      // the cap really reachable on this display
+      AdaptiveQuality.sample(widget.controller.measuredFps, math.min(Settings.fps, (1 / _vsync).round()));
       _frames = 0;
       _fpsWindow
         ..reset()

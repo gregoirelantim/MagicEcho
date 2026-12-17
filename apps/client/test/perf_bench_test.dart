@@ -61,9 +61,13 @@ class ProbeCanvas implements Canvas {
   final Stopwatch _gap = Stopwatch()..start();
   final List<String> gaps = [];
 
+  /// Called for every draw with its kind (draw, path) and paint.
+  void Function(String kind, Paint? paint)? onDraw;
+
   Paint _p(Paint p, {String kind = 'draw'}) {
     if (_skip()) return _none;
     total++;
+    onDraw?.call(kind, p);
     final g0 = _gap.elapsedMicroseconds;
     final w = _who();
     if (attribute && g0 > 4000) gaps.add('${(g0 / 1000).toStringAsFixed(1)}ms before $w');

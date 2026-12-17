@@ -100,6 +100,17 @@ class EnvArt {
 
   final Map<int, Sprite> _sprites = {};
 
+  /// Benches only: sizes of the sprite caches.
+  Map<String, int> debugSizes() => {
+        'env.sprites': _sprites.length,
+        'env.canopies': _canopies.length,
+        'env.bushes': _bushes.length,
+        'env.loot': _lootSprites.length + _augSprites.length,
+        'env.souls': _souls.length,
+        'env.runestones': _runestones.length + _runestoneGlow.length,
+        'env.monos': _monos.length,
+      };
+
   // ---------------------------------------------------------------- ground
   void _buildGround() {
     final rng = ArtRng(seed * 31 + 5);

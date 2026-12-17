@@ -235,6 +235,36 @@ class HeroRig {
     _hand(l.hand);
   }
 
+  static final Map<HeroLook, PartAtlas> _atlases = Map.identity();
+
+  /// Every part of [l] in one image (see [PartAtlas]): the rig draws a
+  /// hero in a handful of atlas draws instead of three per part.
+  static PartAtlas _atlasFor(HeroLook l) => _atlases[l] ??= () {
+        warmUp(l);
+        final pad = l.pad == null ? null : _sp(l, _kPad, l.pad!);
+        final lock = l.lock == null ? null : _sp(l, _kLock, l.lock!);
+        final weapon = _sp(l, _kWeapon, l.weapon);
+        return PartAtlas.pack([
+          _boot(l),
+          _sp(l, _kBack, l.back),
+          _sp(l, _kBody, l.body),
+          _sp(l, _kFace, l.face),
+          _sp(l, _kHead, l.headgear),
+          weapon,
+          if (l.headTip != null) _sp(l, _kTip, l.headTip!),
+          if (pad != null) pad,
+          if (lock != null) lock,
+          if (l.aux != null) _sp(l, _kAux, l.aux!),
+          _hand(l.hand),
+          for (final d in l.dangles)
+            if (d.bead != null) _bead(d.bead!),
+        ], {
+          if (pad != null) pad,
+          if (lock != null) lock,
+          if (l.grip == Grip.daggers) weapon,
+        });
+      }();
+
   static final Paint _ringP = Paint()
     ..style = PaintingStyle.stroke
     ..isAntiAlias = true;
@@ -371,7 +401,10 @@ class HeroRig {
     final coll = dying > 0 ? 1 - 0.22 * _ease(dying) : (spawn < 1 ? 0.7 + 0.3 * _ease(spawn) : 1.0);
     c.scale(sc * ds * coll * gx, sc * ds * coll * gy);
     if (v.dashing) _afterimages(c, l);
+    Rig.useAtlas(_atlasFor(l));
     _rig(c, v, l, t, mv, w, slot, pose, hk);
+    Rig.flush(c);
+    Rig.useAtlas(null);
     if (v.opacity < 0.995 && l.ambient == Ambient.glass) _shimmer(c, l, t);
     c.restore();
     Rig.end();
@@ -442,6 +475,7 @@ class HeroRig {
     // ---- upper body: lean into the run, knocked back on hit, recoil
     var kx = 3.5 * mv - 6 * hk - 1.6 * _recoil(ct, slot, pose);
     if (pose == Pose.charge) kx += 3 * math.max(0.0, _k(slot, ct));
+    Rig.flush(c);
     c.save();
     c.translate(kx, 0);
     // ---- back piece: trails, stretches and waves on the move
@@ -451,7 +485,11 @@ class HeroRig {
         rot: math.sin(t * 1.3) * 0.035, sx: 1 + 0.2 * mv + (v.dashing ? 0.15 : 0), ky: wave);
     // ---- body
     Rig.d(c, _sp(l, _kBody, l.body), 0, 0);
-    l.live?.call(c, v, 0);
+    if (l.live != null) {
+      Rig.flush(c);
+      l.live!(c, v, 0);
+      Rig.flush(c);
+    }
     // ---- weapon + arms per grip and pose
     _ws = 1;
     switch (l.grip) {
@@ -506,11 +544,16 @@ class HeroRig {
       final pu = 0.5 + 0.5 * math.sin(t * 3.1 + g.x * 0.3);
       Fx.glow(c, p.dx, p.dy, g.r * (1 + g.pulse * (pu - 0.5)), g.rgb, g.a);
     }
-    l.live?.call(c, v, 1);
+    if (l.live != null) {
+      Rig.flush(c);
+      l.live!(c, v, 1);
+      Rig.flush(c);
+    }
     if (l.orbiters > 0) _orbiters(c, l, t, ct, slot);
     _castGlow(c, l, ct, slot);
     if (slot == 0 && v.meleeBasic && v.castSlot == 0) _meleeTrail(c, l, ct);
     if (v.empowered) _empowerGlow(c, l, t);
+    Rig.flush(c);
     c.restore();
   }
 
@@ -558,6 +601,7 @@ class HeroRig {
       _cp.lineTo(math.cos(a) * rr, math.sin(a) * rr);
     }
     _cp.close();
+    Rig.flush(c);
     final g = l.glow;
     _pp
       ..style = PaintingStyle.fill
@@ -622,6 +666,7 @@ class HeroRig {
       ..reset()
       ..moveTo(a.dx, a.dy)
       ..quadraticBezierTo(mx, my, ex, ey);
+    Rig.flush(c);
     _cordP
       ..strokeWidth = d.width + 1.6
       ..color = const Color(0xD0140C18);
@@ -699,6 +744,7 @@ class HeroRig {
       _ringP
         ..strokeWidth = 1.6
         ..color = Color.fromRGBO((l.glow >> 16) & 0xff, (l.glow >> 8) & 0xff, l.glow & 0xff, 0.6 * kk);
+      Rig.flush(c);
       c.drawCircle(p, 6 + 16 * kk, _ringP);
     }
   }
@@ -863,6 +909,7 @@ class HeroRig {
       _ringP
         ..strokeWidth = 2
         ..color = Color.fromRGBO((l.glow >> 16) & 0xff, (l.glow >> 8) & 0xff, l.glow & 0xff, 0.7 * im);
+      Rig.flush(c);
       c.drawCircle(p, 10 + 22 * (1 - im), _ringP);
     }
   }
@@ -980,6 +1027,7 @@ class HeroRig {
       ..moveTo(bx - 5.5, by - 28.5 * bsy)
       ..lineTo(nx, ny)
       ..lineTo(bx - 5.5, by + 28.5 * bsy);
+    Rig.flush(c);
     _cordP
       ..strokeWidth = 1.5
       ..color = const Color(0x90140C18);
@@ -1082,6 +1130,7 @@ class HeroRig {
       _ringP
         ..strokeWidth = 2.2
         ..color = Color.fromRGBO((l.glow >> 16) & 0xff, (l.glow >> 8) & 0xff, l.glow & 0xff, 0.55 * a);
+      Rig.flush(c);
       c.drawCircle(Offset.zero, 26, _ringP);
     }
   }
@@ -1215,15 +1264,15 @@ class HeroRig {
           final px = x + math.sin(i * 5.1) * 14 * sc + math.sin(t * 1.7 + i) * 3 * u;
           final py = y - 4 - u * 38;
           final al = math.sin(u * _pi);
-          Fx.glow(c, px, py, 3.2, 0xFF7A1A, 0.55 * al);
-          Fx.glow(c, px, py, 1.1, 0xFFE0A0, 0.9 * al);
+          FxBatch.glow(c, px, py, 3.2, 0xFF7A1A, 0.55 * al);
+          FxBatch.glow(c, px, py, 1.1, 0xFFE0A0, 0.9 * al);
         }
       case Ambient.runes:
         for (var i = 0; i < 4; i++) {
           final u = (t * 0.35 + i / 4) % 1.0;
           final px = x + math.sin(i * 4.3 + 1) * 20 * sc;
           final py = y - u * 30;
-          Fx.flare(c, px, py, 3.4, 0x3FE8FF, 0.7 * math.sin(u * _pi), t * 2 + i);
+          FxBatch.flare(c, px, py, 3.4, 0x3FE8FF, 0.7 * math.sin(u * _pi), t * 2 + i);
         }
       case Ambient.frost:
         for (var i = 0; i < 6; i++) {
@@ -1231,36 +1280,36 @@ class HeroRig {
           final an = i * 1.7 + t * 0.4;
           final r = (16 + u * 14) * sc;
           final al = math.sin(u * _pi);
-          Fx.glow(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.6, 0xBFEFFF, 0.6 * al);
+          FxBatch.glow(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.6, 0xBFEFFF, 0.6 * al);
         }
-        Fx.soft(c, x, y + 4, 30 * sc, 0xA8D8F0, 0.06);
+        FxBatch.soft(c, x, y + 4, 30 * sc, 0xA8D8F0, 0.06);
       case Ambient.leaves:
         for (var i = 0; i < 5; i++) {
           final u = (t * 0.3 + i / 5) % 1.0;
           final an = i * 2.3 + t * 0.6;
           final px = x + math.cos(an) * (14 + u * 10) * sc, py = y + math.sin(an) * (14 + u * 10) * sc - u * 6;
-          Fx.glow(c, px, py, 2.4, i.isEven ? 0xC8FF6A : 0xFFE88A, 0.7 * math.sin(u * _pi));
+          FxBatch.glow(c, px, py, 2.4, i.isEven ? 0xC8FF6A : 0xFFE88A, 0.7 * math.sin(u * _pi));
         }
       case Ambient.wisps:
         for (var i = 0; i < 4; i++) {
           final u = (t * 0.35 + i / 4) % 1.0;
           final px = x + math.sin(i * 3.7 + t * 0.8) * 14 * sc, py = y + 6 - u * 26;
-          Fx.soft(c, px, py, 5 + u * 6, 0x2A1838, 0.35 * math.sin(u * _pi));
-          Fx.glow(c, px, py, 2, 0xC77DFF, 0.35 * math.sin(u * _pi));
+          FxBatch.soft(c, px, py, 5 + u * 6, 0x2A1838, 0.35 * math.sin(u * _pi));
+          FxBatch.glow(c, px, py, 2, 0xC77DFF, 0.35 * math.sin(u * _pi));
         }
       case Ambient.stars:
         for (var i = 0; i < 4; i++) {
           final u = (t * 0.5 + i / 4) % 1.0;
           final an = i * 1.57 + t * 0.9;
           final r = 22 * sc;
-          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 3, 0xFFE8A0, 0.6 * math.sin(u * _pi), an);
+          FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 3, 0xFFE8A0, 0.6 * math.sin(u * _pi), an);
         }
       case Ambient.glass:
         for (var i = 0; i < 4; i++) {
           final u = (t * 0.4 + i / 4) % 1.0;
           final an = i * 1.9 - t * 0.7;
           final r = (18 + 6 * u) * sc;
-          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.6, i.isEven ? 0xF08CC0 : 0xBFEFFF,
+          FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.6, i.isEven ? 0xF08CC0 : 0xBFEFFF,
               0.6 * math.sin(u * _pi), an * 2);
         }
       case Ambient.hunt:
@@ -1269,7 +1318,7 @@ class HeroRig {
           final u = (t * 0.28 + i / 4) % 1.0;
           final an = i * 2.1 + t * 0.35;
           final px = x + math.cos(an) * (16 + u * 8) * sc, py = y + math.sin(an) * (16 + u * 8) * sc + u * 6;
-          Fx.glow(c, px, py, 2.2, 0xFFB347, 0.55 * math.sin(u * _pi));
+          FxBatch.glow(c, px, py, 2.2, 0xFFB347, 0.55 * math.sin(u * _pi));
         }
       case Ambient.cinders:
         // sparks shaken off the hot chain links
@@ -1278,8 +1327,8 @@ class HeroRig {
           final px = x + math.sin(i * 4.7 + 0.5) * 18 * sc + math.sin(t * 2 + i) * 2;
           final py = y + 6 - u * 26;
           final al = math.sin(u * _pi);
-          Fx.glow(c, px, py, 2.6, 0xFF7A2A, 0.6 * al);
-          Fx.glow(c, px, py, 0.9, 0xFFE0A0, 0.9 * al);
+          FxBatch.glow(c, px, py, 2.6, 0xFF7A2A, 0.6 * al);
+          FxBatch.glow(c, px, py, 0.9, 0xFFE0A0, 0.9 * al);
         }
       case Ambient.sparks:
         // crackling cyan arcs off the backpack tank
@@ -1288,7 +1337,7 @@ class HeroRig {
           if (u > 0.35) continue;
           final an = i * 2.4 + (t * 3).floorToDouble() * 1.7;
           final r = (14 + 8 * u) * sc;
-          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 3.2, 0x5CF0FF, 0.9 * (1 - u / 0.35), an);
+          FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 3.2, 0x5CF0FF, 0.9 * (1 - u / 0.35), an);
         }
       case Ambient.blood:
         // red mist drifting low around the berserker
@@ -1296,8 +1345,8 @@ class HeroRig {
           final u = (t * 0.3 + i / 4) % 1.0;
           final an = i * 1.6 - t * 0.5;
           final r = (14 + u * 12) * sc;
-          Fx.soft(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 5 + u * 4, 0x8A1018, 0.22 * math.sin(u * _pi));
-          Fx.glow(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 1.8, 0xFF3A2A, 0.5 * math.sin(u * _pi));
+          FxBatch.soft(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 5 + u * 4, 0x8A1018, 0.22 * math.sin(u * _pi));
+          FxBatch.glow(c, x + math.cos(an) * r, y + math.sin(an) * r + 4, 1.8, 0xFF3A2A, 0.5 * math.sin(u * _pi));
         }
       case Ambient.voidDust:
         // slow starfield specks circling the robe
@@ -1305,9 +1354,10 @@ class HeroRig {
           final u = (t * 0.22 + i / 5) % 1.0;
           final an = i * 1.26 + t * 0.5;
           final r = (20 + 5 * math.sin(u * _pi)) * sc;
-          Fx.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.4, i.isEven ? 0x8C9CFF : 0xE8C060,
+          FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.4, i.isEven ? 0x8C9CFF : 0xE8C060,
               0.55 * math.sin(u * _pi), an);
         }
     }
+    FxBatch.flush(c);
   }
 }

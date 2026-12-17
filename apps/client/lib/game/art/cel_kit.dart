@@ -2,6 +2,7 @@
 // with path booleans, emissive strokes, plus a tiny live rig helper that draws
 // baked part sprites with a drop-shadow copy and a coloured rim copy.
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'art_kit.dart';
@@ -184,6 +185,79 @@ class Cel {
   }
 }
 
+/// The part sprites of one character packed in one image, each with its
+/// white silhouette (and both mirrored when asked): [Rig.d] then draws a
+/// part, its drop shadow, its rim and its tint as quads of one atlas draw.
+class PartAtlas {
+  final Image image;
+  final Map<Sprite, Float32List> _cells = Map.identity();
+  PartAtlas._(this.image);
+
+  /// Cell of [s]: colour x, y, silhouette x, y, width, height, then the
+  /// mirrored colour x, y and silhouette x, y (-1 when not packed).
+  Float32List? cell(Sprite s) => _cells[s];
+
+  static const double _gap = 2;
+
+  /// Packs [parts] ([mirrored] ones also flipped top to bottom).
+  factory PartAtlas.pack(List<Sprite> parts, Set<Sprite> mirrored) {
+    const maxW = 1400.0;
+    final rec = PictureRecorder();
+    final c = Canvas(rec);
+    final white = Paint()..colorFilter = const ColorFilter.mode(Color(0xFFFFFFFF), BlendMode.srcIn);
+    final plain = Paint();
+    final cells = <Sprite, Float32List>{};
+    var x = _gap, y = _gap, rowH = 0.0, w = 0.0;
+    (double, double) place(Sprite s, bool flip, Paint p) {
+      final sw = s.src.width, sh = s.src.height;
+      if (x + sw + _gap > maxW && x > _gap) {
+        x = _gap;
+        y += rowH + _gap;
+        rowH = 0;
+      }
+      if (flip) {
+        c.save();
+        c.translate(x, y + sh);
+        c.scale(1, -1);
+        c.drawImage(s.image, Offset.zero, p);
+        c.restore();
+      } else {
+        c.drawImage(s.image, Offset(x, y), p);
+      }
+      final at = (x, y);
+      x += sw + _gap;
+      if (sh > rowH) rowH = sh;
+      if (x > w) w = x;
+      return at;
+    }
+
+    for (final s in parts) {
+      if (cells.containsKey(s)) continue;
+      final f = Float32List(10);
+      final a = place(s, false, plain), b = place(s, false, white);
+      f[0] = a.$1;
+      f[1] = a.$2;
+      f[2] = b.$1;
+      f[3] = b.$2;
+      f[4] = s.src.width;
+      f[5] = s.src.height;
+      f[6] = -1;
+      if (mirrored.contains(s)) {
+        final m = place(s, true, plain), n = place(s, true, white);
+        f[6] = m.$1;
+        f[7] = m.$2;
+        f[8] = n.$1;
+        f[9] = n.$2;
+      }
+      cells[s] = f;
+    }
+    final pic = rec.endRecording();
+    final img = pic.toImageSync(w.ceil(), (y + rowH + _gap).ceil());
+    pic.dispose();
+    return PartAtlas._(img).._cells.addAll(cells);
+  }
+}
+
 /// Live part drawing (no allocations): sprites at local transforms with a
 /// drop-shadow copy and an optional coloured rim copy, plus ink limbs.
 class Rig {
@@ -221,6 +295,76 @@ class Rig {
   static Paint cur = p;
   static Paint? rim;
 
+  // ---- batched drawing: with an atlas set (see [useAtlas]), the parts
+  // are queued as quads in the canvas' current coordinates and sent in one
+  // draw at the next [flush]. The transform must not change, and nothing
+  // else be drawn, without a flush first ([Fx] effects flush by themselves).
+  static PartAtlas? _atlas;
+  static const int _maxQ = 160;
+  static final Float32List _xf = Float32List(_maxQ * 4), _rc = Float32List(_maxQ * 4);
+  static final Int32List _qc = Int32List(_maxQ);
+  static int _nq = 0;
+  static const int _dropArgb = 0x6A0A1030;
+  static int _rimArgb = 0, _tintArgb = 0;
+  static final Paint _atlasP = Paint()..filterQuality = FilterQuality.low;
+
+  /// Parts are drawn from [a] until [end] (null: one draw per sprite).
+  static void useAtlas(PartAtlas? a) => _atlas = batching ? a : null;
+
+  /// Tests only: false draws every sprite on its own (the reference).
+  static bool batching = true;
+
+  /// Draws the queued parts.
+  static void flush(Canvas c) {
+    final n = _nq;
+    if (n == 0) return;
+    _nq = 0;
+    Fx.pending = null;
+    c.drawRawAtlas(_atlas!.image, Float32List.sublistView(_xf, 0, n * 4), Float32List.sublistView(_rc, 0, n * 4),
+        Int32List.sublistView(_qc, 0, n), BlendMode.modulate, null, _atlasP);
+  }
+
+  static void _quad(double cx, double cy, double w, double h, double scos, double ssin, double tx, double ty,
+      int argb) {
+    final i = _nq * 4;
+    _xf[i] = scos;
+    _xf[i + 1] = ssin;
+    _xf[i + 2] = tx;
+    _xf[i + 3] = ty;
+    _rc[i] = cx;
+    _rc[i + 1] = cy;
+    _rc[i + 2] = cx + w;
+    _rc[i + 3] = cy + h;
+    _qc[_nq++] = argb;
+  }
+
+  /// Queues [s] (drop, rim, part, tint) when the atlas holds it and the
+  /// transform is a rotation with one scale (mirrored or not).
+  static bool _queue(Canvas c, Sprite s, double x, double y, double rot, double sx, double sy, bool useRim,
+      bool drop) {
+    final cell = _atlas!.cell(s);
+    if (cell == null || sx <= 0) return false;
+    final flip = sy == -sx;
+    if (!flip && sy != sx) return false;
+    if (flip && cell[6] < 0) return false;
+    if (_nq + 4 > _maxQ) flush(c);
+    final w = cell[4], h = cell[5];
+    final k = s.dst.width / w * sx; // units per atlas pixel
+    final cr = rot == 0 ? 1.0 : math.cos(rot), sr = rot == 0 ? 0.0 : math.sin(rot);
+    final scos = cr * k, ssin = sr * k;
+    // the sprite's corner in its own frame (mirrored: top and bottom swap)
+    final lx = s.dst.left * sx, ly = (flip ? -s.dst.bottom : s.dst.top) * sx;
+    final tx = x + lx * cr - ly * sr, ty = y + lx * sr + ly * cr;
+    final o = flip ? 6 : 0;
+    final colX = cell[o], colY = cell[o + 1], silX = cell[o + 2], silY = cell[o + 3];
+    if (drop) _quad(silX, silY, w, h, scos, ssin, tx + dx, ty + dy, _dropArgb);
+    if (useRim && _rimArgb != 0) _quad(silX, silY, w, h, scos, ssin, tx + rx, ty + ry, _rimArgb);
+    _quad(colX, colY, w, h, scos, ssin, tx, ty, 0xFFFFFFFF);
+    if (_tintArgb != 0) _quad(silX, silY, w, h, scos, ssin, tx, ty, _tintArgb);
+    Fx.pending = flush;
+    return true;
+  }
+
   /// Overlay mix for live parts (limbs, cords): amount + colour.
   static double flashK = 0;
   static int flashCol = 0xFFFFF6EC;
@@ -241,10 +385,12 @@ class Rig {
     rx = wrx * cr + wry * sr;
     ry = -wrx * sr + wry * cr;
     rim = rimRgb == null ? null : rimPaint(rimRgb, rimA);
+    _rimArgb = rimRgb == null ? 0 : withA(0xFF000000 | rimRgb, rimA);
     final f = flash.clamp(0.0, 1.0);
     flashK = f * 0.85;
     flashCol = 0xFFFFF6EC;
     cur = f > 0.05 ? _flash[(f * 6).ceil().clamp(1, 6) - 1] : p;
+    _tintArgb = f > 0.05 ? withA(0xFFFFF6EC, (f * 6).ceil().clamp(1, 6) / 6 * 0.85) : 0;
   }
 
   /// Optional status tint after [begin]: [frost] (frozen / slowed) or [dark]
@@ -254,11 +400,13 @@ class Rig {
     if (frost > 0.03) {
       final f = frost.clamp(0.0, 1.0);
       cur = _frost[(f * 6).ceil().clamp(1, 6) - 1];
+      _tintArgb = withA(0xFF96D2F5, (f * 6).ceil().clamp(1, 6) / 6 * 0.6);
       flashK = f * 0.6;
       flashCol = 0xFF96D2F5;
     } else if (dark > 0.03) {
       final f = dark.clamp(0.0, 1.0);
       cur = _dark[(f * 6).ceil().clamp(1, 6) - 1];
+      _tintArgb = withA(0xFF0A0C12, (f * 6).ceil().clamp(1, 6) / 6 * 0.55);
       flashK = f * 0.55;
       flashCol = 0xFF0A0C12;
     }
@@ -280,11 +428,17 @@ class Rig {
             ]);
     final f = k.clamp(0.0, 1.0);
     cur = list[(f / 0.6 * 6).ceil().clamp(1, 6) - 1];
+    _tintArgb = withA(0xFF000000 | rgb, (f / 0.6 * 6).ceil().clamp(1, 6) / 6 * 0.6);
     flashK = f;
     flashCol = 0xFF000000 | rgb;
   }
 
+  /// Ends the frame (flush the queued parts first).
   static void end() {
+    assert(_nq == 0, 'Rig.flush before Rig.end');
+    _atlas = null;
+    _rimArgb = 0;
+    _tintArgb = 0;
     rim = null;
     cur = p;
     flashK = 0;
@@ -293,6 +447,10 @@ class Rig {
 
   static void d(Canvas c, Sprite s, double x, double y,
       {double rot = 0, double sx = 1, double sy = 1, double ky = 0, bool useRim = true, bool drop = true}) {
+    if (_atlas != null) {
+      if (ky == 0 && _queue(c, s, x, y, rot, sx, sy, useRim, drop)) return;
+      flush(c);
+    }
     c.save();
     c.translate(x, y);
     if (rot != 0) c.rotate(rot);
@@ -320,6 +478,7 @@ class Rig {
 
   /// Live tapered-free limb: ink + colour + lit edge, with drop shadow.
   static void limb(Canvas c, double x1, double y1, double ex, double ey, double x2, double y2, double w, int col) {
+    if (_nq > 0) flush(c);
     _lp
       ..reset()
       ..moveTo(x1, y1)

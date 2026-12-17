@@ -259,39 +259,27 @@ class HeroVfx {
   }
 
   /// Morga's chain-arena ring segment (an IceWall of radius 16).
+  /// Queues its posts and links in [FxBatch]: flush after the walls.
   static void chainWall(Canvas c, double x1, double y1, double x2, double y2, double remaining, double time) {
     final fade = (remaining / 0.4).clamp(0.0, 1.0);
     final dx = x2 - x1, dy = y2 - y1;
     final d = math.sqrt(dx * dx + dy * dy);
     Fx.glow(c, (x1 + x2) / 2, (y1 + y2) / 2, d * 0.5 + 14, _ember, 0.12 * fade);
-    // iron posts at the ends + taut glowing chain
-    for (final (px, py) in [(x1, y1), (x2, y2)]) {
-      Fx.shadow(c, px + 3, py + 4, 9, 7, 0.6 * fade);
-      _f.color = Color.fromRGBO(30, 26, 28, fade);
-      c.drawCircle(Offset(px, py), 8, _f);
-      _f.color = Color.fromRGBO(106, 100, 102, fade);
-      c.drawCircle(Offset(px - 1.5, py - 1.5), 5, _f);
-      Fx.glow(c, px, py, 7, _ember, 0.5 * fade);
-    }
-    if (d < 2) return;
-    final ux = dx / d, uy = dy / d;
-    final n = math.max(2, (d / 8).floor());
-    for (var i = 0; i <= n; i++) {
-      final u = i / n;
-      final px = x1 + dx * u, py = y1 + dy * u + math.sin(time * 4 + i) * 0.6;
-      c.save();
-      c.translate(px, py);
-      c.rotate(math.atan2(uy, ux) + (i.isEven ? 0 : _pi / 2));
-      _s
-        ..strokeWidth = 3.4
-        ..color = Color.fromRGBO(14, 8, 8, 0.9 * fade);
-      c.drawOval(const Rect.fromLTRB(-5, -2.6, 5, 2.6), _s);
-      _s
-        ..strokeWidth = 1.6
-        ..color = i % 3 == 0 ? Color.fromRGBO(255, 138, 58, fade) : Color.fromRGBO(154, 138, 128, fade);
-      c.drawOval(const Rect.fromLTRB(-5, -2.6, 5, 2.6), _s);
-      c.restore();
-      if (i % 3 == 0) Fx.glow(c, px, py, 5, _ember, 0.5 * fade);
+    // iron posts at the ends + taut glowing chain: two atlas draws
+    FxBatch.addNormal(c, FxBatch.cPost, x1, y1, 1 / FxBatch.postRes, 0, 0xFFFFFF, fade);
+    FxBatch.addNormal(c, FxBatch.cPost, x2, y2, 1 / FxBatch.postRes, 0, 0xFFFFFF, fade);
+    FxBatch.glow(c, x1, y1, 7, _ember, 0.5 * fade);
+    FxBatch.glow(c, x2, y2, 7, _ember, 0.5 * fade);
+    if (d >= 2) {
+      final ang = math.atan2(dy, dx);
+      final n = math.max(2, (d / 8).floor());
+      for (var i = 0; i <= n; i++) {
+        final u = i / n;
+        final px = x1 + dx * u, py = y1 + dy * u + math.sin(time * 4 + i) * 0.6;
+        FxBatch.addNormal(c, i % 3 == 0 ? FxBatch.cLinkHot : FxBatch.cLink, px, py, 1 / FxBatch.linkRes,
+            ang + (i.isEven ? 0 : _pi / 2), 0xFFFFFF, fade);
+        if (i % 3 == 0) FxBatch.glow(c, px, py, 5, _ember, 0.5 * fade);
+      }
     }
   }
 

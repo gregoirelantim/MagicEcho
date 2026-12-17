@@ -421,7 +421,9 @@ class _HudPainter extends CustomPainter {
         fc.drawCircle(ctr, r, hole);
       }
       _miniFog?.dispose();
-      _miniFog = rec.endRecording().toImageSync(res.toInt(), res.toInt());
+      final fogPic = rec.endRecording();
+      _miniFog = fogPic.toImageSync(res.toInt(), res.toInt());
+      fogPic.dispose();
       _miniFogAt = c.time;
     }
     canvas.drawImageRect(_miniFog!, const Rect.fromLTWH(0, 0, 96, 96), rect, _fill(const Color(0xFFFFFFFF)));
@@ -497,7 +499,9 @@ class _HudPainter extends CustomPainter {
         }
         _miniObj?.dispose();
         final px = (side * dpr).ceil();
-        _miniObj = rec.endRecording().toImageSync(px, px);
+        final objPic = rec.endRecording();
+        _miniObj = objPic.toImageSync(px, px);
+        objPic.dispose();
       }
       final oi = _miniObj!;
       canvas.drawImageRect(oi, Rect.fromLTWH(0, 0, oi.width.toDouble(), oi.height.toDouble()),
