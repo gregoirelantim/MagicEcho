@@ -727,7 +727,7 @@ class ShopItems {
     [ // Kael
       ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'leech_blade', 'blink_shard']),
       ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
-      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'hunter_trophy', 'blink_shard']),
+      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'leech_blade', 'blink_shard']),
     ],
     [ // Vesper
       ('Embuscade', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind']),
