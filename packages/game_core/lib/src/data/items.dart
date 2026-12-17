@@ -331,6 +331,22 @@ class Items {
       id: 'sig_vesper', name: 'Éclats miroirs', description: 'Le double de Mirage explose 60 % plus fort et ralentit davantage.',
       category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 18, hero: 6, maxLevel: 1);
 
+  static const sigHakon = ItemDef(
+      id: 'sig_hakon', name: 'Mâchoires d\'acier', description: 'Tes pièges immobilisent 0,4 s de plus.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 22, hero: 7, maxLevel: 1);
+  static const sigMorga = ItemDef(
+      id: 'sig_morga', name: 'Chaînes lestées', description: 'Balayage ralentit aussi de 40 % pendant 1,5 s.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 23, hero: 8, maxLevel: 1);
+  static const sigRikko = ItemDef(
+      id: 'sig_rikko', name: 'Ricochet affûté', description: 'Le ricochet inflige 90 % des dégâts au lieu de 60 %.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 24, hero: 9, maxLevel: 1);
+  static const sigVhar = ItemDef(
+      id: 'sig_vhar', name: 'Soif de sang', description: 'Tournoiement soigne 60 PV par héros touché au lieu de 30.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 25, hero: 10, maxLevel: 1);
+  static const sigNyx = ItemDef(
+      id: 'sig_nyx', name: 'Pli du vide', description: 'Transposition se recharge 4 s plus vite.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 26, hero: 11, maxLevel: 1);
+
   // ---- relics (choose 1 of 3 at level 5)
   static const relicHunter = ItemDef(
       id: 'relic_hunter', name: 'Trophée du chasseur', description: 'Relique : +25 % de dégâts contre les monstres et les boss.',
@@ -365,6 +381,11 @@ class Items {
     relicHunter,
     relicWatcher,
     relicSecondWind,
+    sigHakon,
+    sigMorga,
+    sigRikko,
+    sigVhar,
+    sigNyx,
   ];
   static const int maxAugLevel = 3;
 
@@ -409,6 +430,11 @@ class Items {
     relicHunter,
     relicWatcher,
     relicSecondWind,
+    sigHakon,
+    sigMorga,
+    sigRikko,
+    sigVhar,
+    sigNyx,
   ];
 
   static final Map<String, int> _index = {

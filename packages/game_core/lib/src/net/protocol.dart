@@ -6,7 +6,7 @@ import '../map/game_map.dart';
 import '../sim/input.dart';
 import 'binary.dart';
 
-const int protocolVersion = 14;
+const int protocolVersion = 15;
 
 /// Message type ids (first byte of every message).
 class Msg {

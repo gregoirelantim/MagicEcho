@@ -209,6 +209,7 @@ class Heroes {
     difficulty: 1,
     maxMana: 130,
     manaRegen: 5.1,
+    monsterDamage: 0.8,
   );
 
   static const glacius = HeroDef(
@@ -250,6 +251,7 @@ class Heroes {
     difficulty: 2,
     maxMana: 130,
     manaRegen: 4.8,
+    monsterDamage: 1.15,
   );
 
   static const sylve = HeroDef(
@@ -305,7 +307,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 950,
+    maxHp: 1000,
     speed: 228,
     vision: 410,
     passive: PassiveDef(
@@ -346,7 +348,7 @@ class Heroes {
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
-    maxHp: 1550,
+    maxHp: 1500,
     speed: 190,
     vision: 400,
     passive: PassiveDef(
@@ -373,14 +375,14 @@ class Heroes {
     difficulty: 1,
     maxMana: 80,
     manaRegen: 3.4,
-    damageReduction: 0.12,
+    damageReduction: 0.08,
   );
 
   static const kael = HeroDef(
     id: 'kael',
     name: 'Kael',
     title: 'Archer astral',
-    attackSpeedPerLevel: 0.04,
+    attackSpeedPerLevel: 0.05,
     damageType: DamageType.physical,
     armor: 22,
     mr: 28,
@@ -463,7 +465,7 @@ class Heroes {
     id: 'hakon',
     name: 'Hakon',
     title: 'Le Trappeur',
-    attackSpeedPerLevel: 0.035,
+    attackSpeedPerLevel: 0.045,
     damageType: DamageType.physical,
     armor: 24,
     mr: 28,
@@ -545,7 +547,7 @@ class Heroes {
     id: 'rikko',
     name: 'Rikko',
     title: "L'Artificier",
-    attackSpeedPerLevel: 0.04,
+    attackSpeedPerLevel: 0.05,
     damageType: DamageType.physical,
     armor: 26,
     mr: 28,
@@ -595,7 +597,7 @@ class Heroes {
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
-    maxHp: 980,
+    maxHp: 1050,
     speed: 200,
     vision: 410,
     passive: PassiveDef(
@@ -660,6 +662,7 @@ class Heroes {
     difficulty: 3,
     maxMana: 130,
     manaRegen: 5.0,
+    monsterDamage: 0.85,
   );
 
   static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx];

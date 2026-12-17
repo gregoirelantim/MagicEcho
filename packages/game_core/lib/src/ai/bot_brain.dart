@@ -181,13 +181,17 @@ class BotBrain {
       var need = 1.3 - 0.55 * aggression + (early ? 0.25 : 0) + (endgame ? 0.15 : 0);
       if (_engaged) need -= 0.35;
       final finish = eFrac < 0.25 && ed < 550 && _ratio > 0.55;
-      final hurt = hpFrac < 0.2 + 0.2 * (1 - aggression) && eFrac > hpFrac * 0.9;
+      // Good players back off earlier when a fight turns; beginners tunnel.
+      // Vhar with Refus de mourir up (or on) fights on instead of running.
+      final undying = me.undyingTimer > 0 ||
+          (me.hero.ultimate.mech == SpellMech.undying && me.ult >= 100 && me.cooldownLeft(3) <= 0);
+      final hurt = !undying && hpFrac < 0.14 + 0.2 * (1 - aggression) + 0.14 * skill && eFrac > hpFrac * 0.9;
       final wants = _ratio >= need && ed < (early ? 450 : 700);
       engage = !hurt &&
           (wants || finish || (hitByThem && _ratio >= need - 0.25) || (hitByThem && ed < 230 && _ratio > 0.6));
       // A melee hero that cannot catch its target lets it go.
       if (engage && !finish && _giveUpTimer > 0 && enemy.id == _giveUpId) engage = false;
-      flee = !engage && (hurt || hitByThem || (ed < 450 && _ratio < need - 0.3));
+      flee = !engage && (hurt || hitByThem || (ed < 450 && _ratio < need - 0.42 + 0.3 * skill));
     }
     _engaged = engage;
     _dodge(w, me, inp);
@@ -448,7 +452,10 @@ class BotBrain {
     // Keep fighting what we started unless very hurt.
     if (cur != null && !cur.returning && inZone(cur)) {
       final epicOk = !cur.def.epic || hpFrac > 0.3;
-      if (hpFrac > 0.25 && epicOk) return cur;
+      // Like a player, back off a camp that is winning the race (skilled
+      // bots read it sooner); the monster leashes back.
+      final losing = hpFrac < 0.3 + 0.2 * skill && cur.hp / cur.maxHp > hpFrac * (1.8 - 0.6 * skill);
+      if (hpFrac > 0.25 && epicOk && !losing) return cur;
     }
     _preyId = -1;
     if (hpFrac < 0.5) return null;
@@ -598,12 +605,25 @@ class BotBrain {
       _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
       return;
     }
-    // Step out of a pending enemy blast / rain (skilled bots react faster).
+    // Step out of a pending enemy blast / rain (skilled bots react faster),
+    // and walk out of a burning rain or trail like a player would (reaction
+    // about 0.2 to 0.6 s).
     for (final a in w.areas) {
-      if (a.team == me.team || a.delay <= 0) continue;
+      if (a.team == me.team) continue;
       final ad = dist(me.x, me.y, a.x, a.y);
-      if (ad < a.radius + me.radius + 10 && a.delay < a.def.delay - (0.4 - 0.2 * skill) && rng.nextDouble() < 0.2 + skill * 0.5) {
+      if (ad >= a.radius + me.radius + 10) continue;
+      final pending = a.delay > 0 && a.delay < a.def.delay - (0.4 - 0.2 * skill) && rng.nextDouble() < 0.2 + skill * 0.5;
+      final burning = a.delay <= 0 &&
+          (a.kind == AreaKind.rain || a.kind == AreaKind.trail) &&
+          a.remaining > 0.4 &&
+          rng.nextDouble() < 0.06 + 0.2 * skill;
+      if (pending || burning) {
         final ox = (me.x - a.x) / math.max(ad, 1), oy = (me.y - a.y) / math.max(ad, 1);
+        if (burning) {
+          _dodgeX = ox == 0 && oy == 0 ? 1 : ox;
+          _dodgeY = oy;
+          _dodgeTimer = math.min(0.8, (a.radius + me.radius + 20 - ad) / math.max(1, me.moveSpeed()));
+        }
         _moveDir(w, me, inp, ox == 0 && oy == 0 ? 1 : ox, oy);
         _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
         return;

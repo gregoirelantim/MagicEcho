@@ -329,7 +329,7 @@ class ShopItems {
       ad: 20,
       speed: 0.05,
       range: 0.2,
-      crit: 0.15,
+      crit: 0.2,
       attackSpeed: 0.2,
       color: 0xFF5CF2C8,
       glyph: ItemGlyph.lens);

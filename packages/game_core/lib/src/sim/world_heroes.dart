@@ -114,12 +114,13 @@ extension WorldHeroes on World {
           if (!inCone(p.x, p.y, c.angle, spell.angle, range, t.x, t.y, t.radius)) continue;
           _hit(p, t, spell, spell.damage * mul);
           _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+          if (spell == Spells.chainSweep && p.has(Items.sigMorga)) _applyEffect(p, t, StatusEffect.slow, 0.4, 1.5);
           if (spell.knock > 0) {
             final d = dist(p.x, p.y, t.x, t.y);
             final a = d < 4 ? c.angle : math.atan2(t.y - p.y, t.x - p.x);
             this._knock(t, math.cos(a), math.sin(a), spell.knock, 0.3);
           }
-          heal += spell.healPerHit;
+          heal += spell.healPerHit * (spell == Spells.whirlwind && p.has(Items.sigVhar) ? 2 : 1);
           events.add(GameEvent(EventType.hit, a: t.id, x: t.x, y: t.y, extra: spell.index));
         }
         if (heal > 0) _heal(p, heal);
@@ -180,8 +181,6 @@ extension WorldHeroes on World {
   double _projDamage(Player owner, Projectile pr) {
     var dmg = pr.damage;
     final def = pr.def;
-    final ps = owner.hero.passive;
-    if (pr.bounced > 0 && ps.kind == PassiveKind.ricochet && def.index == owner.hero.basic.index) dmg *= 1 + ps.b;
     if (def.falloff > 0) dmg *= math.pow(1 - def.falloff, pr.hits.length).toDouble();
     return dmg;
   }
@@ -556,19 +555,21 @@ extension WorldHeroes on World {
     events.add(GameEvent(EventType.trapTrigger,
         a: victim?.id ?? -1, b: owner.id, x: a.x, y: a.y, value: s.blastRadius > 0 ? s.blastRadius : a.radius));
     final monMul = hunter ? 2.0 : 1.0;
+    // Mâchoires d'acier (Hakon's signature): longer roots.
+    final hold = s.effectDuration + (s.effect == StatusEffect.root && owner.has(Items.sigHakon) ? 0.4 : 0);
     if (s.blastRadius > 0) {
       events.add(GameEvent(EventType.explosion, x: a.x, y: a.y, value: s.blastRadius, extra: a.spell));
       for (final t in players) {
         if (!t.active || t.team == a.team) continue;
         if (dist2(a.x, a.y, t.x, t.y) > sqr(s.blastRadius + t.radius)) continue;
         _hit(owner, t, s, a.damage);
-        _applyEffect(owner, t, s.effect, s.effectPower, s.effectDuration);
+        _applyEffect(owner, t, s.effect, s.effectPower, hold);
         t.teamReveal[owner.team] = 3;
       }
       if (owner.alive) this._monstersCircle(owner, a.x, a.y, s.blastRadius, a.damage * monMul, s);
     } else if (victim != null) {
       _hit(owner, victim, s, a.damage);
-      _applyEffect(owner, victim, s.effect, s.effectPower, s.effectDuration);
+      _applyEffect(owner, victim, s.effect, s.effectPower, hold);
       victim.teamReveal[owner.team] = 3;
     } else if (beast != null && owner.alive) {
       this._hitMonster(owner, beast, a.damage * monMul, s);

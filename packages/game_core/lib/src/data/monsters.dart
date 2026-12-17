@@ -68,7 +68,7 @@ class Monsters {
       speed: 190,
       radius: 36,
       xp: 48,
-      gold: 18,
+      gold: 21,
       orbs: 1);
   static const alpha = MonsterDef(
       id: 'alpha',
@@ -80,7 +80,7 @@ class Monsters {
       speed: 190,
       radius: 46,
       xp: 105,
-      gold: 40,
+      gold: 46,
       orbs: 2,
       lootTier: 1);
   static const golem = MonsterDef(
@@ -93,7 +93,7 @@ class Monsters {
       speed: 130,
       radius: 56,
       xp: 165,
-      gold: 60,
+      gold: 69,
       orbs: 3,
       lootTier: 1);
   static const wisp = MonsterDef(
@@ -107,7 +107,7 @@ class Monsters {
       radius: 32,
       attack: MonsterAttack.ranged,
       xp: 45,
-      gold: 16,
+      gold: 18,
       orbs: 1);
   static const colossus = MonsterDef(
       id: 'colossus',

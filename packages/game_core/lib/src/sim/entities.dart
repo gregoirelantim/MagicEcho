@@ -78,6 +78,10 @@ class Player {
   /// Ultimate charge 0..100.
   double ult = 0;
 
+  /// Tick of the last hero hit that charged the ultimate (server only): an
+  /// area spell hitting several heroes at once charges half on the others.
+  int ultChargeTick = -1;
+
   /// Spell granted by an echo orb (one use), -1 = none.
   int echoSpell = -1;
 
@@ -505,7 +509,8 @@ class Player {
   double cooldownFor(int slot, SpellDef spell) {
     if (slot == 0) return 1 / attacksPerSecond(spell);
     if (!isSpell(slot)) return spell.cooldown;
-    final base = spell.cooldown * (1 - Levels.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
+    var base = spell.cooldown * (1 - Levels.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
+    if (spell == Spells.transposition && has(Items.sigNyx)) base = math.max(1, base - 4);
     return base * 100 / (100 + abilityHaste);
   }
 

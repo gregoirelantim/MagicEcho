@@ -90,6 +90,17 @@ class Agg {
 // --------------------------------------------------------------------- match
 
 const _skills = [0.4, 0.65, 0.9];
+
+/// Damage sources that are not spells (negative indexes in World._damage).
+String _srcName(int sp) => switch (sp) {
+      -1 => 'zone',
+      -2 => 'brûlure (passif)',
+      -3 => 'passif / cristal',
+      -4 => 'immolation',
+      -5 => 'épines',
+      -6 => 'brûlure de sort',
+      _ => 'other$sp',
+    };
 final _heroNames = [for (final hd in Heroes.all) hd.name];
 
 class _Fight {
@@ -150,6 +161,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
   final casts = List.generate(n, (_) => <int, int>{});
   final itemTimes = List.generate(n, (_) => <double>[]);
   final engageStart = List<double>.filled(n, -1), lastHeroHit = List<double>.filled(n, -100);
+  final engageFull = List<bool>.filled(n, false);
   final recent = List.generate(n, (_) => <(double, double, int)>[]); // (time, amount, cat 0 hero 1 monster 2 zone 3 fountain)
   final levelAt = List.generate(n, (_) => <int>[]);
   final completedAt = List.generate(n, (_) => <int>[]);
@@ -221,7 +233,11 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
               lastCombat[id] = t;
               quietStart[id] = t;
             }
-            if (t - lastHeroHit[a] > 4) engageStart[a] = t;
+            if (t - lastHeroHit[a] > 4) {
+              engageStart[a] = t;
+              final pa = w.players[a];
+              engageFull[a] = pa.hp + e.value >= pa.maxHp * 0.8;
+            }
             lastHeroHit[a] = t;
             final mi = (t / 60).floor();
             minuteDmg[mi] = (minuteDmg[mi] ?? 0) + e.value;
@@ -304,6 +320,10 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
               A.hist('$M.h.ttk', (ttk * 2).round() / 2);
               A.add('$M.heroTtkVictim.${_heroNames[hero[v]]}', ttk);
               A.add('$M.heroTtkKiller.${_heroNames[hero[k]]}', ttk);
+              if (engageFull[v]) {
+                A.add('$M.ttkFull', ttk);
+                A.hist('$M.h.ttkFull', (ttk * 2).round() / 2);
+              }
             }
             A.add('$M.burst3s', burst / w.players[v].maxHp);
             A.hist('$M.h.burst3s', (burst / w.players[v].maxHp * 10).round() / 10);
@@ -411,6 +431,9 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
     both('build.$hn.${buildName[i]}.place', pn);
     both('build.$hn.${buildName[i]}.win', won ? 1 : 0);
     final mins = math.max(1.0, aliveT[i] / 60);
+    both('skill.${skillOf[i]}.kills', kills[i]);
+    both('skill.${skillOf[i]}.deaths', deaths[i]);
+    both('skill.${skillOf[i]}.dmgMin', dmgHero[i] / mins);
     final hs = '$M.hero.$hn';
     A.add('$hs.kills', kills[i]);
     A.add('$hs.deaths', deaths[i]);
@@ -459,12 +482,12 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
     A.add('$M.drakeBuffs.$dk.win', won ? 1 : 0);
     // damage by spell
     spellDmg[i].forEach((sp, v) {
-      final name = sp >= 0 && sp < Spells.all.length ? Spells.all[sp].name : 'other$sp';
+      final name = sp >= 0 && sp < Spells.all.length ? Spells.all[sp].name : _srcName(sp);
       A.add('$M.spell.$hn.$name', v);
       A.add('all.spellDmg.$hn.$name', v);
     });
     casts[i].forEach((sp, c) {
-      final name = sp >= 0 && sp < Spells.all.length ? Spells.all[sp].name : 'other$sp';
+      final name = sp >= 0 && sp < Spells.all.length ? Spells.all[sp].name : _srcName(sp);
       A.add('all.casts.$hn.$name', c);
     });
     A.add('all.spellDmgTotal.$hn', dmgHero[i]);
@@ -593,7 +616,7 @@ String report(Agg a) {
     b.writeln('- kills/game ${_f(a.mean('$M.kills'))}, first blood ${_f(a.mean('$M.firstBlood'))} s, first combat per player ${_f(a.mean('$M.firstCombat'))} s');
     b.writeln('- real fights/game ${_f(a.mean('$M.fights'))} (contacts incl. pokes ${_f(a.mean('$M.contacts'))}); fight length mean ${_f(a.mean('$M.fight.dur'))} s, median ${_f(a.q('$M.h.fightDur', .5))} s, p90 ${_f(a.q('$M.h.fightDur', .9))} s');
     b.writeln('- per fight: heroes ${_f(a.mean('$M.fight.size'), 2)}, teams ${_f(a.mean('$M.fight.teams'), 2)}, kills ${_f(a.mean('$M.fight.kills'), 2)}, ends with a kill ${_pc(a.mean('$M.fight.killRate'))}, third-party ${_pc(a.mean('$M.fight.thirdParty'))}, damage dealt / avg max HP ${_f(a.mean('$M.fight.dmgPerHp'), 2)}');
-    b.writeln('- time to kill (first hero hit of the engagement -> death): mean ${_f(a.mean('$M.ttk'))} s, p10 ${_f(a.q('$M.h.ttk', .1))}, median ${_f(a.q('$M.h.ttk', .5))}, p90 ${_f(a.q('$M.h.ttk', .9))}; damage taken in the last 3 s / max HP: median ${_f(a.q('$M.h.burst3s', .5), 2)}');
+    b.writeln('- time to kill (first hero hit of the engagement -> death): mean ${_f(a.mean('$M.ttk'))} s, p10 ${_f(a.q('$M.h.ttk', .1))}, median ${_f(a.q('$M.h.ttk', .5))}, p90 ${_f(a.q('$M.h.ttk', .9))}; damage taken in the last 3 s / max HP: median ${_f(a.q('$M.h.burst3s', .5), 2)}; from >=80 % HP: mean ${_f(a.mean('$M.ttkFull'))} s, median ${_f(a.q('$M.h.ttkFull', .5))} (n ${a.n('$M.ttkFull').toInt()})');
     b.writeln('- time share (alive): in combat ${_pc(a.mean('$M.combatShare'))}, farming ${_pc(a.mean('$M.farmShare'))}; longest quiet stretch per player mean ${_f(a.mean('$M.maxQuiet'))} s (median ${_f(a.q('$M.h.maxQuiet', .5))}, p90 ${_f(a.q('$M.h.maxQuiet', .9))})');
     final dc = ['hero', 'monster', 'zone', 'fountain'];
     final dct = dc.fold<double>(0, (s, c) => s + a.sum('$M.deathCause.$c'));
@@ -607,7 +630,7 @@ String report(Agg a) {
     b.writeln('- drakes/game ${_f(a.mean('$M.drakes'), 2)}, colossus ${_f(a.mean('$M.colossus'), 2)}; alive at final deaths ${_f(a.mean('$M.aliveAtFinal'))}, final phase ${_f(a.mean('$M.finalPhaseLen'))} s');
     b.writeln('- snowball: gold-leading team at 5:00 wins ${_pc(a.mean('$M.snow.leader5Wins'))}, at 8:00 ${_pc(a.mean('$M.snow.leader8Wins'))}; drake 1/2/3 team wins ${_pc(a.mean('$M.snow.drake1TeamWins'))} / ${_pc(a.mean('$M.snow.drake2TeamWins'))} / ${_pc(a.mean('$M.snow.drake3TeamWins'))}');
     b.writeln('- drake buffs held at the end -> placement: ${[for (var k = 0; k <= 3; k++) '$k: ${_f(a.mean('$M.drakeBuffs.$k.place'), 3)} (win ${_pc(a.mean('$M.drakeBuffs.$k.win'))}, n ${a.n('$M.drakeBuffs.$k.place').toInt()})'].join('; ')}');
-    b.writeln('- skill -> placement: ${[for (final s in _skills) '$s: ${_f(a.mean('$M.skill.$s.place'), 3)} (win ${_pc(a.mean('$M.skill.$s.win'))})'].join(', ')}');
+    b.writeln('- skill -> placement: ${[for (final s in _skills) '$s: ${_f(a.mean('$M.skill.$s.place'), 3)} (win ${_pc(a.mean('$M.skill.$s.win'))}, K/D ${_f(a.sum('$M.skill.$s.kills') / math.max(1, a.sum('$M.skill.$s.deaths')), 2)}, dmg/min ${_f(a.mean('$M.skill.$s.dmgMin'), 0)})'].join(', ')}');
     b.write('- timeline (per minute: hero damage / kills): ');
     b.writeln([for (var mi = 0; a.n('$M.tl.$mi.dmg') > 0; mi++) '$mi:${_f(a.mean('$M.tl.$mi.dmg') / 1000, 1)}k/${_f(a.mean('$M.tl.$mi.kills'))}'].join(' '));
     b.writeln();

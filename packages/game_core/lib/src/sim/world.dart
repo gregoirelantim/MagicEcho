@@ -826,7 +826,7 @@ class World implements CastSink {
       speed: GameConfig.guidedSpeed,
       radius: pr.radius,
       remaining: ps.c + 200,
-      damage: pr.damage * ps.b,
+      damage: pr.damage * (ps.b + (owner.has(Items.sigRikko) ? 0.3 : 0)),
       castSeq: pr.castSeq,
       pierce: false,
       maxHits: 1,
@@ -2123,7 +2123,11 @@ class World implements CastSink {
       src.damageDealt += amt;
       // The ultimate's own damage does not charge it again (AoE ultimates
       // would refill themselves in a teamfight).
-      if (spellIdx != src.hero.ultimate.index) src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt);
+      if (spellIdx != src.hero.ultimate.index) {
+        final share = src.ultChargeTick == tick ? 0.5 : 1.0;
+        src.ultChargeTick = tick;
+        src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * share);
+      }
       src.combatTimer = GameConfig.outOfCombatDelay;
       t.lastHitBy = src.id;
       t.lastHitByTime = time;

@@ -136,11 +136,13 @@ class GameConfig {
     // respawns, drakes at 5:00 and 9:00), then the battle royale endgame
     // closes the zone by ~15:30 (third drake at 13:00 near the centre).
     ZonePhase(510, 70, 0.60, 15),
-    ZonePhase(35, 55, 0.40, 30),
-    ZonePhase(30, 50, 0.25, 50),
-    ZonePhase(25, 45, 0.13, 80),
-    ZonePhase(20, 40, 0.05, 120),
-    ZonePhase(15, 35, 0.0, 200),
+    // After the respawn cutoff the zone closes fast: no dead minutes between
+    // the last few survivors.
+    ZonePhase(20, 45, 0.40, 30),
+    ZonePhase(15, 40, 0.25, 50),
+    ZonePhase(12, 35, 0.13, 80),
+    ZonePhase(10, 30, 0.05, 120),
+    ZonePhase(8, 25, 0.0, 200),
   ];
 
   /// Start of the mid game (first drake: kills pay more) and late game (bases
@@ -348,7 +350,7 @@ class GameConfig {
   /// all teammates still in the match, wherever they are. Each member gets
   /// this fraction of the base amount (index = members still in the match),
   /// so the team earns more in total than a solo player (1.3x in duo).
-  static const List<double> teamXpShare = [1, 1, 0.65, 0.5, 0.42];
+  static const List<double> teamXpShare = [1, 1, 0.62, 0.46, 0.36];
 
   // Orbs → augment choices
   static const int orbsFirstChoice = 3;
