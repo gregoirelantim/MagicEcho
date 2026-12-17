@@ -723,7 +723,7 @@ class Spells {
     id: 'shadow_trap',
     name: "Piège d'ombre",
     description:
-        'Pose un piège invisible (2 max). Il immobilise 1,2 s, inflige 110 dégâts '
+        'Pose un piège invisible (2 max). Il immobilise 1,2 s, inflige 122 dégâts '
         'et révèle la cible 3 s.',
     kind: SpellKind.trap,
     aim: AimShape.circle,
@@ -733,7 +733,7 @@ class Spells {
     radius: 52,
     delay: 0.8,
     duration: 45,
-    damage: 130,
+    damage: 122,
     effect: StatusEffect.root,
     effectDuration: 1.2,
     count: 2,
@@ -825,7 +825,7 @@ class Spells {
     mana: 25,
     range: 225,
     angle: 80 * math.pi / 180,
-    damage: 100,
+    damage: 95,
     effect: StatusEffect.slow,
     effectPower: 0.4,
     effectDuration: 1.5,
