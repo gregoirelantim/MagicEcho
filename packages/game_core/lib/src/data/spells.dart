@@ -620,8 +620,8 @@ class Spells {
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 1.15,
-    range: 340,
-    damage: 108,
+    range: 310,
+    damage: 104,
     radius: 10,
     speed: 1280,
   );

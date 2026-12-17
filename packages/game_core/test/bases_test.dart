@@ -163,17 +163,18 @@ void main() {
     expect(a.channel, Channel.none);
   });
 
-  test('drake spawns at 5:00, 9:00 and 13:00, stronger each time, with a growing bonus', () {
+  test('drake spawns at its three fixed times, stronger each time, with a growing bonus', () {
     final w = setup(jungle: true);
     final a = w.players[0];
     events.clear();
     Monster? drake() => w.monsters.where((m) => m.def == Monsters.wyrm).firstOrNull;
-    while (w.time < 299) {
+    final dt = GameConfig.drakeTimes;
+    while (w.time < dt[0] - 1) {
       tick(w);
     }
     expect(drake(), isNull);
     expect(events.any((e) => e.type == EventType.drakeSoon && e.value == 1), isTrue);
-    while (w.time < 301) {
+    while (w.time < dt[0] + 1) {
       tick(w);
     }
     final d1 = drake()!;
@@ -197,11 +198,11 @@ void main() {
     expect(a.drakeTier, 1); // tier 1 bonus bit
     expect(a.hasDrake, isTrue);
     expect(events.any((e) => e.type == EventType.epicKilled && e.x2 == 1), isTrue);
-    expect(w.epicTimerView(0), greaterThan(200)); // next one at 9:00
+    expect(w.epicTimerView(0), greaterThan(dt[1] - dt[0] - 40)); // next one
 
     // Send A home so it does not fight the next drakes.
     w.debugTeleport(a, w.map.bases[0].x, w.map.bases[0].y);
-    while (w.time < 541) {
+    while (w.time < dt[1] + 1) {
       tick(w);
     }
     final d2 = drake()!;
@@ -209,8 +210,8 @@ void main() {
     expect(d2.maxHp, greaterThan(hp1 * 1.6));
     expect(d2.damage, greaterThan(dmg1 * 1.3));
     final hp2 = d2.maxHp;
-    // Uncontested: the 9:00 drake evolves in place at 13:00.
-    while (w.time < 781) {
+    // Uncontested: the second drake evolves in place at the third time.
+    while (w.time < dt[2] + 1) {
       tick(w);
     }
     final d3 = drake()!;
@@ -220,7 +221,7 @@ void main() {
     print('drake max HP (solo): ${hp1.round()} / ${hp2.round()} / ${d3.maxHp.round()}, '
         'damage ${dmg1.round()} / ${d3.damage.round()}');
     expect(events.where((e) => e.type == EventType.epicSpawn && e.extra == 1).map((e) => e.value).toList(), [1, 2, 3]);
-    while (w.time < 900) {
+    while (w.time < dt[2] + 120) {
       tick(w);
     }
     expect(w.monsters.where((m) => m.def == Monsters.wyrm).length, 1); // no 4th spawn
@@ -266,7 +267,7 @@ void main() {
       w.beginTick();
       w.update();
     }
-    while (w.time < 301) {
+    while (w.time < GameConfig.drakeTimes[0] + 1) {
       tick(w);
     }
     final drake = w.monsters.firstWhere((m) => m.def == Monsters.wyrm);

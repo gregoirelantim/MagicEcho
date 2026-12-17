@@ -132,10 +132,10 @@ class GameConfig {
   static const double zoneInitialFraction = 0.74;
 
   static const List<ZonePhase> zonePhases = [
-    // MOBA phase first: the map stays full size until 8:30 (bases, recall,
-    // respawns, drakes at 5:00 and 9:00), then the battle royale endgame
-    // closes the zone by ~15:30 (third drake at 13:00 near the centre).
-    ZonePhase(510, 70, 0.60, 15),
+    // MOBA phase first: the map stays full size until 7:00 (bases, recall,
+    // respawns, drakes at 4:00 and 7:30), then the battle royale endgame
+    // closes the zone fast (third drake at 10:30 near the centre).
+    ZonePhase(420, 60, 0.60, 15),
     // After the respawn cutoff the zone closes fast: no dead minutes between
     // the last few survivors.
     ZonePhase(20, 45, 0.40, 30),
@@ -147,7 +147,7 @@ class GameConfig {
 
   /// Start of the mid game (first drake: kills pay more) and late game (bases
   /// off, final deaths), seconds (x the mode pace in game).
-  static const double midGameStart = 300;
+  static const double midGameStart = 240;
   static const double lateGameStart = respawnCutoff;
 
   // ---- bases (MOBA phase, until [respawnCutoff]): one per team on a ring
@@ -171,7 +171,7 @@ class GameConfig {
 
   // ---- drake (map centre): fixed spawns, each one stronger with a bigger
   // team bonus. An uncontested drake evolves in place at the next time.
-  static const List<double> drakeTimes = [300, 540, 780];
+  static const List<double> drakeTimes = [240, 450, 630];
   static const List<double> drakeHpMul = [1.0, 1.45, 2.0];
   static const List<double> drakeDamageMul = [1.0, 1.2, 1.4];
 
@@ -275,7 +275,7 @@ class GameConfig {
 
   /// First spawn time of each epic lair type (colossus, drake) and the
   /// colossus respawn delay (the drake follows [drakeTimes]).
-  static const List<double> epicFirstSpawn = [390, 300];
+  static const List<double> epicFirstSpawn = [330, 240];
 
   /// Brann's Rempart: share of the damage taken sent back to the attacking
   /// hero, and his slow while it is up.
@@ -294,9 +294,9 @@ class GameConfig {
   // [respawnDelay]; from then on deaths are final (battle royale endgame).
   static const double respawnDelay = 3;
 
-  /// Match time (s) after which nobody respawns (x the mode pace: 4:30 in
+  /// Match time (s) after which nobody respawns (x the mode pace: 3:45 in
   /// quick games).
-  static const double respawnCutoff = 540;
+  static const double respawnCutoff = 450;
 
   /// HP share on respawn (cooldowns are kept).
   static const double respawnHp = 0.75;

@@ -198,7 +198,7 @@ class Monsters {
     'Bonus d\'équipe selon le drake (voir ci-dessous).',
   ];
 
-  /// Drake tiers (spawns at 5:00, 9:00, 13:00): name and team bonus.
+  /// Drake tiers (spawns at 4:00, 7:30, 10:30): name and team bonus.
   static const List<String> drakeNames = ['Drake des brumes', 'Drake ancien', 'Drake primordial'];
   static const List<String> drakeBuffNames = ['Souffle du drake', 'Fureur du drake', 'Âme du drake'];
   static const List<String> drakeBuffDescriptions = [

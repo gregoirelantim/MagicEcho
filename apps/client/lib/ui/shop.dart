@@ -697,7 +697,7 @@ class _ShopPanelState extends State<ShopPanel> {
   }
 }
 
-/// Lobby: edit a hero's build (5 completed items, in order).
+/// Lobby: edit a hero's build ([ShopItems.slots] completed items, in order).
 class BuildEditor extends StatefulWidget {
   final int hero;
   final double u;

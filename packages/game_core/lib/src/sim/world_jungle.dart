@@ -77,7 +77,7 @@ extension _Jungle on World {
     // Bosses: tuned for squads; solo fights get a lighter one.
     final teamScale = switch (mode.teamSize) { 1 => 0.62, 2 => 0.78, _ => 1.0 };
     if (isDrakeLair(lair)) {
-      // Fixed schedule (5:00, 9:00, 13:00): each drake is stronger; one
+      // Fixed schedule (4:00, 7:30, 10:30): each drake is stronger; one
       // still alive evolves in place.
       final tier = ++drakeSpawns;
       _drakeWarned = false;

@@ -660,7 +660,7 @@ class MatchController extends ChangeNotifier {
   final List<int> pickerIds = [];
 
   /// Max enemy portraits on the picker.
-  static const int pickerMax = 4;
+  static const int pickerMax = 6;
 
   void _refreshPicker(HeldButton? att) {
     if (att == null) {
@@ -677,7 +677,7 @@ class MatchController extends ChangeNotifier {
     }
     if (pickerIds.length >= pickerMax) return;
     final mx = session.selfX, my = session.selfY;
-    final range = math.max(900.0, _reachFor(0) * 1.6);
+    final range = lockRange;
     final fresh = [
       for (final t in _enemies(heroesOnly: true))
         if (!pickerIds.contains(t.id) && dist(mx, my, t.x, t.y) <= range) t
@@ -688,6 +688,33 @@ class MatchController extends ChangeNotifier {
     for (final t in add) {
       pickerIds.add(t.id);
     }
+  }
+
+  /// Lock-on range of the attack-button slide.
+  double get lockRange => math.max(900.0, _reachFor(0) * 1.6);
+
+  /// Wild Rift lock-on: the enemy hero in the direction the attack button
+  /// is slid ([dx], [dy] screen = world axes), -1 if none within ~55°.
+  int lockCandidateToward(double dx, double dy) {
+    final l = math.sqrt(dx * dx + dy * dy);
+    if (l < 1e-3) return -1;
+    final a = math.atan2(dy, dx);
+    final mx = session.selfX, my = session.selfY;
+    final range = lockRange;
+    var best = -1;
+    var bestScore = double.infinity;
+    for (final t in _enemies(heroesOnly: true)) {
+      final d = dist(mx, my, t.x, t.y);
+      if (d > range) continue;
+      final diff = d < 1 ? 0.0 : wrapAngle(math.atan2(t.y - my, t.x - mx) - a).abs();
+      if (diff > 0.96) continue;
+      final score = diff + d / range * 0.35;
+      if (score < bestScore) {
+        bestScore = score;
+        best = t.id;
+      }
+    }
+    return best;
   }
 
   /// Is [id] (picker entry) still a visible, living enemy?

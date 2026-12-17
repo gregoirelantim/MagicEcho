@@ -675,7 +675,7 @@ class ShopItems {
   static List<ShopItemDef> get completed => [for (final d in all) if (!d.component) d];
 
   /// Inventory size.
-  static const int slots = 5;
+  static const int slots = 6;
 
   /// Blink active.
   static const double blinkRange = 300;
@@ -700,64 +700,64 @@ class ShopItems {
   /// first one is the default; bots pick one per match.
   static const List<List<(String, List<String>)>> presets = [
     [ // Pyra
-      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind']),
-      ('Anti-tank', ['torment_staff', 'spring_staff', 'arch_crown', 'golem_heart', 'second_wind']),
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'second_wind']),
+      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind', 'torment_staff']),
+      ('Anti-tank', ['torment_staff', 'spring_staff', 'arch_crown', 'golem_heart', 'second_wind', 'golden_glass']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'second_wind', 'arch_crown']),
     ],
     [ // Glacius
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'runic_cuirass', 'second_wind']),
-      ('Explosif', ['arch_crown', 'grimoire', 'golden_glass', 'spring_staff', 'second_wind']),
-      ('Tenace', ['frost_scepter', 'colossus_aegis', 'golden_glass', 'runic_cuirass', 'torment_staff']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'runic_cuirass', 'second_wind', 'golem_heart']),
+      ('Explosif', ['arch_crown', 'grimoire', 'golden_glass', 'spring_staff', 'second_wind', 'torment_staff']),
+      ('Tenace', ['frost_scepter', 'colossus_aegis', 'golden_glass', 'runic_cuirass', 'torment_staff', 'golem_heart']),
     ],
     [ // Sylve
-      ('Hybride', ['rune_blade', 'frost_scepter', 'golem_heart', 'golden_glass', 'runic_cuirass']),
-      ('Soutien', ['spring_staff', 'golden_glass', 'frost_scepter', 'colossus_aegis', 'golem_heart']),
-      ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'golem_heart', 'runic_cuirass']),
+      ('Hybride', ['rune_blade', 'frost_scepter', 'golem_heart', 'golden_glass', 'runic_cuirass', 'second_wind']),
+      ('Soutien', ['spring_staff', 'golden_glass', 'frost_scepter', 'colossus_aegis', 'golem_heart', 'runic_cuirass']),
+      ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'golem_heart', 'runic_cuirass', 'storm_boots']),
     ],
     [ // Umbra
-      ('Explosif', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind']),
-      ('Traque', ['twilight_blade', 'stalker_veil', 'storm_boots', 'leech_blade', 'colossus_aegis']),
-      ('Mixte', ['night_fang', 'twilight_blade', 'stalker_veil', 'storm_boots', 'second_wind']),
+      ('Explosif', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind', 'stalker_veil']),
+      ('Traque', ['twilight_blade', 'stalker_veil', 'storm_boots', 'leech_blade', 'colossus_aegis', 'night_fang']),
+      ('Mixte', ['night_fang', 'twilight_blade', 'stalker_veil', 'storm_boots', 'second_wind', 'leech_blade']),
     ],
     [ // Brann
-      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'golden_glass']),
-      ('Anti-tireurs', ['thorn_mail', 'runic_cuirass', 'golem_heart', 'storm_boots', 'watcher_cloak']),
-      ('Anti-assassins', ['colossus_aegis', 'runic_cuirass', 'golem_heart', 'frost_scepter', 'storm_boots']),
+      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'golden_glass', 'thorn_mail']),
+      ('Anti-tireurs', ['thorn_mail', 'runic_cuirass', 'golem_heart', 'storm_boots', 'watcher_cloak', 'colossus_aegis']),
+      ('Anti-assassins', ['colossus_aegis', 'runic_cuirass', 'golem_heart', 'frost_scepter', 'storm_boots', 'second_wind']),
     ],
     [ // Kael
-      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'leech_blade', 'blink_shard']),
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
-      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'leech_blade', 'blink_shard']),
+      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'leech_blade', 'blink_shard', 'second_wind']),
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind', 'dawn_edge']),
+      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'leech_blade', 'blink_shard', 'lynx_lens']),
     ],
     [ // Vesper
-      ('Embuscade', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind']),
-      ('Traque', ['twilight_blade', 'stalker_veil', 'rune_blade', 'storm_boots', 'second_wind']),
-      ('Critique', ['dawn_edge', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind']),
+      ('Embuscade', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind', 'stalker_veil']),
+      ('Traque', ['twilight_blade', 'stalker_veil', 'rune_blade', 'storm_boots', 'second_wind', 'night_fang']),
+      ('Critique', ['dawn_edge', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind', 'storm_boots']),
     ],
     [ // Hakon
-      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'hunter_trophy', 'golem_heart']),
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
-      ('Rafales', ['gale_bow', 'dawn_edge', 'storm_bow', 'leech_blade', 'blink_shard']),
+      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'hunter_trophy', 'golem_heart', 'leech_blade']),
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind', 'golem_heart']),
+      ('Rafales', ['gale_bow', 'dawn_edge', 'storm_bow', 'leech_blade', 'blink_shard', 'second_wind']),
     ],
     [ // Morga
-      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind']),
-      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind']),
-      ('Anti-assassins', ['colossus_aegis', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots']),
+      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind', 'colossus_aegis']),
+      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind', 'watcher_cloak']),
+      ('Anti-assassins', ['colossus_aegis', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots', 'thorn_mail']),
     ],
     [ // Rikko
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'storm_boots', 'blink_shard']),
-      ('Rafales', ['gale_bow', 'storm_bow', 'leech_blade', 'storm_boots', 'second_wind']),
-      ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'golem_heart', 'second_wind']),
+      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'storm_boots', 'blink_shard', 'leech_blade']),
+      ('Rafales', ['gale_bow', 'storm_bow', 'leech_blade', 'storm_boots', 'second_wind', 'dawn_edge']),
+      ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'golem_heart', 'second_wind', 'storm_boots']),
     ],
     [ // Vhar
-      ('Explosif', ['night_fang', 'leech_blade', 'twilight_blade', 'storm_boots', 'second_wind']),
-      ('Combattant', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots']),
-      ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'golem_heart', 'storm_boots']),
+      ('Explosif', ['night_fang', 'leech_blade', 'twilight_blade', 'storm_boots', 'second_wind', 'colossus_aegis']),
+      ('Combattant', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots', 'golem_heart']),
+      ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'golem_heart', 'storm_boots', 'leech_blade']),
     ],
     [ // Nyx
-      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind']),
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard']),
-      ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind']),
+      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind', 'torment_staff']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard', 'arch_crown']),
+      ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind', 'grimoire']),
     ],
   ];
 
@@ -771,7 +771,7 @@ class ShopItems {
     return [for (final id in ps[k % ps.length].$2) _index[id]!];
   }
 
-  static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind'];
+  static const List<String> fallbackBuild = ['grimoire', 'golem_heart', 'storm_boots', 'golden_glass', 'second_wind', 'runic_cuirass'];
 
   static List<int> defaultBuild(int hero) => presetBuild(hero, 0);
 

@@ -174,7 +174,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
   var fightCount = 0, realFights = 0, firstBlood = -1.0;
   final drakeTeam = <int>[];
   var colossusKills = 0;
-  final finalPhase = 540.0 * mode.pace;
+  final finalPhase = GameConfig.respawnCutoff * mode.pace;
   var aliveAtFinal = -1;
   final minuteDmg = <int, double>{}, minuteKills = <int, int>{};
   bool isPlayer(int id) => id >= 0 && id < n;

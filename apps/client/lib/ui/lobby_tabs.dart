@@ -1977,7 +1977,7 @@ final List<_GuideEntry> _guide = [
   _GuideEntry(
     'Or & boutique',
     "Tout s'achète avec l'or : créatures de la jungle, éliminations, coffres, tas d'or et un revenu passif. "
-        "Six composants se combinent en objets complets (5 emplacements). L'objet suivant de ton build s'affiche "
+        "Les composants se combinent en objets complets (${ShopItems.slots} emplacements). L'objet suivant de ton build s'affiche "
         "à gauche : touche-le pour l'acheter, hors combat (ou dans ta base). Le sac ouvre la boutique complète (achat, vente). "
         'Prépare ton build par héros dans l\'onglet BUILD.',
     const Color(0xFFFFD45C),

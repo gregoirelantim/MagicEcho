@@ -1835,6 +1835,19 @@ class WorldRenderer implements EventListener, CastSink {
   }
 
   void _drawTargets(Canvas canvas) {
+    // Lock-on (attack button held): every enemy hero that can be locked
+    // lights up; the one the button is slid toward gets the gold ring.
+    final att = c.input.attack;
+    if (att != null && att.pickOpen) {
+      _stroke
+        ..strokeWidth = 2
+        ..color = const Color(0x80FFD45C);
+      for (final id in c.pickerIds) {
+        if (id == c.selectingId || id == c.lockedId) continue;
+        final p = c.targetPos(id);
+        if (p != null) canvas.drawCircle(Offset(p.$1, p.$2), p.$3 + 10, _stroke);
+      }
+    }
     final lock = c.targetPos(c.lockedId);
     if (lock != null) _targetRing(canvas, lock, TeamColors.enemy, locked: true);
     final sel = c.selectingId >= 0 && c.selectingId != c.lockedId ? c.targetPos(c.selectingId) : null;
@@ -1895,12 +1908,25 @@ class WorldRenderer implements EventListener, CastSink {
     ..strokeCap = StrokeCap.round;
 
   void _drawAim(Canvas canvas) {
-    final aim = c.indicatorAim;
-    if (aim == null) return;
     final slot = c.input.heldSlot;
     final me = s.predicted;
-    final spell = me.spellFor(slot);
     final x = s.selfX, y = s.selfY;
+    if (slot == 0 && c.input.top?.slot == 0) {
+      // Wild Rift: holding attack shows only the attack range (the target
+      // gets its marker), never a skill-shot arrow.
+      final basic = me.spellFor(0);
+      final r = basic.range * me.rangeMul + (basic.kind == SpellKind.melee ? 20 : 0);
+      canvas.drawCircle(
+          Offset(x, y),
+          r,
+          _aimLine
+            ..color = const Color(0x598FE3FF)
+            ..strokeWidth = 1.6);
+      return;
+    }
+    final aim = c.indicatorAim;
+    if (aim == null) return;
+    final spell = me.spellFor(slot);
     final cancel = c.input.cancelHover;
     final range = spell.range * me.rangeMul;
     final (ax, ay) = aim;

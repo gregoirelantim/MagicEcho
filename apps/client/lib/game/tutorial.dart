@@ -58,8 +58,8 @@ class TutorialDirector {
         'Pose le pouce sur la moitié gauche de l\'écran et glisse pour te déplacer. Rejoins le cercle lumineux.',
         highlight: TutHighlight.joystick),
     TutStep('Attaquer',
-        'Un mannequin ennemi ! Touche le bouton d\'attaque : tes tirs visent tout seuls l\'ennemi le plus proche '
-        '(réglable). Fais-le glisser pour viser toi-même.',
+        'Un mannequin ennemi ! Touche ou maintiens le bouton d\'attaque : tu attaques tout seul l\'ennemi le plus proche '
+        'à portée (le cercle bleu), comme dans Wild Rift.',
         highlight: TutHighlight.attack),
     TutStep('Lancer un sort',
         'Fais glisser le bouton du sort pour viser, relâche pour lancer. Tes trois sorts coûtent du mana (barre bleue) et ont un délai en secondes. '
@@ -138,8 +138,9 @@ class TutorialDirector {
         'Touche-le, ou fais-le glisser pour viser.',
         highlight: TutHighlight.probe),
     TutStep('Verrouiller une cible',
-        'Maintiens le bouton d\'attaque sans bouger : les portraits des ennemis proches apparaissent autour. '
-        'Glisse sur l\'un d\'eux et relâche pour le verrouiller (anneau rouge). Touche sa pastille pour le libérer.',
+        'Maintiens le bouton d\'attaque : les ennemis proches s\'illuminent. Fais glisser le bouton vers l\'un d\'eux et relâche '
+        'pour le verrouiller (anneau rouge) : tes attaques et tes sorts lancés sans viser partent sur lui. '
+        'Touche sa pastille, à côté du bouton, pour le libérer.',
         highlight: TutHighlight.attack),
     TutStep('Esquiver un sort annoncé',
         'Quand un ennemi clignote, une ligne rouge au sol montre où part son sort. Sors de la ligne avant le tir. '

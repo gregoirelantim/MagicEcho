@@ -385,27 +385,14 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
         ..dragX = dx
         ..dragY = dy;
       if (h.slot == 0) {
-        final ids = c.pickerIds;
-        final n = math.min(l.pickSlots.length, ids.length + (c.lockedId >= 0 ? 1 : 0));
-        final picking = h.pickOpen && n > 0;
-        var hover = -1;
-        if (picking) {
-          var best = l.pickR + 10 * l.bu;
-          for (var k = 0; k < n; k++) {
-            final dd = (t.pos - l.pickSlots[k]).distance;
-            if (dd < best) {
-              best = dd;
-              hover = k < ids.length ? ids[k] : InputState.pickUnlock;
-            }
-          }
-        }
+        // Wild Rift lock-on: slide the attack button toward an enemy hero;
+        // the one in that direction lights up, releasing locks it.
+        if (dragged) h.pickOpen = true;
+        final hover = dragged ? c.lockCandidateToward(d.dx, d.dy) : -1;
         if (hover != h.pickHover && hover != -1) _haptic();
         h.pickHover = hover;
-        // With the picker open, the ring of portraits is for picking: manual
-        // aim starts beyond it. Otherwise any drag aims manually.
-        h.dragging = picking
-            ? dragged && hover == -1 && (t.pos - l.attack).distance > l.pickRing + l.pickR + 4 * l.bu
-            : h.dragging || dragged;
+        // A basic attack is never aimed (no skill-shot arrow).
+        h.dragging = false;
       } else {
         h
           ..dragging = h.dragging || dragged
@@ -503,7 +490,7 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     if (picked && !cancelled) {
       input
         ..lockRelease = true
-        ..lockCandidate = h.pickHover == InputState.pickUnlock ? -1 : h.pickHover;
+        ..lockCandidate = h.pickHover;
       _haptic(true);
     }
     // Long press without aiming: the ability card was shown, no cast.
@@ -958,84 +945,22 @@ class _ControlsPainter extends CustomPainter {
     canvas.drawLine(q + Offset(d, -d), q + Offset(-d, d), _stroke);
   }
 
-  /// Wild Rift target picker: while the attack button is held still, the
-  /// nearby enemies appear as portraits around it; slide onto one and
-  /// release to lock it, or onto the cross to unlock.
+  /// Wild Rift lock-on: while the attack button is slid toward an enemy
+  /// (highlighted in the world), its name shows over the button.
   void _picker(Canvas canvas) {
     final att = c.input.attack;
-    if (att == null || !att.pickOpen) return;
-    final ids = c.pickerIds;
-    final locked = c.lockedId >= 0;
-    final n = math.min(l.pickSlots.length, ids.length + (locked ? 1 : 0));
-    if (n == 0) return;
+    if (att == null || !att.pickOpen || att.pickHover < 0) return;
+    final e = c.session.entry(att.pickHover);
+    if (e == null) return;
     final bu = l.bu;
-    final grow = ((c.time - att.t0 - 0.18) / 0.12).clamp(0.0, 1.0);
-    // track behind the slots
-    final a0 = math.atan2(l.pickSlots[0].dy - l.attack.dy, l.pickSlots[0].dx - l.attack.dx);
-    final a1 = math.atan2(l.pickSlots[n - 1].dy - l.attack.dy, l.pickSlots[n - 1].dx - l.attack.dx);
-    var sweep = a1 - a0;
-    if (sweep > math.pi) sweep -= math.pi * 2;
-    if (sweep < -math.pi) sweep += math.pi * 2;
-    _stroke
-      ..strokeWidth = l.pickR * 2 + 8 * bu
-      ..strokeCap = StrokeCap.round
-      ..color = Color.fromRGBO(8, 10, 16, 0.55 * grow);
-    canvas.drawArc(Rect.fromCircle(center: l.attack, radius: l.pickRing), a0, sweep, false, _stroke);
-    _stroke.strokeCap = StrokeCap.butt;
-    String? hoverName;
-    Offset? hoverAt;
-    for (var k = 0; k < n; k++) {
-      final p = l.pickSlots[k];
-      if (k >= ids.length) {
-        // unlock cross
-        final hov = att.pickHover == InputState.pickUnlock;
-        final r = l.pickR * grow * (hov ? 1.25 : 1);
-        _fill.color = hov ? const Color(0xF0FF4D5E) : const Color(0xE6141820);
-        canvas.drawCircle(p, r, _fill);
-        _stroke
-          ..strokeWidth = 1.8 * bu
-          ..color = TeamColors.enemy;
-        canvas.drawCircle(p, r, _stroke);
-        _stroke
-          ..strokeWidth = 2.2 * bu
-          ..color = const Color(0xFFFFFFFF);
-        final d = r * 0.42;
-        canvas.drawLine(p + Offset(-d, -d), p + Offset(d, d), _stroke);
-        canvas.drawLine(p + Offset(d, -d), p + Offset(-d, d), _stroke);
-        if (hov) {
-          hoverName = 'DÉVERROUILLER';
-          hoverAt = p;
-        }
-        continue;
-      }
-      final id = ids[k];
-      final e = c.session.entry(id);
-      if (e == null) continue;
-      final hov = att.pickHover == id;
-      final isLocked = c.lockedId == id;
-      final r = l.pickR * grow * (hov ? 1.3 : 1);
-      PortraitCache.medallion(canvas, p, r, e.hero,
-          hov ? const Color(0xFFFFD45C) : (isLocked ? TeamColors.enemy : const Color(0xCCFFFFFF)),
-          ringWidth: (hov ? 2.6 : 1.8) * bu);
-      if (!c.targetVisible(id)) {
-        _fill.color = const Color(0xA0000000);
-        canvas.drawCircle(p, r, _fill);
-      }
-      if (hov) {
-        hoverName = e.name;
-        hoverAt = p;
-      }
-    }
-    if (hoverName != null && hoverAt != null) {
-      // name on a pill over the attack button (the thumb hides the slot)
-      final tp = _text.get(hoverName, 10 * bu, const Color(0xFFFFE9A8), weight: FontWeight.w900);
-      final at = l.attack - Offset(0, l.attackR * 0.5);
-      final pill = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: at, width: tp.width + 14 * bu, height: tp.height + 6 * bu), Radius.circular(8 * bu));
-      _fill.color = const Color(0xE6100A14);
-      canvas.drawRRect(pill, _fill);
-      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
-    }
+    // name on a pill over the attack button (the thumb hides the button)
+    final tp = _text.get(e.name, 10 * bu, const Color(0xFFFFE9A8), weight: FontWeight.w900);
+    final at = l.attack - Offset(0, l.attackR + 14 * bu);
+    final pill = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: at, width: tp.width + 14 * bu, height: tp.height + 6 * bu), Radius.circular(8 * bu));
+    _fill.color = const Color(0xE6100A14);
+    canvas.drawRRect(pill, _fill);
+    tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
   }
 
   static final Paint _ring = Paint()..style = PaintingStyle.stroke;
