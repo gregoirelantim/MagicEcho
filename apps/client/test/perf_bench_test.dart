@@ -18,7 +18,11 @@ class ProbeCanvas implements Canvas {
   final bool attribute;
   final bool stripBlur;
   final String? drop;
-  ProbeCanvas(this.inner, {this.attribute = false, this.stripBlur = false, this.drop});
+
+  /// Attribute only the rare expensive draws (blurs, saveLayers) to callers.
+  final bool attributeHeavy;
+  ProbeCanvas(this.inner, {this.attribute = false, this.stripBlur = false, this.drop, this.attributeHeavy = false});
+  int clipTotal = 0, saveTotal = 0;
 
   bool _skip() {
     if (drop == null) return false;
@@ -35,8 +39,8 @@ class ProbeCanvas implements Canvas {
   int total = 0, blurTotal = 0, layerTotal = 0, shaderTotal = 0, imageTotal = 0, textTotal = 0, pathTotal = 0;
 
   static final _frame = RegExp(r'#\d+\s+(\S+) \(package:magic_echo/([^:]+)');
-  String _who() {
-    if (!attribute) return '';
+  String _who({bool force = false}) {
+    if (!attribute && !force) return '';
     final st = StackTrace.current.toString().split('\n');
     for (final l in st) {
       final m = _frame.firstMatch(l);
@@ -70,6 +74,10 @@ class ProbeCanvas implements Canvas {
     if (p.maskFilter != null) {
       blurTotal++;
       if (attribute) blurs[w] = (blurs[w] ?? 0) + 1;
+      if (attributeHeavy && !attribute) {
+        final w2 = _who(force: true);
+        blurs[w2] = (blurs[w2] ?? 0) + 1;
+      }
       if (stripBlur) {
         return Paint()
           ..color = p.color
@@ -93,14 +101,17 @@ class ProbeCanvas implements Canvas {
 
   void _layer() {
     layerTotal++;
-    if (attribute) {
-      final w = _who();
+    if (attribute || attributeHeavy) {
+      final w = _who(force: true);
       layers[w] = (layers[w] ?? 0) + 1;
     }
   }
 
   @override
-  void save() => inner.save();
+  void save() {
+    saveTotal++;
+    inner.save();
+  }
   @override
   void saveLayer(Rect? bounds, Paint paint) {
     if (drop == null) _layer();
@@ -126,12 +137,23 @@ class ProbeCanvas implements Canvas {
   @override
   Float64List getTransform() => inner.getTransform();
   @override
-  void clipRect(Rect rect, {ui.ClipOp clipOp = ui.ClipOp.intersect, bool doAntiAlias = true}) =>
-      inner.clipRect(rect, clipOp: clipOp, doAntiAlias: doAntiAlias);
+  void clipRect(Rect rect, {ui.ClipOp clipOp = ui.ClipOp.intersect, bool doAntiAlias = true}) {
+    clipTotal++;
+    inner.clipRect(rect, clipOp: clipOp, doAntiAlias: doAntiAlias);
+  }
+
   @override
-  void clipRRect(RRect rrect, {bool doAntiAlias = true}) => inner.clipRRect(rrect, doAntiAlias: doAntiAlias);
+  void clipRRect(RRect rrect, {bool doAntiAlias = true}) {
+    clipTotal++;
+    inner.clipRRect(rrect, doAntiAlias: doAntiAlias);
+  }
+
   @override
-  void clipPath(Path path, {bool doAntiAlias = true}) => inner.clipPath(path, doAntiAlias: doAntiAlias);
+  void clipPath(Path path, {bool doAntiAlias = true}) {
+    clipTotal++;
+    inner.clipPath(path, doAntiAlias: doAntiAlias);
+  }
+
   @override
   Rect getLocalClipBounds() => inner.getLocalClipBounds();
   @override
@@ -293,6 +315,8 @@ void main() {
       r.update(1 / 60);
     }
 
+    r.render(Canvas(ui.PictureRecorder()), logical);
+    say('path detail atlas: ${r.env.detailAtlasInfo}');
     final upd = <int>[], rec = <int>[], hudT = <int>[], ras = <int>[], rasNoBlur = <int>[];
     final sw = Stopwatch();
     ProbeCanvas? probe;

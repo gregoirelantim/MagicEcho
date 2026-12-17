@@ -22,6 +22,7 @@ import 'palette.dart';
 import 'pings.dart';
 import 'portrait_cache.dart';
 import '../ui/controls.dart' show ControlsLayout;
+import '../ui/text_cache.dart';
 
 /// Visible world height in world units (same on every device: fairness).
 /// World units of view height (Wild Rift-like size: heroes read big).
@@ -35,13 +36,14 @@ const double kMonsterArtScale = 1.45;
 /// Extra height of the overhead bars / floating texts for the bigger art.
 const double kHeadLift = (kHeroArtScale - 1) * 46;
 
-/// Floating combat text. The fade is baked into the colour (a few alpha
-/// steps laid out lazily), so no layer is needed to draw it.
+/// Floating combat text: rasterised once with its blurred shadow (see
+/// [BakedText]), then one image per frame, faded with the paint alpha in a
+/// few steps.
 class _FloatText {
   final String text;
   final Color color;
   final double size;
-  final List<TextPainter?> steps = List.filled(_alphaSteps.length, null);
+  BakedText? _baked;
   double x;
   double y;
   double life;
@@ -60,12 +62,26 @@ class _FloatText {
 
   static const List<double> _alphaSteps = [1, 0.8, 0.62, 0.46, 0.32, 0.18];
 
-  TextPainter painter(double alpha) {
+  /// The alpha step used for [alpha].
+  static double step(double alpha) {
     var k = 0;
     while (k < _alphaSteps.length - 1 && alpha < (_alphaSteps[k] + _alphaSteps[k + 1]) / 2) {
       k++;
     }
-    return steps[k] ??= _layout(_alphaSteps[k]);
+    return _alphaSteps[k];
+  }
+
+  /// The text image at [res] pixels per world unit.
+  BakedText baked(double res) {
+    final b = _baked;
+    if (b != null && b.res == res) return b;
+    b?.dispose();
+    return _baked = BakedText(_layout(1), pad: crit ? 22 : 11, res: res);
+  }
+
+  void dispose() {
+    _baked?.dispose();
+    _baked = null;
   }
 
   TextPainter _layout(double a) => TextPainter(
@@ -310,7 +326,7 @@ class WorldRenderer implements EventListener, CastSink {
       final t = _texts[i];
       t.life -= dt;
       t.y -= dt * 40;
-      if (t.life <= 0) _texts.removeAt(i);
+      if (t.life <= 0) _texts.removeAt(i).dispose();
     }
     // monster gait
     for (final m in s.monsters) {
@@ -562,6 +578,11 @@ class WorldRenderer implements EventListener, CastSink {
       ..camHalfH = halfH
       ..viewZoom = zoom;
     final cull = view.inflate(160);
+    // Text images: at the device resolution, snapped to device pixels.
+    final tr = zoom * BakedText.dpr;
+    _textRes = (tr * 64).roundToDouble() / 64;
+    _textOx = view.left;
+    _textOy = view.top;
 
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
@@ -889,17 +910,20 @@ class WorldRenderer implements EventListener, CastSink {
       }
     }
 
-    // Floating texts (alpha baked in the colour: no layer per text).
+    // Floating texts (one cached image each, faded with the paint alpha).
     for (final t in _texts) {
-      final tp = t.painter(clampD(t.life / t.maxLife * 1.6, 0, 1));
+      final tp = t.baked(_textRes)
+        ..originX = _textOx
+        ..originY = _textOy;
+      final a = _FloatText.step(clampD(t.life / t.maxLife * 1.6, 0, 1));
       final k = t.scale;
       if (k == 1) {
-        tp.paint(canvas, Offset(t.x - tp.width / 2, t.y - tp.height / 2));
+        tp.paint(canvas, Offset(t.x - tp.width / 2, t.y - tp.height / 2), alpha: a);
       } else {
         canvas.save();
         canvas.translate(t.x, t.y);
         canvas.scale(k);
-        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2), alpha: a, snap: false);
         canvas.restore();
       }
     }
@@ -1303,11 +1327,7 @@ class WorldRenderer implements EventListener, CastSink {
   /// Gold pile: a few stacked coins with a glint.
   void _drawGoldPile(Canvas canvas, double x, double y, int amount, int seed) {
     final n = (amount / 12).clamp(2, 6).round();
-    _paint
-      ..color = const Color(0x55000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-    canvas.drawOval(Rect.fromCenter(center: Offset(x, y + 6), width: 30, height: 10), _paint);
-    _paint.maskFilter = null;
+    Fx.blurOval(canvas, Rect.fromCenter(center: Offset(x, y + 6), width: 30, height: 10), 3, 0x000000, 0x55 / 255);
     for (var k = 0; k < n; k++) {
       final a = seed * 2.3 + k * 2.1;
       final ox = math.cos(a) * (k == 0 ? 0 : 7 + (k % 2) * 3);
@@ -1336,12 +1356,8 @@ class WorldRenderer implements EventListener, CastSink {
       final ox = n == 1 ? 0.0 : math.cos(a) * 9;
       final oy = (n == 1 ? 0.0 : math.sin(a) * 6) + math.sin(time * 3 + k + seed) * 3 - 6;
       final c0 = Offset(x + ox, y + oy);
+      Fx.blurOval(canvas, Rect.fromCenter(center: Offset(x + ox, y + 8), width: 14, height: 6), 3, 0x000000, 0x55 / 255);
       _paint
-        ..color = const Color(0x55000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
-      canvas.drawOval(Rect.fromCenter(center: Offset(x + ox, y + 8), width: 14, height: 6), _paint);
-      _paint
-        ..maskFilter = null
         ..shader = ui.Gradient.radial(c0, 22, [const Color(0x88B46CFF), const Color(0x00B46CFF)])
         ..blendMode = BlendMode.plus;
       canvas.drawCircle(c0, 22, _paint);
@@ -1514,10 +1530,20 @@ class WorldRenderer implements EventListener, CastSink {
     }
   }
 
-  static final Map<String, TextPainter> _nameCache = {};
+  static final Map<String, BakedText> _nameCache = {};
 
-  TextPainter _label(String text, double size, Color color, {bool bold = true}) {
-    final key = '$text|$size|${color.value}|$bold';
+  /// Text images: pixels per world unit, and the world position of a whole
+  /// device pixel (set by [render]).
+  double _textRes = 1, _textOx = 0, _textOy = 0;
+
+  BakedText _label(String text, double size, Color color, {bool bold = true}) {
+    final key = '$text|$size|${color.value}|$bold|$_textRes';
+    final hit = _nameCache[key];
+    if (hit != null) {
+      return hit
+        ..originX = _textOx
+        ..originY = _textOy;
+    }
     return _nameCache.putIfAbsent(key, () {
       final tp = TextPainter(
         text: TextSpan(
@@ -1531,8 +1557,13 @@ class WorldRenderer implements EventListener, CastSink {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      if (_nameCache.length > 400) _nameCache.clear();
-      return tp;
+      if (_nameCache.length > 400) {
+        for (final b in _nameCache.values) {
+          b.dispose();
+        }
+        _nameCache.clear();
+      }
+      return BakedText(tp, pad: 9, res: _textRes, originX: _textOx, originY: _textOy);
     });
   }
 
@@ -2554,14 +2585,10 @@ class WorldRenderer implements EventListener, CastSink {
       canvas.save();
       canvas.translate(p.dx, p.dy);
       canvas.rotate(d.angle);
+      Fx.blurOval(canvas, const Rect.fromLTWH(-14, -46, 28, 92), 10, 0xFF2832, 0.35 * a);
       _paint
         ..shader = null
         ..style = PaintingStyle.fill
-        ..color = Color.fromRGBO(255, 40, 50, 0.35 * a)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-      canvas.drawOval(const Rect.fromLTWH(-14, -46, 28, 92), _paint);
-      _paint
-        ..maskFilter = null
         ..color = Color.fromRGBO(255, 70, 80, 0.9 * a);
       canvas.drawPath(_dmgChevron, _paint);
       canvas.restore();
@@ -2620,7 +2647,7 @@ class WorldRenderer implements EventListener, CastSink {
 
   void _float(String text, double x, double y, Color color, {double size = 18, double life = 0.9, bool crit = false}) {
     _texts.add(_FloatText(text, color, size, x + (_rng.nextDouble() - 0.5) * 24, y - 40 - kHeadLift, life, crit: crit));
-    if (_texts.length > 40) _texts.removeAt(0);
+    if (_texts.length > 40) _texts.removeAt(0).dispose();
   }
 
   // Crit event announced just before its damage event (same tick).

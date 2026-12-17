@@ -367,9 +367,13 @@ class EnvArt {
     _pathLines.clear();
     _pathChunks.clear();
     final rng = ArtRng(seed * 7 + 3);
-    final chunks = <int, _PathChunk>{};
-    _PathChunk chunkAt(double px, double py) =>
-        chunks.putIfAbsent((px / 400).floor() * 1000 + (py / 400).floor(), () => _PathChunk());
+    // One chunk per puddle / flagstone: each is baked into the detail atlas.
+    final items = <_PathChunk>[];
+    _PathChunk chunkAt(double px, double py) {
+      final ch = _PathChunk();
+      items.add(ch);
+      return ch;
+    }
     for (final pts in paths) {
       if (pts.length < 2) continue;
       final path = Path()..moveTo(pts[0].dx, pts[0].dy);
@@ -412,7 +416,7 @@ class EnvArt {
         }
       }
     }
-    _pathChunks.addAll(chunks.values);
+    _bakePathDetails(items);
     _buildPathCells(paths, width);
     _pathsWidth = width;
     _hideOnPaths(_pathLines, width);
@@ -495,29 +499,154 @@ class EnvArt {
       c.drawPath(p, _s);
       c.restore();
     }
+    // Puddles and flagstones: one atlas call (puddles first, then stones).
+    final atlas = _detailAtlas;
+    if (atlas != null) {
+      var n = 0;
+      final cx0 = (clip.left / _detailCell).floor() - 1, cx1 = (clip.right / _detailCell).floor() + 1;
+      final cy0 = (clip.top / _detailCell).floor() - 1, cy1 = (clip.bottom / _detailCell).floor() + 1;
+      final xf = _detailXf, rc = _detailRc, oxf = _detailOutXf, orc = _detailOutRc;
+      for (var kind = 0; kind < 2; kind++) {
+        for (var gy = cy0; gy <= cy1; gy++) {
+          for (var gx = cx0; gx <= cx1; gx++) {
+            final list = _detailGrid[(gx + 512) * 4096 + (gy + 512)];
+            if (list == null) continue;
+            for (final i in list) {
+              if (_detailKind[i] != kind) continue;
+              final o = i * 4;
+              final l = xf[o + 2], t = xf[o + 3];
+              final w = (rc[o + 2] - rc[o]) * xf[o], h = (rc[o + 3] - rc[o + 1]) * xf[o];
+              if (l > clip.right || t > clip.bottom || l + w < clip.left || t + h < clip.top) continue;
+              final q = n * 4;
+              oxf[q] = xf[o];
+              oxf[q + 1] = 0;
+              oxf[q + 2] = l;
+              oxf[q + 3] = t;
+              orc[q] = rc[o];
+              orc[q + 1] = rc[o + 1];
+              orc[q + 2] = rc[o + 2];
+              orc[q + 3] = rc[o + 3];
+              n++;
+            }
+          }
+        }
+      }
+      if (n > 0) {
+        c.drawRawAtlas(atlas, Float32List.sublistView(oxf, 0, n * 4), Float32List.sublistView(orc, 0, n * 4), null,
+            null, null, _p);
+      }
+    }
+    // (the few that did not fit in the atlas)
     for (final ch in _pathChunks) {
       if (!ch.bounds.overlaps(clip)) continue;
-      _f.color = const Color(0x664A3C28);
-      c.drawPath(ch.mudRim, _f);
-      _f.color = const Color(0xC02A4656);
-      c.drawPath(ch.water, _f);
-      _f.color = const Color(0x5070A0B4);
-      c.drawPath(ch.refl, _f);
-      _s
-        ..strokeWidth = 0.9
-        ..color = const Color(0x88D8ECF0);
-      c.drawPath(ch.glint, _s);
-      _f.color = const Color(0x660A1030);
-      c.drawPath(ch.stoneShadow, _f);
-      _f.color = const Color(0xFF4A4C50);
-      c.drawPath(ch.stoneEdge, _f);
-      _f.color = const Color(0xFF8E8A78);
-      c.drawPath(ch.stoneFill, _f);
-      _f.color = const Color(0x40FFF2D0);
-      c.drawPath(ch.stoneHi, _f);
-      _f.color = const Color(0x884E7A3E);
-      c.drawPath(ch.moss, _f);
+      _drawPathDetail(c, ch);
     }
+  }
+
+  void _drawPathDetail(Canvas c, _PathChunk ch) {
+    _f.color = const Color(0x664A3C28);
+    c.drawPath(ch.mudRim, _f);
+    _f.color = const Color(0xC02A4656);
+    c.drawPath(ch.water, _f);
+    _f.color = const Color(0x5070A0B4);
+    c.drawPath(ch.refl, _f);
+    _s
+      ..shader = null
+      ..strokeWidth = 0.9
+      ..color = const Color(0x88D8ECF0);
+    c.drawPath(ch.glint, _s);
+    _f.color = const Color(0x660A1030);
+    c.drawPath(ch.stoneShadow, _f);
+    _f.color = const Color(0xFF4A4C50);
+    c.drawPath(ch.stoneEdge, _f);
+    _f.color = const Color(0xFF8E8A78);
+    c.drawPath(ch.stoneFill, _f);
+    _f.color = const Color(0x40FFF2D0);
+    c.drawPath(ch.stoneHi, _f);
+    _f.color = const Color(0x884E7A3E);
+    c.drawPath(ch.moss, _f);
+  }
+
+  // Puddles and flagstones of the paths, each rasterised once into one
+  // atlas image (sprite resolution) and drawn with a single atlas call: as
+  // vector shapes they were ~9 path fills per 400-unit chunk every frame.
+  static const double _detailCell = 400;
+  static const int _detailAtlasW = 2048, _detailAtlasMaxH = 4096;
+  ui.Image? _detailAtlas;
+
+  /// What the last bake produced (benchmarks).
+  String detailAtlasInfo = '';
+  Float32List _detailXf = Float32List(0), _detailRc = Float32List(0);
+  Float32List _detailOutXf = Float32List(0), _detailOutRc = Float32List(0);
+  Uint8List _detailKind = Uint8List(0);
+  final Map<int, List<int>> _detailGrid = {};
+
+  void _bakePathDetails(List<_PathChunk> items) {
+    _detailAtlas?.dispose();
+    _detailAtlas = null;
+    _detailGrid.clear();
+    if (items.isEmpty) return;
+    const res = kSpriteRes;
+    // shelf packing, tallest first
+    final boxes = [for (final ch in items) ch.exact.inflate(1.5)];
+    final order = [for (var i = 0; i < items.length; i++) i]
+      ..sort((a, b) => boxes[b].height.compareTo(boxes[a].height));
+    final n = items.length;
+    final xf = Float32List(n * 4), rc = Float32List(n * 4), kind = Uint8List(n);
+    final rec = ui.PictureRecorder();
+    final c = Canvas(rec);
+    var x = 1, y = 1, shelf = 0, placed = 0;
+    final slots = <int>[];
+    for (final i in order) {
+      final ch = items[i];
+      // whole pixels around the shape, one clear pixel between sprites
+      final b = boxes[i];
+      final w = (b.width * res).ceil(), h = (b.height * res).ceil();
+      if (x + w + 1 > _detailAtlasW) {
+        x = 1;
+        y += shelf + 1;
+        shelf = 0;
+      }
+      if (y + h + 1 > _detailAtlasMaxH || w + 2 > _detailAtlasW) {
+        _pathChunks.add(ch);
+        continue;
+      }
+      c.save();
+      c.clipRect(Rect.fromLTWH(x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble()), doAntiAlias: false);
+      c.translate(x.toDouble(), y.toDouble());
+      c.scale(res);
+      c.translate(-b.left, -b.top);
+      _drawPathDetail(c, ch);
+      c.restore();
+      final o = placed * 4;
+      xf[o] = 1 / res;
+      xf[o + 2] = b.left;
+      xf[o + 3] = b.top;
+      rc[o] = x.toDouble();
+      rc[o + 1] = y.toDouble();
+      rc[o + 2] = (x + w).toDouble();
+      rc[o + 3] = (y + h).toDouble();
+      kind[placed] = ch.isStone ? 1 : 0;
+      slots.add(i);
+      final key = ((b.center.dx / _detailCell).floor() + 512) * 4096 + ((b.center.dy / _detailCell).floor() + 512);
+      (_detailGrid[key] ??= []).add(placed);
+      placed++;
+      x += w + 1;
+      if (h > shelf) shelf = h;
+    }
+    final pic = rec.endRecording();
+    if (placed > 0) _detailAtlas = pic.toImageSync(_detailAtlasW, y + shelf + 1);
+    detailAtlasInfo = '$placed sprites, ${_detailAtlasW}x${y + shelf + 1} px, ${_pathChunks.length} left as paths';
+    pic.dispose();
+    // keep the build order inside a cell (later shapes over earlier ones)
+    for (final l in _detailGrid.values) {
+      l.sort((a, b) => slots[a].compareTo(slots[b]));
+    }
+    _detailXf = xf;
+    _detailRc = rc;
+    _detailKind = kind;
+    _detailOutXf = Float32List(placed * 4);
+    _detailOutRc = Float32List(placed * 4);
   }
 
   // ---------------------------------------------------------------- decor
@@ -4469,6 +4598,18 @@ class _PathChunk {
   final Path glint = Path();
   Rect bounds = Rect.zero;
   bool _empty = true;
+  bool isStone = false;
+
+  /// Tight bounds of everything drawn (the atlas sprite box).
+  Rect get exact {
+    Rect? r;
+    for (final p in [stoneEdge, stoneShadow, moss, mudRim, glint]) {
+      final b = p.getBounds();
+      if (b.isEmpty && b.width == 0 && b.height == 0) continue;
+      r = r == null ? b : r.expandToInclude(b);
+    }
+    return r ?? bounds;
+  }
 
   void _grow(Rect b) {
     bounds = _empty ? b : bounds.expandToInclude(b);
@@ -4483,6 +4624,7 @@ class _PathChunk {
       final rr = r * (0.8 + rng.next() * 0.3);
       pts.add(Offset(x + math.cos(a) * rr, y + math.sin(a) * rr * 0.85));
     }
+    isStone = true;
     stoneShadow.addPolygon([for (final p in pts) p.translate(1.6, 2)], true);
     stoneEdge.addPolygon([for (final p in pts) Offset(x + (p.dx - x) * 1.1, y + (p.dy - y) * 1.1)], true);
     stoneFill.addPolygon(pts, true);

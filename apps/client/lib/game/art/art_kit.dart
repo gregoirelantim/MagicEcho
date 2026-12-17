@@ -237,6 +237,31 @@ class Fx {
     glow(c, x, y, r * 0.45, rgb, a * 0.8);
   }
 
+  static final Map<int, Sprite> _blurOvals = {};
+  static final Paint _blurOvalP = Paint()..filterQuality = FilterQuality.low;
+
+  /// A Gaussian-blurred oval ([sigma] in local units) of colour [rgb],
+  /// faded by [a]: rasterised once per shape and drawn as an image. Same
+  /// pixels as an oval with a blur mask filter, without a blur pass on the
+  /// GPU every frame.
+  static void blurOval(Canvas c, Rect r, double sigma, int rgb, double a) {
+    if (a <= 0.004) return;
+    final key = Object.hash(r.width, r.height, sigma, rgb);
+    final sp = _blurOvals[key] ??= () {
+      final m = sigma * 3 + 1;
+      final hw = r.width / 2, hh = r.height / 2;
+      return Sprite.bake(Rect.fromLTRB(-hw - m, -hh - m, hw + m, hh + m), (cc) {
+        cc.drawOval(
+            Rect.fromLTRB(-hw, -hh, hw, hh),
+            Paint()
+              ..color = Color(0xFF000000 | rgb)
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma));
+      });
+    }();
+    _blurOvalP.color = Color.fromRGBO(255, 255, 255, a > 1 ? 1 : a);
+    sp.drawAt(c, r.center.dx, r.center.dy, _blurOvalP);
+  }
+
   /// Soft cast shadow (ellipse) on the ground.
   static void shadow(Canvas c, double x, double y, double rx, double ry, [double a = 1]) {
     final p = _shadow ??= Paint()

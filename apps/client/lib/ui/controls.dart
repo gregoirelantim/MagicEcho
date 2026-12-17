@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
+import '../game/art/art_kit.dart' show Fx;
 import '../game/art/icons.dart';
 import '../game/input_state.dart';
 import '../game/match_controller.dart';
@@ -537,6 +538,11 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
 /// The recall button is offered in the MOBA phase while alive.
 bool recallShown(MatchController c) => c.tutorial == null && c.session.alive && c.session.basesOn && !c.me.downed;
 
+/// The controls painter, for render tests.
+@visibleForTesting
+CustomPainter debugControlsPainter(MatchController c, Size size) =>
+    _ControlsPainter(c, ControlsLayout(size), () => (null, null));
+
 class _ControlsPainter extends CustomPainter {
   final MatchController c;
   final ControlsLayout l;
@@ -964,7 +970,6 @@ class _ControlsPainter extends CustomPainter {
   }
 
   static final Paint _ring = Paint()..style = PaintingStyle.stroke;
-  static final Paint _glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
 
   Paint _solid(Color c) => _fill
     ..shader = null
@@ -1037,8 +1042,9 @@ class _ControlsPainter extends CustomPainter {
       canvas.drawArc(Rect.fromCircle(center: p, radius: r + 3 * u), -math.pi / 2,
           math.pi * 2 * charge, false, ring);
       if (charge >= 1) {
-        _glow.color = Color.fromRGBO(255, 212, 92, 0.25 + 0.2 * math.sin(c.time * 5));
-        canvas.drawCircle(p, r + 6 * u, _glow);
+        // (a cached image of the blurred disc: no blur pass every frame)
+        Fx.blurOval(canvas, Rect.fromCircle(center: p, radius: r + 6 * u), 8, 0xFFD45C,
+            0.25 + 0.2 * math.sin(c.time * 5));
       }
     } else {
       ring.color = ready ? const Color(0xCCFFFFFF) : const Color(0x55FFFFFF);

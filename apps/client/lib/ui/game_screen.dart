@@ -132,7 +132,9 @@ class _GameScreenState extends State<GameScreen> {
                     scale: Tween(begin: 1.35, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutBack)),
                     child: FadeTransition(opacity: anim, child: w),
                   ),
-                  child: a == null || c.endOverlay ? const SizedBox.shrink() : _AnnounceView(a, key: ValueKey(a)),
+                  child: a == null || c.endOverlay
+                      ? const SizedBox.shrink()
+                      : _Baked(key: ValueKey(a), child: _AnnounceView(a)),
                 ),
               ),
             ),
@@ -149,19 +151,21 @@ class _GameScreenState extends State<GameScreen> {
                   duration: const Duration(milliseconds: 200),
                   child: text == null || c.endOverlay
                       ? const SizedBox.shrink()
-                      : Text(
-                          text,
+                      : _Baked(
                           key: ValueKey(text),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: text.length <= 2 ? 64 : 26,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                            letterSpacing: 1.5,
-                            shadows: const [
-                              Shadow(color: Color(0xFFB24BFF), blurRadius: 18),
-                              Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 2)),
-                            ],
+                          child: Text(
+                            text,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: text.length <= 2 ? 64 : 26,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                              letterSpacing: 1.5,
+                              shadows: const [
+                                Shadow(color: Color(0xFFB24BFF), blurRadius: 18),
+                                Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 2)),
+                              ],
+                            ),
                           ),
                         ),
                 ),
@@ -242,10 +246,44 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
+/// Rasterises [child] once into an image and shows that image afterwards.
+/// For the banners over the match: their blurred text shadows would be
+/// blurred again on the GPU every frame while they are on screen (the
+/// renderer keeps no raster cache). [pad]: room for the shadows around the
+/// child (the child stays where it would be without this widget).
+class _Baked extends StatefulWidget {
+  final Widget child;
+  static const double pad = 36;
+  const _Baked({super.key, required this.child});
+
+  @override
+  State<_Baked> createState() => _BakedState();
+}
+
+class _BakedState extends State<_Baked> {
+  final SnapshotController _snapshot = SnapshotController(allowSnapshotting: true);
+
+  @override
+  void dispose() {
+    _snapshot.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(
+        offset: const Offset(0, -_Baked.pad),
+        child: SnapshotWidget(
+          controller: _snapshot,
+          mode: SnapshotMode.permissive,
+          child: Padding(padding: const EdgeInsets.all(_Baked.pad), child: widget.child),
+        ),
+      );
+}
+
 /// Centre kill announcement: killer ⚔ victim portraits, title, details.
 class _AnnounceView extends StatelessWidget {
   final KillAnnounce a;
-  const _AnnounceView(this.a, {super.key});
+  const _AnnounceView(this.a);
 
   @override
   Widget build(BuildContext context) {
@@ -307,21 +345,25 @@ class _FeedPortrait extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
         width: 20,
         height: 20,
-        child: Opacity(opacity: 0.6, child: CustomPaint(painter: _PortraitPainter(hero, Color(ring)))),
+        // faded in the painter: an Opacity widget is an offscreen layer per
+        // portrait, rasterised again every frame
+        child: CustomPaint(painter: _PortraitPainter(hero, Color(ring), alpha: 0.6)),
       );
 }
 
 class _PortraitPainter extends CustomPainter {
   final int hero;
   final Color ring;
-  _PortraitPainter(this.hero, this.ring);
+  final double alpha;
+  _PortraitPainter(this.hero, this.ring, {this.alpha = 1});
 
   @override
-  void paint(Canvas canvas, Size size) =>
-      PortraitCache.medallion(canvas, size.center(Offset.zero), size.shortestSide / 2 - 1.5, hero, ring, ringWidth: 1.5);
+  void paint(Canvas canvas, Size size) => PortraitCache.medallion(
+      canvas, size.center(Offset.zero), size.shortestSide / 2 - 1.5, hero, ring,
+      ringWidth: 1.5, alpha: alpha);
 
   @override
-  bool shouldRepaint(covariant _PortraitPainter old) => old.hero != hero || old.ring != ring;
+  bool shouldRepaint(covariant _PortraitPainter old) => old.hero != hero || old.ring != ring || old.alpha != alpha;
 }
 
 class _RoundIcon extends StatelessWidget {

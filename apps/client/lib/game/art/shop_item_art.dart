@@ -10,7 +10,10 @@ import 'art_kit.dart';
 
 const double _pi = math.pi;
 const int _common = 0xFFAEB8C4;
-const List<int> _buckets = [48, 96, 160, 256];
+// (up to 512 px: the attack button is ~270-300 px on a phone at 3x and grows
+// while held; above the last bucket the icon is drawn as vectors with all
+// its blurs, every frame)
+const List<int> _buckets = [48, 96, 160, 256, 384, 512];
 
 /// Bespoke icons for shop items that have no matching item art (drawn in a
 /// 100x100 box, scaled to [r]). Keyed by ShopItemDef.id.
