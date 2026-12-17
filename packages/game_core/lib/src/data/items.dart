@@ -114,7 +114,7 @@ class Items {
   static const grimoire1 = ItemDef(
       id: 'grimoire_1',
       name: 'Grimoire I',
-      description: 'Dégâts +10 %.',
+      description: 'Force adaptative : +15 dégâts d\'attaque ou +30 puissance.',
       category: ItemCategory.power,
       rarity: Rarity.common,
       tier: 1,
@@ -122,7 +122,7 @@ class Items {
   static const grimoire2 = ItemDef(
       id: 'grimoire_2',
       name: 'Grimoire II',
-      description: 'Dégâts +20 %.',
+      description: 'Force adaptative : +30 dégâts d\'attaque ou +60 puissance.',
       category: ItemCategory.power,
       rarity: Rarity.rare,
       tier: 2,
@@ -130,7 +130,7 @@ class Items {
   static const grimoire3 = ItemDef(
       id: 'grimoire_3',
       name: 'Grimoire III',
-      description: 'Dégâts +30 %.',
+      description: 'Force adaptative : +45 dégâts d\'attaque ou +90 puissance.',
       category: ItemCategory.power,
       rarity: Rarity.epic,
       tier: 3,
@@ -154,7 +154,7 @@ class Items {
   static const hourglass = ItemDef(
       id: 'hourglass',
       name: 'Sablier',
-      description: 'Délai des sorts -1 s.',
+      description: 'Accélération de compétence +14.',
       category: ItemCategory.cooldown,
       rarity: Rarity.rare,
       tier: 1,
@@ -162,7 +162,7 @@ class Items {
   static const goldenHourglass = ItemDef(
       id: 'golden_hourglass',
       name: 'Sablier doré',
-      description: 'Délai des sorts -2 s.',
+      description: 'Accélération de compétence +28.',
       category: ItemCategory.cooldown,
       rarity: Rarity.epic,
       tier: 2,
@@ -202,7 +202,7 @@ class Items {
   static const augVamp = ItemDef(
       id: 'aug_vamp',
       name: 'Vampirisme',
-      description: 'Vol de vie : 6 % des dégâts infligés par niveau.',
+      description: 'Omnivampirisme : soigne de 6 % des dégâts infligés, par niveau.',
       category: ItemCategory.augment,
       rarity: Rarity.epic,
       tier: 1,
@@ -211,7 +211,7 @@ class Items {
   static const augPower = ItemDef(
       id: 'aug_power',
       name: 'Fureur arcanique',
-      description: 'Dégâts +8 % par niveau.',
+      description: 'Force adaptative : +12 dégâts d\'attaque ou +24 puissance par niveau.',
       category: ItemCategory.augment,
       rarity: Rarity.epic,
       tier: 1,
@@ -220,11 +220,11 @@ class Items {
   static const augHaste = ItemDef(
       id: 'aug_haste',
       name: 'Célérité des arcanes',
-      description: 'Délai des sorts -0,75 s par niveau.',
+      description: 'Accélération de compétence +10 par niveau.',
       category: ItemCategory.augment,
       rarity: Rarity.epic,
       tier: 1,
-      value: 0.75,
+      value: 0.72,
       aug: 2);
   static const augVitality = ItemDef(
       id: 'aug_vitality',

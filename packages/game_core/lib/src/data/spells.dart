@@ -58,6 +58,9 @@ enum SpellKind {
 /// Shape of the aiming indicator shown on the ground.
 enum AimShape { line, circle, cone, wall, self }
 
+/// Wild Rift damage types: physical (armor), magic (magic resist), true.
+enum DamageType { physical, magic, pure }
+
 /// Status applied on hit.
 enum StatusEffect { none, slow, root, freeze, mark, stun }
 
@@ -186,6 +189,13 @@ class SpellDef {
   /// [frenzySpeed] faster and all ranges [frenzyRange] longer.
   final double frenzyTime, frenzySpeed, frenzyRange;
   final int empowerCharges;
+
+  /// Damage type (null: basic attacks physical, spells the hero's type).
+  final DamageType? damageType;
+
+  /// Scaling: damage + ratio x bonus AD (physical) or AP (magic); < 0 =
+  /// default (physical 0.8, magic 0.6, ultimates +0.2).
+  final double ratio;
   final double empowerSlow;
   final double empowerSlowTime;
 
@@ -274,6 +284,8 @@ class SpellDef {
     this.frenzySpeed = 0,
     this.frenzyRange = 0,
     this.empowerCharges = 1,
+    this.damageType,
+    this.ratio = -1,
     this.empowerSlow = 0,
     this.empowerSlowTime = 0,
     this.bushRadius = 0,
@@ -311,9 +323,9 @@ class Spells {
     description: 'Projectile enflammé. Applique Brûlure.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.68,
+    cooldown: 1.2,
     range: 290,
-    damage: 60,
+    damage: 70,
     radius: 13,
     speed: 780,
   );
@@ -365,9 +377,9 @@ class Spells {
     description: 'Projectile rapide. Applique Givre.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.66,
+    cooldown: 1.2,
     range: 300,
-    damage: 58,
+    damage: 68,
     radius: 10,
     speed: 1080,
   );
@@ -425,9 +437,9 @@ class Spells {
     description: 'Projectile végétal.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.66,
+    cooldown: 1.2,
     range: 290,
-    damage: 56,
+    damage: 66,
     radius: 11,
     speed: 880,
   );
@@ -483,10 +495,10 @@ class Spells {
     description: 'Attaque de mêlée rapide qui vole 15 % des dégâts. Dans le dos : +30 %.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.5,
+    cooldown: 1.0,
     range: 100,
     angle: 120 * math.pi / 180,
-    damage: 92,
+    damage: 100,
     lifeSteal: 0.15,
   );
   static const shadowStep = SpellDef(
@@ -546,10 +558,10 @@ class Spells {
     description: 'Coup de marteau sur une cible. À 3 runes : onde de choc étourdissante autour de lui.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.85,
+    cooldown: 1.2,
     range: 110,
     angle: 140 * math.pi / 180,
-    damage: 82,
+    damage: 92,
   );
   static const runicCharge = SpellDef(
     id: 'runic_charge',
@@ -607,9 +619,9 @@ class Spells {
     description: 'Flèche à cible unique.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.55,
+    cooldown: 1.15,
     range: 340,
-    damage: 88,
+    damage: 104,
     radius: 10,
     speed: 1280,
   );
@@ -631,7 +643,7 @@ class Spells {
   static const tumble = SpellDef(
     id: 'tumble',
     name: 'Roulade',
-    description: 'Esquive rapide. La flèche suivante est chargée à fond, puis Frénésie 3 s : '
+    description: 'Esquive rapide. L\'attaque suivante inflige +50 % de dégâts, puis Frénésie 3 s : '
         '+35 % de vitesse d\'attaque et +12 % de portée.',
     kind: SpellKind.dash,
     aim: AimShape.line,
@@ -639,6 +651,7 @@ class Spells {
     mana: 16,
     range: 160,
     duration: 0.18,
+    empowerBasic: 0.5,
     frenzyTime: 3,
     frenzySpeed: 0.35,
     frenzyRange: 0.12,
@@ -667,10 +680,10 @@ class Spells {
     description: 'Coup de griffes qui vole 20 % des dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.5,
+    cooldown: 0.95,
     range: 115,
     angle: 110 * math.pi / 180,
-    damage: 92,
+    damage: 100,
     lifeSteal: 0.2,
   );
 
@@ -681,9 +694,9 @@ class Spells {
     description: 'Lance une dague de verre rapide.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.55,
+    cooldown: 1.05,
     range: 300,
-    damage: 70,
+    damage: 84,
     radius: 11,
     speed: 1250,
   );
@@ -849,12 +862,12 @@ class Spells {
   static const crossbow = SpellDef(
     id: 'crossbow',
     name: 'Carreau',
-    description: "Carreau d'arbalète rapide : 70 dégâts.",
+    description: "Carreau d'arbalète rapide : 84 dégâts.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.55,
+    cooldown: 1.1,
     range: 400,
-    damage: 70,
+    damage: 84,
     radius: 11,
     speed: 1200,
   );
@@ -936,13 +949,13 @@ class Spells {
   static const flail = SpellDef(
     id: 'flail',
     name: 'Fléau',
-    description: 'Coup de fléau sur une cible : 84 dégâts.',
+    description: 'Coup de fléau sur une cible : 94 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.8,
+    cooldown: 1.15,
     range: 125,
     angle: 100 * math.pi / 180,
-    damage: 84,
+    damage: 94,
   );
   static const grapple = SpellDef(
     id: 'grapple',
@@ -1006,12 +1019,12 @@ class Spells {
   static const ricochetBolt = SpellDef(
     id: 'ricochet_bolt',
     name: 'Carreau ricochet',
-    description: "Carreau de 95 dégâts sur 340 unités. Une attaque sur trois ricoche sur l'ennemi le plus proche.",
+    description: "Carreau de 106 dégâts sur 340 unités. Une attaque sur trois ricoche sur l'ennemi le plus proche.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.55,
+    cooldown: 1.15,
     range: 340,
-    damage: 95,
+    damage: 106,
     radius: 10,
     speed: 1150,
   );
@@ -1091,13 +1104,13 @@ class Spells {
   static const bloodAxes = SpellDef(
     id: 'blood_axes',
     name: 'Haches jumelles',
-    description: 'Coup de haches sur une cible : 88 dégâts.',
+    description: 'Coup de haches sur une cible : 100 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
-    cooldown: 0.6,
+    cooldown: 1.05,
     range: 110,
     angle: 130 * math.pi / 180,
-    damage: 88,
+    damage: 100,
   );
   static const bloodLeap = SpellDef(
     id: 'blood_leap',
@@ -1157,12 +1170,12 @@ class Spells {
   static const voidOrb = SpellDef(
     id: 'void_orb',
     name: 'Orbe du vide',
-    description: 'Orbe de vide : 62 dégâts.',
+    description: 'Orbe de vide : 72 dégâts.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
-    cooldown: 0.66,
+    cooldown: 1.2,
     range: 335,
-    damage: 62,
+    damage: 72,
     radius: 13,
     speed: 950,
   );

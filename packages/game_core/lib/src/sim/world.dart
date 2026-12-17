@@ -375,7 +375,8 @@ class World implements CastSink {
     if (p.empowerCharges <= 0 || p.empowerTimer <= 0 || p.empowerSpell < 0) return -1;
     p.empowerCharges--;
     final s = p.empowerSpell;
-    if (p.empowerCharges <= 0) p.empowerTimer = 0;
+    // A frenzy (Kael's Roulade) keeps running after its empowered shot.
+    if (p.empowerCharges <= 0 && Spells.byIndex(s).frenzyTime <= 0) p.empowerTimer = 0;
     return s;
   }
 
@@ -391,7 +392,7 @@ class World implements CastSink {
         y2: c.targetY,
         value: c.angle,
         extra: spell.index));
-    final mul = p.damageMul * p.rankMul(c.slot);
+    final mul = p.damageMulFor(spell, basic: c.slot == 0) * p.rankMul(c.slot);
     if (p.items.spellblade > 0 && Player.isSpell(c.slot)) p.spellbladeTimer = 3;
     if (this._heroCast(p, c, mul, emp)) return;
     switch (spell.kind) {
@@ -644,7 +645,7 @@ class World implements CastSink {
       if (!_isEnemy(owner, t)) continue;
       if (dist2(d.x, d.y, t.x, t.y) > sqr(spell.radius + t.radius)) continue;
       final sig = owner.has(Items.sigVesper);
-      _hit(owner, t, spell, spell.damage * owner.damageMul * (sig ? 1.6 : 1));
+      _hit(owner, t, spell, spell.damage * owner.damageMulFor(spell) * (sig ? 1.6 : 1));
       _applyEffect(owner, t, spell.effect, spell.effectPower * (sig ? 1.4 : 1), spell.effectDuration);
     }
   }
@@ -666,7 +667,7 @@ class World implements CastSink {
         if (!_isEnemy(p, t)) continue;
         if (segPointDist2(w.x1, w.y1, w.x2, w.y2, t.x, t.y) <=
             sqr(spell.recastRadius + t.radius)) {
-          _hit(p, t, spell, spell.recastDamage * p.damageMul);
+          _hit(p, t, spell, spell.recastDamage * p.damageMulFor(spell));
         }
       }
     }
@@ -691,7 +692,7 @@ class World implements CastSink {
             delay: 0,
             remaining: spell.trailDuration,
             duration: spell.trailDuration,
-            damage: spell.trailDps * p.damageMul));
+            damage: spell.trailDps * p.damageMulFor(spell)));
       }
     }
     if (spell.damage > 0) {
@@ -700,7 +701,7 @@ class World implements CastSink {
         if (!_isEnemy(p, t) || hits.contains(t.id)) continue;
         if (dist2(p.x, p.y, t.x, t.y) <= sqr(spell.radius + t.radius)) {
           hits.add(t.id);
-          _hit(p, t, spell, spell.damage * p.damageMul);
+          _hit(p, t, spell, spell.damage * p.damageMulFor(spell));
           _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
           events.add(GameEvent(EventType.hit,
               a: t.id, x: t.x, y: t.y, extra: spell.index));
@@ -710,7 +711,7 @@ class World implements CastSink {
         if (hits.contains(m.id)) continue;
         if (dist2(p.x, p.y, m.x, m.y) <= sqr(spell.radius + m.radius)) {
           hits.add(m.id);
-          this._hitMonster(p, m, spell.damage * p.damageMul, spell);
+          this._hitMonster(p, m, spell.damage * p.damageMulFor(spell), spell);
         }
       }
     }
@@ -1945,6 +1946,16 @@ class World implements CastSink {
   /// Tests: deals [amount] from [src] to [t] like a spell hit.
   double debugDamage(Player src, Player t, double amount, int spellIdx) => _damage(src, t, amount, spellIdx);
 
+  /// Wild Rift damage type of a hit. Negative [spellIdx]: -1 zone, -2 burn,
+  /// -3 monsters (no source) or hero passives, -4 immolation, -5 thorns,
+  /// -6 spell burn.
+  DamageType _damageTypeOf(Player? src, int spellIdx, bool basicHit) {
+    if (src == null) return spellIdx == -1 ? DamageType.pure : DamageType.physical;
+    if (basicHit) return DamageType.physical;
+    if (spellIdx >= 0) return Heroes.typeOf(Spells.byIndex(spellIdx));
+    return switch (spellIdx) { -2 || -4 || -5 || -6 => DamageType.magic, _ => src.hero.damageType };
+  }
+
   double _damage(Player? src, Player t, double amount, int spellIdx,
       {bool passive = false, bool ignoreShield = false}) {
     if (!t.alive || amount <= 0) return 0;
@@ -2061,7 +2072,22 @@ class World implements CastSink {
       }
     }
     amt *= 1 - t.damageReduction;
-    if (src != null) amt *= 1 - Levels.resistPerLevel * (t.level - 1);
+    // Wild Rift resistances: armor against physical damage, magic resist
+    // against magic damage (100 / (100 + resist)), after penetration.
+    if (src != t) {
+      final type = _damageTypeOf(src, spellIdx, basicHit);
+      if (type != DamageType.pure) {
+        var r = type == DamageType.physical ? t.armor : t.mr;
+        if (src == null) {
+          amt *= GameConfig.monsterDamageVsArmor;
+        } else if (type == DamageType.physical) {
+          r = r * (1 - src.items.armorPen) - src.items.lethality;
+        } else {
+          r -= src.items.magicPen;
+        }
+        amt *= 100 / (100 + math.max(0.0, r));
+      }
+    }
     if (t.veilArmorTimer > 0) amt *= 0.65;
     if (t.epicBuff[0] > 0) amt *= 0.9;
     if (t.transformed) amt *= 1 - Spells.wildForm.amount2;
@@ -2101,7 +2127,8 @@ class World implements CastSink {
       src.combatTimer = GameConfig.outOfCombatDelay;
       t.lastHitBy = src.id;
       t.lastHitByTime = time;
-      final steal = src.lifesteal;
+      // Life steal: basic attacks only; omnivamp: all damage.
+      final steal = (basicHit ? src.lifesteal : 0) + src.omnivamp;
       if (steal > 0 && src.active) {
         final heal = amt * steal * (passive ? 0.5 : 1);
         final over = src.hp + heal - src.maxHp;

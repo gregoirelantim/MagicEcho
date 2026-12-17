@@ -83,7 +83,7 @@ extension WorldHeroes on World {
         if (spell.mech == SpellMech.trapDrop) {
           // Dérobade: a quick jaw trap where Hakon stood.
           final t = Spells.jawTrap;
-          _addTrap(p, t, c.originX, c.originY, 0.3, 12, t.damage * p.damageMul * p.rankMul(1));
+          _addTrap(p, t, c.originX, c.originY, 0.3, 12, t.damage * p.damageMulFor(t) * p.rankMul(1));
           return false;
         }
         if (spell.mech == SpellMech.leap) {

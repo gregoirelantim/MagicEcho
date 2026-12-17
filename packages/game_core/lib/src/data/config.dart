@@ -100,7 +100,7 @@ class GameConfig {
 
   /// Hero-vs-hero damage multiplier: low at level 1 (long, tactical early
   /// fights); [Levels.damagePerLevel] brings it back up by level 11.
-  static const double heroDamageScale = 0.72;
+  static const double heroDamageScale = 0.92;
 
   /// Killers are revealed to every other team for this long.
   static const double killRevealTime = 4;
@@ -358,6 +358,21 @@ class GameConfig {
 
   // Critical strikes (basic attacks)
   static const double critBonus = 0.75;
+
+  /// Adaptive force (chest grimoires, power augment): AD or AP per 100 %.
+  static const double adaptiveAd = 150;
+  static const double adaptiveAp = 300;
+
+  /// Old "seconds off cooldowns" (chest hourglasses, haste augment) as
+  /// ability haste per second.
+  static const double hastePerSecond = 14;
+
+  /// Monsters deal physical damage (armor applies): raised to keep the
+  /// jungle as hard as before resistances.
+  static const double monsterDamageVsArmor = 1.3;
+
+  /// Wild Rift attack speed cap (attacks per second).
+  static const double maxAttackSpeed = 2.5;
 
   /// Ranged basic attacks lock on an enemy within this angle of the aim.
   static const double basicLockAngle = 0.42;

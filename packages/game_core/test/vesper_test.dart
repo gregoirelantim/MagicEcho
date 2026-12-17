@@ -71,7 +71,7 @@ void main() {
     expect(v.camouflaged, isFalse);
     run(0.6);
     final dealt = hp - e.hp;
-    expect(dealt, greaterThan(Spells.glassDagger.damage * GameConfig.heroDamageScale * 1.4));
+    expect(dealt, greaterThan(Spells.glassDagger.damage * GameConfig.heroDamageScale * 100 / (100 + e.armor) * 1.4));
     expect(e.slowTimer, greaterThan(0));
   });
 

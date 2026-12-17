@@ -400,16 +400,19 @@ class Player {
     return 1;
   }
 
-  double get critChance => hero.critChance + augValue(Items.augCrit) + items.crit;
+  /// Wild Rift: crit comes from items (and augments), up to 100 %.
+  double get critChance => math.min(1.0, hero.critChance + augValue(Items.augCrit) + items.crit);
   double get maxMana => hero.maxMana + augValue(Items.augMana) + items.mana;
   double get manaRegen =>
       hero.manaRegen * (1 + aug(Items.augMana) * 0.3 + items.manaRegen) * (combatTimer > 0 ? 1 : 2);
 
   /// Damage taken reduction: hero + items, capped.
-  double get damageReduction => math.min(GameConfig.maxDamageReduction, hero.damageReduction + items.reduction);
+  double get damageReduction => math.min(GameConfig.maxDamageReduction, hero.damageReduction);
 
   /// Lifesteal from augments and items.
-  double get lifesteal => augValue(Items.augVamp) + items.lifesteal;
+  /// Life steal heals from basic attacks; omnivamp from all damage.
+  double get lifesteal => items.lifesteal;
+  double get omnivamp => augValue(Items.augVamp) + items.omnivamp;
 
   double equipValue(ItemCategory c) {
     final i = equip[c.index];
@@ -433,38 +436,77 @@ class Player {
   /// ADC steroid running (Kael's Frénésie).
   bool get frenzyActive => empowerTimer > 0 && empowerSpell >= 0 && Spells.byIndex(empowerSpell).frenzyTime > 0;
 
-  /// Basic attack speed bonus (items + frenzy).
-  double get attackSpeed => items.attackSpeed + (frenzyActive ? Spells.byIndex(empowerSpell).frenzySpeed : 0);
+  /// Bonus attack speed, Wild Rift style: level growth (hero) + items +
+  /// frenzy. The basic's cooldown is the hero's base attack interval.
+  double get attackSpeed =>
+      hero.attackSpeedPerLevel * (level - 1) +
+      items.attackSpeed +
+      (frenzyActive ? Spells.byIndex(empowerSpell).frenzySpeed : 0);
+
+  /// Attacks per second (capped at [GameConfig.maxAttackSpeed]).
+  double attacksPerSecond(SpellDef basic) =>
+      math.min(GameConfig.maxAttackSpeed, (1 / basic.cooldown) * (1 + attackSpeed));
 
   /// Basic attacks landed (Arc-tempête: every third one is empowered).
   int basicCount = 0;
 
   /// Guided basic hits landed (Rikko's ricochet, Kael's signature).
   int basicStreak = 0;
-  /// Additive so bonuses do not compound into runaway snowballs.
-  double get damageMul =>
-      (1 +
-      equipValue(ItemCategory.power) +
-      augValue(Items.augPower) +
+  /// Percentage bonuses on all damage (levels, buffs, drakes, last stand,
+  /// hero mechanics, hunter trophies). Additive: no runaway snowball.
+  double get _genericMul =>
+      1 +
       Levels.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
       _drakeSum(GameConfig.drakeDamageBonus) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
       HeroMech.bonusDamage(this) +
-      trophyPower +
-      math.min(0.20, maxMana * items.manaPower)) *
-      (1 + items.power) *
+      trophyPower;
+
+  /// Adaptive force share from chest loot and augments (grimoires, power
+  /// augment): AD for a physical hero, AP for a magic one.
+  double get _adaptive => equipValue(ItemCategory.power) + augValue(Items.augPower);
+
+  /// Bonus attack damage (Wild Rift AD).
+  double get bonusAd => items.ad + (hero.damageType == DamageType.physical ? _adaptive * GameConfig.adaptiveAd : 0);
+
+  /// Ability power (Wild Rift AP), with mana-to-AP and the crown's boost.
+  double get ap =>
+      (items.ap + (hero.damageType == DamageType.magic ? _adaptive * GameConfig.adaptiveAp : 0) + maxMana * items.manaPower) *
       (1 + items.amplify);
 
-  /// Flat cooldown reduction (seconds) on the three spells.
-  double get cdrSeconds => equipValue(ItemCategory.cooldown) + augValue(Items.augHaste) + items.haste;
+  /// Damage multiplier of [s]: the generic bonuses plus its scaling, as
+  /// damage + ratio x bonus AD / AP (Wild Rift), expressed on its base.
+  double damageMulFor(SpellDef s, {bool basic = false}) {
+    final type = basic ? DamageType.physical : Heroes.typeOf(s);
+    final base = s.damage > 0 ? s.damage : 80.0;
+    final flat = switch (type) {
+      DamageType.physical => (basic ? 1.0 : Heroes.ratioOf(s)) * bonusAd,
+      DamageType.magic => Heroes.ratioOf(s) * ap,
+      DamageType.pure => 0.0,
+    };
+    return _genericMul + flat / base;
+  }
+
+  /// Damage multiplier when no spell is known (passives, items): the hero's
+  /// main scaling on a typical 100-damage hit.
+  double get damageMul =>
+      _genericMul + (hero.damageType == DamageType.physical ? 0.8 * bonusAd : 0.6 * ap) / 100;
+
+  /// Armor and magic resist (base + levels + items).
+  double get armor => hero.armor + hero.armorPerLevel * (level - 1) + items.armor;
+  double get mr => hero.mr + hero.mrPerLevel * (level - 1) + items.mr;
+
+  /// Ability haste (Wild Rift): items, chest hourglasses and augments.
+  double get abilityHaste =>
+      (equipValue(ItemCategory.cooldown) + augValue(Items.augHaste)) * GameConfig.hastePerSecond + items.abilityHaste;
 
   /// Cooldown applied after casting [spell] from [slot].
   double cooldownFor(int slot, SpellDef spell) {
-    if (slot == 0) return spell.cooldown / (1 + attackSpeed);
+    if (slot == 0) return 1 / attacksPerSecond(spell);
     if (!isSpell(slot)) return spell.cooldown;
     final base = spell.cooldown * (1 - Levels.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
-    return math.max(spell.cooldown * 0.35, base - cdrSeconds);
+    return base * 100 / (100 + abilityHaste);
   }
 
   /// Ultimate charge per second (100 = ready).

@@ -533,6 +533,36 @@ class _ShopPanelState extends State<ShopPanel> {
     );
   }
 
+  /// Wild Rift style stat sheet of the local hero.
+  Widget _stats(Player me, double u) {
+    final basic = me.hero.basic;
+    final stats = <(String, String)>[
+      ('Dégâts d\'attaque', '${(basic.damage + me.bonusAd).round()}'),
+      ('Puissance', '${me.ap.round()}'),
+      ('Armure', '${me.armor.round()}'),
+      ('Résist. magique', '${me.mr.round()}'),
+      ('Vit. d\'attaque', me.attacksPerSecond(basic).toStringAsFixed(2)),
+      ('Accélération', '${me.abilityHaste.round()}'),
+      ('Critique', '${(me.critChance * 100).round()} %'),
+      ('Vol de vie', '${((me.lifesteal + me.omnivamp) * 100).round()} %'),
+    ];
+    final style = uiStyle(9.5 * u, color: MagicColors.textDim, weight: FontWeight.w500);
+    final value = uiStyle(9.5 * u, color: Colors.white, weight: FontWeight.w700);
+    Widget cell((String, String) s) => SizedBox(
+          width: 110 * u,
+          child: Row(children: [
+            Expanded(child: Text(s.$1, style: style, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Text(s.$2, style: value),
+            SizedBox(width: 8 * u),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('STATS', style: capsStyle(8 * u, spacing: 1.5)),
+      SizedBox(height: 3 * u),
+      Wrap(runSpacing: 1 * u, children: [for (final s in stats) cell(s)]),
+    ]);
+  }
+
   Widget _details(Player me, double u, bool canShop) {
     final inv = Row(children: [
       for (var s = 0; s < ShopItems.slots; s++)
@@ -601,6 +631,9 @@ class _ShopPanelState extends State<ShopPanel> {
       code = d.index + 1;
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+          child: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         ShopTile(_inv ? me.inv[_sel] : _sel, size: 42 * u),
         SizedBox(width: 10 * u),
@@ -627,7 +660,10 @@ class _ShopPanelState extends State<ShopPanel> {
           Text('+ ${ShopItems.byIndex(_sel).cost}', style: uiStyle(10 * u, color: MagicColors.textDim)),
         ]),
       ],
-      const Spacer(),
+      ]))),
+      SizedBox(height: 6 * u),
+      _stats(me, u),
+      SizedBox(height: 6 * u),
       Text('INVENTAIRE', style: capsStyle(8 * u, spacing: 1.5)),
       SizedBox(height: 4 * u),
       inv,

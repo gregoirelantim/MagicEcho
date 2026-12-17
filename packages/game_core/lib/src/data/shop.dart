@@ -5,12 +5,19 @@ library;
 /// Summed stats of an inventory (completed items include their
 /// components' stats; nothing stacks twice).
 class ItemStats {
-  double power = 0; // additive damage multiplier
+  // Wild Rift stats.
+  double ad = 0; // bonus attack damage (basics + physical spells)
+  double ap = 0; // ability power (magic spells)
   double hp = 0;
   double speed = 0; // move speed fraction
-  double haste = 0; // flat seconds off spell cooldowns
-  double reduction = 0; // damage taken reduction (capped with the hero's)
-  double lifesteal = 0;
+  double abilityHaste = 0; // cooldowns x 100 / (100 + haste)
+  double armor = 0; // vs physical damage: x 100 / (100 + armor)
+  double mr = 0; // magic resist, vs magic damage
+  double lethality = 0; // flat armor ignored
+  double armorPen = 0; // armor fraction ignored
+  double magicPen = 0; // flat magic resist ignored
+  double omnivamp = 0; // heal from all damage dealt
+  double lifesteal = 0; // heal from basic attacks
   double range = 0; // spell range fraction
   double crit = 0;
   double mana = 0;
@@ -49,7 +56,7 @@ class ItemStats {
   double trophyStacks = 0; // max power from monster kills (+1 %) and takedowns (+3 %)
 
   void clear() {
-    power = hp = speed = haste = reduction = lifesteal = range = crit = 0;
+    ad = ap = hp = speed = abilityHaste = armor = mr = lethality = armorPen = magicPen = omnivamp = lifesteal = range = crit = 0;
     mana = manaRegen = monsterDamage = monsterReward = execute = 0;
     regenOutOfCombat = lowHpShield = firstHitReduction = speedOutOfCombat = ultCooldown = 0;
     immolate = hpOnHit = attackSpeed = thirdHit = basicSlow = 0;
@@ -60,11 +67,17 @@ class ItemStats {
   }
 
   void add(ShopItemDef d) {
-    power += d.power;
+    ad += d.ad;
+    ap += d.ap;
     hp += d.hp;
     speed += d.speed;
-    haste += d.haste;
-    reduction += d.reduction;
+    abilityHaste += d.abilityHaste;
+    armor += d.armor;
+    mr += d.mr;
+    lethality += d.lethality;
+    armorPen += d.armorPen;
+    magicPen += d.magicPen;
+    omnivamp += d.omnivamp;
     lifesteal += d.lifesteal;
     range += d.range;
     crit += d.crit;
@@ -118,7 +131,7 @@ class ShopItemDef {
   /// Component ids (empty for a component).
   final List<String> from;
 
-  final double power, hp, speed, haste, reduction, lifesteal, range, crit;
+  final double ad, ap, hp, speed, abilityHaste, armor, mr, lethality, armorPen, magicPen, omnivamp, lifesteal, range, crit;
   final double mana, manaRegen, monsterDamage, monsterReward, execute;
   final double regenOutOfCombat, lowHpShield, firstHitReduction, speedOutOfCombat, ultCooldown;
   final double immolate, hpOnHit, attackSpeed, thirdHit, basicSlow;
@@ -136,11 +149,17 @@ class ShopItemDef {
     this.unique = '',
     required this.cost,
     this.from = const [],
-    this.power = 0,
+    this.ad = 0,
+    this.ap = 0,
     this.hp = 0,
     this.speed = 0,
-    this.haste = 0,
-    this.reduction = 0,
+    this.abilityHaste = 0,
+    this.armor = 0,
+    this.mr = 0,
+    this.lethality = 0,
+    this.armorPen = 0,
+    this.magicPen = 0,
+    this.omnivamp = 0,
     this.lifesteal = 0,
     this.range = 0,
     this.crit = 0,
@@ -196,17 +215,22 @@ class ShopItemDef {
   /// Stat lines, French, for tooltips and the shop.
   List<String> get statLines {
     String pct(double v) => '${(v * 100).round()} %';
-    String sec(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 1).replaceAll('.', ',');
     return [
-      if (power > 0) '+${pct(power)} de puissance',
+      if (ad > 0) '+${ad.round()} dégâts d\'attaque',
+      if (ap > 0) '+${ap.round()} puissance',
       if (attackSpeed > 0) '+${pct(attackSpeed)} de vitesse d\'attaque',
+      if (crit > 0) '+${pct(crit)} de chances de coup critique',
       if (hp > 0) '+${hp.round()} PV',
-      if (speed > 0) '+${pct(speed)} de vitesse',
-      if (haste > 0) '-${sec(haste)} s de délai des sorts',
-      if (reduction > 0) '${pct(reduction)} de réduction des dégâts',
+      if (armor > 0) '+${armor.round()} armure',
+      if (mr > 0) '+${mr.round()} résistance magique',
+      if (abilityHaste > 0) '+${abilityHaste.round()} accélération de compétence',
+      if (lethality > 0) '+${lethality.round()} létalité',
+      if (armorPen > 0) '${pct(armorPen)} de pénétration d\'armure',
+      if (magicPen > 0) '+${magicPen.round()} pénétration magique',
       if (lifesteal > 0) '${pct(lifesteal)} de vol de vie',
-      if (range > 0) '+${pct(range)} de portée des sorts',
-      if (crit > 0) '+${pct(crit)} de coups critiques',
+      if (omnivamp > 0) '${pct(omnivamp)} d\'omnivampirisme',
+      if (speed > 0) '+${pct(speed)} de vitesse de déplacement',
+      if (range > 0) '+${pct(range)} de portée',
       if (mana > 0) '+${mana.round()} mana',
       if (manaRegen > 0) '+${pct(manaRegen)} de régénération de mana',
       if (ultCooldown > 0) '-${ultCooldown.round()} s de délai de l\'ultime',
@@ -239,7 +263,7 @@ class ShopItems {
       id: 'tome',
       name: "Tome d'apprenti",
       cost: 170,
-      power: 0.1,
+      ap: 30,
       color: 0xFFB06CFF,
       glyph: ItemGlyph.tome);
   static const crystal = ShopItemDef(
@@ -255,14 +279,14 @@ class ShopItems {
       id: 'glass',
       name: 'Sablier fêlé',
       cost: 160,
-      haste: 0.5,
+      abilityHaste: 8,
       color: 0xFF7FD8FF,
       glyph: ItemGlyph.hourglass);
   static const plate = ShopItemDef(
       id: 'plate',
       name: 'Plaque runique',
       cost: 170,
-      reduction: 0.06,
+      armor: 15,
       color: 0xFF9DB4CC,
       glyph: ItemGlyph.plate);
   static const fang = ShopItemDef(
@@ -280,7 +304,7 @@ class ShopItems {
       unique: '+25 % de dégâts contre les héros sous 40 % de PV.',
       cost: 220,
       from: ['tome', 'tome'],
-      power: 0.32,
+      ap: 100,
       execute: 0.25,
       color: 0xFFFF7A3C,
       glyph: ItemGlyph.grimoire);
@@ -289,8 +313,8 @@ class ShopItems {
       name: 'Lame sangsue',
       unique: 'Le vol de vie au-delà de tes PV max devient un bouclier (jusqu\'à 12 % de tes PV max).',
       cost: 210,
-      from: ['tome', 'fang'],
-      power: 0.18,
+      from: ['long_sword', 'fang'],
+      ad: 30,
       lifesteal: 0.15,
       attackSpeed: 0.12,
       overhealShield: 0.12,
@@ -301,8 +325,8 @@ class ShopItems {
       name: 'Lunette du lynx',
       unique: '+20 % de portée : tu touches de plus loin que tout le monde.',
       cost: 220,
-      from: ['tome', 'boots'],
-      power: 0.12,
+      from: ['long_sword', 'boots'],
+      ad: 20,
       speed: 0.05,
       range: 0.2,
       crit: 0.15,
@@ -325,7 +349,7 @@ class ShopItems {
       unique: 'Sous 40 % de PV : bouclier de 25 % de tes PV max (toutes les 30 s). Tes attaques de base infligent +3 % de tes PV max.',
       cost: 220,
       from: ['plate', 'crystal'],
-      reduction: 0.12,
+      armor: 40,
       hp: 320,
       lowHpShield: 0.25,
       hpOnHit: 0.03,
@@ -336,8 +360,8 @@ class ShopItems {
       name: 'Manteau de braise',
       unique: 'En combat, brûle les ennemis autour de toi (220) : 3,5 % de tes PV max par seconde.',
       cost: 200,
-      from: ['crystal', 'plate'],
-      reduction: 0.06,
+      from: ['crystal', 'null_cloak'],
+      mr: 40,
       hp: 420,
       immolate: 0.035,
       color: 0xFF8C7BFF,
@@ -358,7 +382,7 @@ class ShopItems {
       unique: 'Lancer ton ultime réduit de moitié le délai restant de tes sorts.',
       cost: 220,
       from: ['glass', 'glass'],
-      haste: 1.8,
+      abilityHaste: 25,
       ultCooldown: 20,
       ultRefund: 0.5,
       color: 0xFFFFD45C,
@@ -366,20 +390,20 @@ class ShopItems {
   static const springStaff = ShopItemDef(
       id: 'spring_staff',
       name: 'Bâton de source',
-      unique: 'Ton mana max te donne de la puissance : +1 % par 12,5 mana (20 % max).',
+      unique: 'Ton mana max te donne de la puissance : +5 % de ton mana max.',
       cost: 200,
       from: ['glass', 'tome'],
-      power: 0.15,
-      haste: 0.8,
+      ap: 50,
+      abilityHaste: 12,
       mana: 60,
       manaRegen: 0.4,
-      manaPower: 0.0008,
+      manaPower: 0.05,
       color: 0xFF5C9DFF,
       glyph: ItemGlyph.staff);
   static const hunterTrophy = ShopItemDef(
       id: 'hunter_trophy',
       name: 'Trophée du chasseur',
-      unique: '+40 % de dégâts contre les monstres, +30 % d\'or et d\'XP des monstres. Chaque monstre tué : +1 % de puissance, chaque élimination : +3 % (15 % max).',
+      unique: '+40 % de dégâts contre les monstres, +30 % d\'or et d\'XP des monstres. Chaque monstre tué : +1 % de dégâts, chaque élimination : +3 % (15 % max).',
       cost: 170,
       from: ['fang', 'boots'],
       monsterDamage: 0.4,
@@ -396,7 +420,7 @@ class ShopItems {
       cost: 280,
       from: ['crystal', 'plate'],
       hp: 250,
-      reduction: 0.06,
+      armor: 20,
       secondWind: true,
       color: 0xFFF2F2F2,
       glyph: ItemGlyph.wings);
@@ -407,7 +431,7 @@ class ShopItems {
       cost: 260,
       from: ['boots', 'glass'],
       speed: 0.06,
-      haste: 0.5,
+      abilityHaste: 8,
       blink: true,
       color: 0xFFB8F1FF,
       glyph: ItemGlyph.shard);
@@ -426,7 +450,7 @@ class ShopItems {
       unique: 'Une attaque de base sur trois inflige +80 % de dégâts.',
       cost: 230,
       from: ['dagger', 'dagger'],
-      power: 0.1,
+      ad: 15,
       attackSpeed: 0.45,
       crit: 0.25,
       thirdHit: 0.8,
@@ -437,8 +461,9 @@ class ShopItems {
       name: 'Lame du crépuscule',
       unique: 'Tes attaques de base ralentissent de 30 % pendant 1 s.',
       cost: 220,
-      from: ['dagger', 'tome'],
-      power: 0.25,
+      from: ['dagger', 'long_sword'],
+      ad: 35,
+      lethality: 10,
       attackSpeed: 0.12,
       basicSlow: 0.3,
       color: 0xFF9B6BFF,
@@ -464,8 +489,8 @@ class ShopItems {
       name: "Lame de l'aube",
       unique: 'Tes coups critiques infligent +50 % de dégâts.',
       cost: 230,
-      from: ['crit_gem', 'tome'],
-      power: 0.18,
+      from: ['crit_gem', 'long_sword'],
+      ad: 35,
       crit: 0.3,
       critDamage: 0.5,
       color: 0xFFFFD27A,
@@ -478,6 +503,7 @@ class ShopItems {
       from: ['dagger', 'fang'],
       attackSpeed: 0.35,
       lifesteal: 0.1,
+      armorPen: 0.25,
       pctOnHit: 0.04,
       color: 0xFFE0302A,
       glyph: ItemGlyph.fang);
@@ -497,8 +523,9 @@ class ShopItems {
       name: 'Croc de minuit',
       unique: 'Ton premier coup sur un héros inflige +60 % de dégâts (toutes les 8 s).',
       cost: 230,
-      from: ['crit_gem', 'tome'],
-      power: 0.25,
+      from: ['crit_gem', 'long_sword'],
+      ad: 40,
+      lethality: 12,
       crit: 0.12,
       opener: 0.6,
       color: 0xFF8E5CFF,
@@ -509,7 +536,8 @@ class ShopItems {
       unique: "Après une élimination : invisible 3 s, et l'Écho de mort ne te révèle pas.",
       cost: 210,
       from: ['fang', 'boots'],
-      power: 0.18,
+      ad: 30,
+      lethality: 8,
       speed: 0.08,
       lifesteal: 0.05,
       stealthOnKill: 3,
@@ -521,18 +549,19 @@ class ShopItems {
       unique: 'Après un sort, ta prochaine attaque de base (dans les 3 s) inflige +100 % de dégâts.',
       cost: 220,
       from: ['tome', 'glass'],
-      power: 0.15,
-      haste: 0.6,
+      ad: 15,
+      ap: 40,
+      abilityHaste: 10,
       spellblade: 1.0,
       color: 0xFF5CE0FF,
       glyph: ItemGlyph.blade);
   static const archCrown = ShopItemDef(
       id: 'arch_crown',
       name: "Couronne de l'archimage",
-      unique: '+20 % de dégâts, multipliés par tous tes autres bonus.',
+      unique: 'Ta puissance totale est augmentée de 20 %.',
       cost: 250,
       from: ['tome', 'mana_pearl'],
-      power: 0.25,
+      ap: 80,
       mana: 60,
       amplify: 0.2,
       color: 0xFFFFB347,
@@ -543,7 +572,7 @@ class ShopItems {
       unique: 'Tes sorts ralentissent de 30 % pendant 1,5 s.',
       cost: 220,
       from: ['crystal', 'tome'],
-      power: 0.15,
+      ap: 50,
       hp: 240,
       spellSlow: 0.3,
       color: 0xFF9BE8FF,
@@ -554,7 +583,8 @@ class ShopItems {
       unique: 'Tes sorts brûlent les héros : 1,5 % de leurs PV max par seconde pendant 3 s.',
       cost: 220,
       from: ['tome', 'mana_pearl'],
-      power: 0.18,
+      ap: 60,
+      magicPen: 12,
       manaRegen: 0.3,
       spellBurn: 0.015,
       color: 0xFFE0603A,
@@ -566,7 +596,7 @@ class ShopItems {
       cost: 220,
       from: ['plate', 'plate'],
       hp: 200,
-      reduction: 0.12,
+      armor: 55,
       thorns: 0.4,
       thornSlow: 0.15,
       color: 0xFF6FA86A,
@@ -578,10 +608,26 @@ class ShopItems {
       cost: 220,
       from: ['plate', 'crystal'],
       hp: 420,
-      reduction: 0.05,
+      armor: 20,
+      mr: 20,
       antiBurst: 0.45,
       color: 0xFFC9B27A,
       glyph: ItemGlyph.heart);
+
+  static const longSword = ShopItemDef(
+      id: 'long_sword',
+      name: 'Épée longue',
+      cost: 160,
+      ad: 15,
+      color: 0xFFE8D7B0,
+      glyph: ItemGlyph.blade);
+  static const nullCloak = ShopItemDef(
+      id: 'null_cloak',
+      name: 'Cape anti-magie',
+      cost: 170,
+      mr: 15,
+      color: 0xFF9C8CFF,
+      glyph: ItemGlyph.cloak);
 
   // New items go at the end (item indices are on the wire).
   static const List<ShopItemDef> all = [
@@ -591,11 +637,12 @@ class ShopItems {
     dagger, stormBow, twilightBlade,
     critGem, manaPearl, dawnEdge, ruinBow, galeBow, nightFang, stalkerVeil, runeBlade, archCrown, frostScepter,
     tormentStaff, thornMail, colossusAegis,
+    longSword, nullCloak,
   ];
 
   /// Shop sections of the completed items (default: DIVERS).
   static const Map<String, int> roleOf = {
-    'grimoire': ItemRole.mage | ItemRole.assassin,
+    'grimoire': ItemRole.mage,
     'leech_blade': ItemRole.adc | ItemRole.assassin,
     'lynx_lens': ItemRole.adc,
     'golem_heart': ItemRole.tank,
@@ -667,7 +714,7 @@ class ShopItems {
       ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'golem_heart', 'runic_cuirass']),
     ],
     [ // Umbra
-      ('Explosif', ['night_fang', 'grimoire', 'dawn_edge', 'storm_boots', 'second_wind']),
+      ('Explosif', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind']),
       ('Traque', ['twilight_blade', 'stalker_veil', 'storm_boots', 'leech_blade', 'colossus_aegis']),
       ('Mixte', ['night_fang', 'twilight_blade', 'stalker_veil', 'storm_boots', 'second_wind']),
     ],
@@ -682,7 +729,7 @@ class ShopItems {
       ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'hunter_trophy', 'blink_shard']),
     ],
     [ // Vesper
-      ('Embuscade', ['night_fang', 'grimoire', 'dawn_edge', 'storm_boots', 'second_wind']),
+      ('Embuscade', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind']),
       ('Traque', ['twilight_blade', 'stalker_veil', 'rune_blade', 'storm_boots', 'second_wind']),
       ('Critique', ['dawn_edge', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind']),
     ],
@@ -693,7 +740,7 @@ class ShopItems {
     ],
     [ // Morga
       ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind']),
-      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'frost_scepter']),
+      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind']),
       ('Anti-assassins', ['colossus_aegis', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots']),
     ],
     [ // Rikko
@@ -702,7 +749,7 @@ class ShopItems {
       ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'golem_heart', 'second_wind']),
     ],
     [ // Vhar
-      ('Explosif', ['night_fang', 'grimoire', 'twilight_blade', 'storm_boots', 'second_wind']),
+      ('Explosif', ['night_fang', 'leech_blade', 'twilight_blade', 'storm_boots', 'second_wind']),
       ('Combattant', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots']),
       ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'golem_heart', 'storm_boots']),
     ],

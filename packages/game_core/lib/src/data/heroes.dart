@@ -102,6 +102,15 @@ class HeroDef {
   /// camps too fast deal less to monsters only, never to heroes).
   final double monsterDamage;
 
+  /// Bonus attack speed per level (Wild Rift growth: marksmen the most).
+  final double attackSpeedPerLevel;
+
+  /// Main damage type of the spells (adaptive force follows it).
+  final DamageType damageType;
+
+  /// Armor and magic resist at level 1, and gained per level.
+  final double armor, mr, armorPerLevel, mrPerLevel;
+
   /// Difficulty 1..3 (shown in hero select).
   final int difficulty;
 
@@ -121,6 +130,12 @@ class HeroDef {
     required this.title,
     required this.role,
     this.monsterDamage = 1.0,
+    this.attackSpeedPerLevel = 0.02,
+    required this.damageType,
+    this.armor = 26,
+    this.mr = 28,
+    this.armorPerLevel = 2.5,
+    this.mrPerLevel = 1.2,
     required this.description,
     required this.maxHp,
     required this.speed,
@@ -160,6 +175,12 @@ class Heroes {
     id: 'pyra',
     name: 'Pyra',
     title: 'Mage de feu',
+    attackSpeedPerLevel: 0.015,
+    damageType: DamageType.magic,
+    armor: 22,
+    mr: 28,
+    armorPerLevel: 2.4,
+    mrPerLevel: 1.0,
     role: 'Dégâts de zone',
     description:
         'Enchaîne ses sorts pour cumuler la Brûlure et faire exploser ses cibles.',
@@ -194,6 +215,12 @@ class Heroes {
     id: 'glacius',
     name: 'Glacius',
     title: 'Mage de glace',
+    attackSpeedPerLevel: 0.015,
+    damageType: DamageType.magic,
+    armor: 24,
+    mr: 30,
+    armorPerLevel: 2.6,
+    mrPerLevel: 1.2,
     role: 'Contrôle',
     description:
         'Ralentit, enferme et gèle. Le Givre cumulé finit par figer ses ennemis.',
@@ -229,6 +256,12 @@ class Heroes {
     id: 'sylve',
     name: 'Sylve',
     title: 'Druidesse',
+    attackSpeedPerLevel: 0.02,
+    damageType: DamageType.magic,
+    armor: 28,
+    mr: 30,
+    armorPerLevel: 2.8,
+    mrPerLevel: 1.3,
     role: 'Soutien / métamorphe',
     description:
         'Soigne, crée des buissons pour son équipe et se transforme en bête.',
@@ -263,6 +296,12 @@ class Heroes {
     id: 'umbra',
     name: 'Umbra',
     title: "Assassin de l'ombre",
+    attackSpeedPerLevel: 0.03,
+    damageType: DamageType.physical,
+    armor: 28,
+    mr: 30,
+    armorPerLevel: 2.8,
+    mrPerLevel: 1.3,
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
@@ -298,6 +337,12 @@ class Heroes {
     id: 'brann',
     name: 'Brann',
     title: 'Gardien runique',
+    attackSpeedPerLevel: 0.02,
+    damageType: DamageType.magic,
+    armor: 40,
+    mr: 34,
+    armorPerLevel: 3.6,
+    mrPerLevel: 1.8,
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
@@ -335,6 +380,12 @@ class Heroes {
     id: 'kael',
     name: 'Kael',
     title: 'Archer astral',
+    attackSpeedPerLevel: 0.04,
+    damageType: DamageType.physical,
+    armor: 22,
+    mr: 28,
+    armorPerLevel: 2.4,
+    mrPerLevel: 1.0,
     role: 'Tireur',
     description:
         'Punit à très longue distance. Voit plus loin que tous.',
@@ -362,13 +413,18 @@ class Heroes {
     difficulty: 2,
     maxMana: 95,
     manaRegen: 4.2,
-    critChance: 0.15,
   );
 
   static const vesper = HeroDef(
     id: 'vesper',
     name: 'Vesper',
     title: "L'Illusionniste",
+    attackSpeedPerLevel: 0.03,
+    damageType: DamageType.physical,
+    armor: 26,
+    mr: 30,
+    armorPerLevel: 2.6,
+    mrPerLevel: 1.2,
     role: 'Infiltratrice',
     description:
         'Disparaît hors combat, piège les passages et frappe depuis l\'invisible.',
@@ -407,6 +463,12 @@ class Heroes {
     id: 'hakon',
     name: 'Hakon',
     title: 'Le Trappeur',
+    attackSpeedPerLevel: 0.035,
+    damageType: DamageType.physical,
+    armor: 24,
+    mr: 28,
+    armorPerLevel: 2.5,
+    mrPerLevel: 1.0,
     role: 'Piégeur',
     description:
         'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
@@ -437,13 +499,18 @@ class Heroes {
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
-    critChance: 0.1,
   );
 
   static const morga = HeroDef(
     id: 'morga',
     name: 'Morga',
     title: 'La Geôlière',
+    attackSpeedPerLevel: 0.025,
+    damageType: DamageType.physical,
+    armor: 38,
+    mr: 32,
+    armorPerLevel: 3.4,
+    mrPerLevel: 1.7,
     role: 'Combattante',
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
@@ -478,6 +545,12 @@ class Heroes {
     id: 'rikko',
     name: 'Rikko',
     title: "L'Artificier",
+    attackSpeedPerLevel: 0.04,
+    damageType: DamageType.physical,
+    armor: 26,
+    mr: 28,
+    armorPerLevel: 2.6,
+    mrPerLevel: 1.0,
     role: 'Tireur',
     description:
         'Ses carreaux ricochent d\'un ennemi à l\'autre ; bondit par-dessus les obstacles.',
@@ -507,13 +580,18 @@ class Heroes {
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
-    critChance: 0.1,
   );
 
   static const vhar = HeroDef(
     id: 'vhar',
     name: 'Vhar',
     title: 'Le Berserker de sang',
+    attackSpeedPerLevel: 0.03,
+    damageType: DamageType.physical,
+    armor: 32,
+    mr: 32,
+    armorPerLevel: 3.0,
+    mrPerLevel: 1.5,
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
@@ -549,6 +627,12 @@ class Heroes {
     id: 'nyx',
     name: 'Nyx',
     title: 'Tisseuse du vide',
+    attackSpeedPerLevel: 0.015,
+    damageType: DamageType.magic,
+    armor: 24,
+    mr: 30,
+    armorPerLevel: 2.6,
+    mrPerLevel: 1.2,
     role: 'Contrôle',
     description:
         'Échange sa place avec ses ennemis et les attire dans des puits de gravité.',
@@ -579,6 +663,33 @@ class Heroes {
   );
 
   static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx];
+
+  /// Spell index -> (owner's damage type, slot: 0 basic, 3 ultimate, 1 other).
+  static final Map<int, (DamageType, int)> _owner = () {
+    final m = <int, (DamageType, int)>{};
+    for (final hd in all) {
+      m[hd.spell1.index] = (hd.damageType, 1);
+      m[hd.spell2.index] = (hd.damageType, 1);
+      m[hd.spell3.index] = (hd.damageType, 1);
+      m[hd.ultimate.index] = (hd.damageType, 3);
+      m[hd.basic.index] = (DamageType.physical, 0);
+      if (hd.formBasic != null) m[hd.formBasic!.index] = (DamageType.physical, 0);
+    }
+    return m;
+  }();
+
+  /// Wild Rift damage type of [s]: basic attacks are physical, spells take
+  /// their hero's type unless the spell sets its own.
+  static DamageType typeOf(SpellDef s) => s.damageType ?? (_owner[s.index]?.$1 ?? DamageType.magic);
+
+  /// Share of bonus AD (physical) or AP (magic) added to [s]'s damage.
+  static double ratioOf(SpellDef s) {
+    if (s.ratio >= 0) return s.ratio;
+    final o = _owner[s.index];
+    if (o != null && o.$2 == 0) return 1.0;
+    final ult = o != null && o.$2 == 3;
+    return (typeOf(s) == DamageType.physical ? 0.8 : 0.6) + (ult ? 0.2 : 0);
+  }
 
   static HeroDef byIndex(int i) => all[i.clamp(0, all.length - 1)];
 }

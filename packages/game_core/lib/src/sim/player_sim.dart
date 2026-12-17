@@ -61,10 +61,11 @@ class CastInfo {
 class PlayerSim {
   static const double dt = GameConfig.dt;
 
-  /// Wind-up of a basic attack: a fifth of the attack interval (scales with
-  /// attack speed), 0.09 to 0.20 s.
+  /// Wind-up of a basic attack, Wild Rift style: a share of the base attack
+  /// interval, shortened by bonus attack speed at half rate (so stacking
+  /// attack speed does not make kiting free), 0.09 to 0.26 s.
   static double basicWindup(Player p, SpellDef basic) =>
-      clampD(GameConfig.basicWindupShare * p.cooldownFor(0, basic), 0.09, 0.20);
+      clampD(GameConfig.basicWindupShare * basic.cooldown / (1 + p.attackSpeed * 0.5), 0.09, 0.26);
 
   static void step(Player p, PlayerInput inp, Collider col, CastSink? sink,
       {required bool started}) {
@@ -322,7 +323,7 @@ class PlayerSim {
     if (spell.frenzyTime > 0) {
       p
         ..empowerTimer = spell.frenzyTime
-        ..empowerCharges = 0
+        ..empowerCharges = spell.empowerBasic > 0 ? spell.empowerCharges : 0
         ..empowerSpell = spell.index;
     }
     // Casting cancels a potion or a recall (also a spell released at the end
@@ -376,9 +377,6 @@ class PlayerSim {
         p.dashSpeed = spell.range / spell.duration;
         p.dashSpell = spell.index;
         p.trailAcc = 0;
-        if (identical(spell, Spells.tumble) || spell.id == Spells.tumble.id) {
-          p.fullCharge = true;
-        }
       case SpellKind.blink:
         if (spell.id == Spells.shadowStep.id && p.has(Items.sigUmbra)) p.cooldowns[5] = 0;
         var bx = tx, by = ty;

@@ -366,7 +366,7 @@ extension _Jungle on World {
     m.hitFlash = 1;
     src.combatTimer = GameConfig.outOfCombatDelay;
     if (spell.index != src.hero.ultimate.index) src.ult = math.min(100, src.ult + amt * GameConfig.ultPerDamageDealt * 0.4);
-    final steal = src.lifesteal + HeroMech.bloodSteal(src);
+    final steal = (basic ? src.lifesteal : 0) + src.omnivamp + HeroMech.bloodSteal(src);
     if (steal > 0 && src.active) src.hp = math.min(src.maxHp, src.hp + amt * steal);
     events.add(GameEvent(EventType.monsterHit,
         a: m.id & 0x7FFF, b: src.id, x: m.x, y: m.y, value: amt, extra: spell.index));
