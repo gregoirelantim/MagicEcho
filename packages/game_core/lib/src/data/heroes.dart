@@ -348,7 +348,7 @@ class Heroes {
     role: 'Tank',
     description:
         'Protège son équipe derrière sa barrière, charge et étourdit au marteau.',
-    maxHp: 1500,
+    maxHp: 1460,
     speed: 190,
     vision: 400,
     passive: PassiveDef(

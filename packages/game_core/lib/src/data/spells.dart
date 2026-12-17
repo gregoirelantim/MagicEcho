@@ -1131,13 +1131,13 @@ class Spells {
   static const whirlwind = SpellDef(
     id: 'whirlwind',
     name: 'Tourbillon',
-    description: 'Coûte 5 % des PV actuels. Tournoie (rayon 150) : 150 dégâts, et soigne 30 PV par héros touché.',
+    description: 'Coûte 5 % des PV actuels. Tournoie (rayon 150) : 160 dégâts, et soigne 30 PV par héros touché.',
     kind: SpellKind.cone,
     aim: AimShape.self,
     cooldown: 6,
     range: 150,
     angle: 2 * math.pi,
-    damage: 150,
+    damage: 160,
     healPerHit: 30,
     hpCost: 0.05,
   );
