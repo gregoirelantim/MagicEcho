@@ -140,6 +140,17 @@ void main() {
     expect(b.armor, greaterThan(0));
   });
 
+  test('a rain spreads its AP ratio over its ticks', () {
+    final w = setup();
+    final b = w.players[1];
+    final rain = Spells.meteorRain;
+    final base = b.damageMulFor(rain);
+    give(b, ShopItems.grimoire);
+    final ticks = rain.duration / rain.tick;
+    // Whole-spell bonus = ratio x AP, whatever the tick count.
+    expect((b.damageMulFor(rain) - base) * rain.damage * ticks, closeTo(Heroes.ratioOf(rain) * b.ap, 1e-6));
+  });
+
   test('ability haste: cooldown x 100 / (100 + haste)', () {
     final w = setup();
     final a = w.players[0];

@@ -442,6 +442,10 @@ class BotBrain {
 
   int _preyId = -1;
 
+  /// Camp we backed off from, left alone until [_bailUntil].
+  int _bailCamp = -999;
+  double _bailUntil = 0;
+
   Monster? _pickMonster(World w, Player me, List<Player> team, ZoneState zone, double hpFrac) {
     if (w.monsters.isEmpty) return null;
     Monster? cur;
@@ -456,6 +460,10 @@ class BotBrain {
       // bots read it sooner); the monster leashes back.
       final losing = hpFrac < 0.3 + 0.2 * skill && cur.hp / cur.maxHp > hpFrac * (1.8 - 0.6 * skill);
       if (hpFrac > 0.25 && epicOk && !losing) return cur;
+      if (losing) {
+        _bailCamp = cur.camp;
+        _bailUntil = w.time + 20;
+      }
     }
     _preyId = -1;
     if (hpFrac < 0.5) return null;
@@ -464,6 +472,7 @@ class BotBrain {
     var bestScore = double.infinity;
     for (final m in w.monsters) {
       if (m.returning || !inZone(m)) continue;
+      if (m.camp == _bailCamp && w.time < _bailUntil) continue;
       final d = dist(me.x, me.y, m.x, m.y);
       final known = m.def.epic || Vision.pointVisible(team, m.x, m.y, m.def.radius);
       if (!known) continue;
@@ -487,7 +496,7 @@ class BotBrain {
       var cd = 1900.0;
       int? camp;
       for (var i = 0; i < w.map.camps.length; i++) {
-        if (w.campTimers[i] > 0) continue;
+        if (w.campTimers[i] > 0 || (i == _bailCamp && w.time < _bailUntil)) continue;
         final c = w.map.camps[i];
         if (dist(c.x, c.y, zone.toX, zone.toY) > zone.toR - 100) continue;
         final d = dist(me.x, me.y, c.x, c.y);

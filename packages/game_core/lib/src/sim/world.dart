@@ -667,7 +667,7 @@ class World implements CastSink {
         if (!_isEnemy(p, t)) continue;
         if (segPointDist2(w.x1, w.y1, w.x2, w.y2, t.x, t.y) <=
             sqr(spell.recastRadius + t.radius)) {
-          _hit(p, t, spell, spell.recastDamage * p.damageMulFor(spell));
+          _hit(p, t, spell, spell.recastDamage * p.damageMulFor(spell, base: spell.recastDamage));
         }
       }
     }
@@ -692,7 +692,7 @@ class World implements CastSink {
             delay: 0,
             remaining: spell.trailDuration,
             duration: spell.trailDuration,
-            damage: spell.trailDps * p.damageMulFor(spell)));
+            damage: spell.trailDps * p.damageMulFor(spell, base: spell.trailDps, hits: 3)));
       }
     }
     if (spell.damage > 0) {
@@ -1322,7 +1322,8 @@ class World implements CastSink {
         if (p.markTimer <= 0 && p.markOwner >= 0) {
           final src = _byId[p.markOwner];
           final m = Spells.mark;
-          final dmg = (m.amount + p.markStored * m.amount2) * (src?.damageMul ?? 1);
+          // The stored damage was already scaled when it was dealt.
+          final dmg = m.amount * (src?.damageMulFor(m) ?? 1) + p.markStored * m.amount2;
           p.markOwner = -1;
           p.markStored = 0;
           events.add(GameEvent(EventType.markDetonate, a: p.id, x: p.x, y: p.y));
@@ -1950,7 +1951,11 @@ class World implements CastSink {
   /// -3 monsters (no source) or hero passives, -4 immolation, -5 thorns,
   /// -6 spell burn.
   DamageType _damageTypeOf(Player? src, int spellIdx, bool basicHit) {
-    if (src == null) return spellIdx == -1 ? DamageType.pure : DamageType.physical;
+    if (src == null) {
+      // No source: the zone (pure), a monster (-3, physical), or a burn
+      // whose caster left (magic).
+      return spellIdx == -1 ? DamageType.pure : (spellIdx == -3 ? DamageType.physical : DamageType.magic);
+    }
     if (basicHit) return DamageType.physical;
     if (spellIdx >= 0) return Heroes.typeOf(Spells.byIndex(spellIdx));
     return switch (spellIdx) { -2 || -4 || -5 || -6 => DamageType.magic, _ => src.hero.damageType };
@@ -2079,7 +2084,7 @@ class World implements CastSink {
       if (type != DamageType.pure) {
         var r = type == DamageType.physical ? t.armor : t.mr;
         if (src == null) {
-          amt *= GameConfig.monsterDamageVsArmor;
+          if (spellIdx == -3) amt *= GameConfig.monsterDamageVsArmor;
         } else if (type == DamageType.physical) {
           r = r * (1 - src.items.armorPen) - src.items.lethality;
         } else {

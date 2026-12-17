@@ -480,16 +480,21 @@ class Player {
       (1 + items.amplify);
 
   /// Damage multiplier of [s]: the generic bonuses plus its scaling, as
-  /// damage + ratio x bonus AD / AP (Wild Rift), expressed on its base.
-  double damageMulFor(SpellDef s, {bool basic = false}) {
+  /// damage + ratio x bonus AD / AP (Wild Rift), expressed on its base
+  /// ([base]: the damage field it multiplies). The ratio is for the whole
+  /// spell: spread over a rain's ticks, a volley's arrows, or [hits].
+  double damageMulFor(SpellDef s, {bool basic = false, double? base, double hits = 1}) {
     final type = basic ? DamageType.physical : Heroes.typeOf(s);
-    final base = s.damage > 0 ? s.damage : 80.0;
+    final b = base ?? (s.damage > 0 ? s.damage : 80.0);
+    var n = hits;
+    if (s.kind == SpellKind.rain && s.tick > 0) n = math.max(1.0, s.duration / s.tick);
+    if (s.kind == SpellKind.volley) n = 2;
     final flat = switch (type) {
       DamageType.physical => (basic ? 1.0 : Heroes.ratioOf(s)) * bonusAd,
       DamageType.magic => Heroes.ratioOf(s) * ap,
       DamageType.pure => 0.0,
     };
-    return _genericMul + flat / base;
+    return _genericMul + flat / (b * n);
   }
 
   /// Damage multiplier when no spell is known (passives, items): the hero's
