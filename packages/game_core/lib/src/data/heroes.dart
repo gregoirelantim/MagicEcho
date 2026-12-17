@@ -421,7 +421,7 @@ class Heroes {
     id: 'vesper',
     name: 'Vesper',
     title: "L'Illusionniste",
-    attackSpeedPerLevel: 0.03,
+    attackSpeedPerLevel: 0.04,
     damageType: DamageType.physical,
     armor: 26,
     mr: 30,
@@ -455,6 +455,7 @@ class Heroes {
     glowColor: 0xFFE05A9A,
     preferredRange: 260,
     difficulty: 3,
+    monsterDamage: 1.25,
     maxMana: 100,
     manaRegen: 4.2,
   );

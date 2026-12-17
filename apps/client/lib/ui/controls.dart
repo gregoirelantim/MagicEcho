@@ -922,19 +922,40 @@ class _ControlsPainter extends CustomPainter {
   /// Locked enemy: portrait chip next to the attack button (tap: unlock).
   void _lockChip(Canvas canvas) {
     final id = c.lockedId;
-    if (id < 0 || id >= MatchController.monsterTag) return;
-    final e = c.session.entry(id);
-    if (e == null) return;
+    if (id < 0) return;
+    final monster = id >= MatchController.monsterTag;
+    final e = monster ? null : c.session.entry(id);
+    if (!monster && e == null) return;
     final bu = l.bu;
     final p = l.lockChip;
     final r = l.lockChipR;
     final seen = c.targetVisible(id);
+    if (monster && !seen) return;
     final pulse = 0.5 + 0.5 * math.sin(c.time * 5);
     _stroke
       ..strokeWidth = 2 * bu
       ..color = TeamColors.enemy.withOpacity(0.35 + 0.35 * pulse);
     canvas.drawCircle(p, r + 4 * bu, _stroke);
-    PortraitCache.medallion(canvas, p, r, e.hero, TeamColors.enemy, ringWidth: 2.4 * bu);
+    if (e != null) {
+      PortraitCache.medallion(canvas, p, r, e.hero, TeamColors.enemy, ringWidth: 2.4 * bu);
+    } else {
+      // Locked monster: dark disc with three claw marks.
+      _fill.color = const Color(0xF0181014);
+      canvas.drawCircle(p, r, _fill);
+      _stroke
+        ..strokeWidth = 2.4 * bu
+        ..color = TeamColors.enemy;
+      canvas.drawCircle(p, r, _stroke);
+      _stroke
+        ..strokeWidth = 2.2 * bu
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0xFFFFD9C2);
+      for (var k = -1; k <= 1; k++) {
+        final o = Offset(k * r * 0.32, 0);
+        canvas.drawLine(p + o + Offset(r * 0.18, -r * 0.5), p + o + Offset(-r * 0.18, r * 0.5), _stroke);
+      }
+      _stroke.strokeCap = StrokeCap.butt;
+    }
     if (!seen) {
       _fill.color = const Color(0x99000000);
       canvas.drawCircle(p, r, _fill);
@@ -956,11 +977,11 @@ class _ControlsPainter extends CustomPainter {
   void _picker(Canvas canvas) {
     final att = c.input.attack;
     if (att == null || !att.pickOpen || att.pickHover < 0) return;
-    final e = c.session.entry(att.pickHover);
-    if (e == null) return;
+    final name = c.targetName(att.pickHover);
+    if (name == null) return;
     final bu = l.bu;
     // name on a pill over the attack button (the thumb hides the button)
-    final tp = _text.get(e.name, 10 * bu, const Color(0xFFFFE9A8), weight: FontWeight.w900);
+    final tp = _text.get(name, 10 * bu, const Color(0xFFFFE9A8), weight: FontWeight.w900);
     final at = l.attack - Offset(0, l.attackR + 14 * bu);
     final pill = RRect.fromRectAndRadius(
         Rect.fromCenter(center: at, width: tp.width + 14 * bu, height: tp.height + 6 * bu), Radius.circular(8 * bu));

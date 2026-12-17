@@ -488,15 +488,40 @@ class MatchController extends ChangeNotifier {
         }
       }
     }
-    if (attackOnTop && !walking && !basic.chargeable && me.cooldowns[0] <= 0 && (att.dragging || _meleeInReach(basic, sel))) {
-      final (ax, ay) = sel != null
-          ? _aimAt(0, sel)
-          : att.dragging
-              ? _manualAim(0, att.dragX, att.dragY)
-              : _autoAim(0);
+    // Wild Rift: a basic attack needs something to hit within reach (an
+    // enemy, a monster or a map prop): never into the void, so holding the
+    // button (e.g. while sliding to lock someone far away) never plants
+    // the hero in a wind-up.
+    final hit = basic.chargeable ? null : _basicAim(basic, sel);
+    if (attackOnTop && !walking && !basic.chargeable && me.cooldowns[0] <= 0 && hit != null) {
       raw.cast = 0;
-      raw.aimX = ax;
-      raw.aimY = ay;
+      raw.aimX = hit.$1;
+      raw.aimY = hit.$2;
+    }
+
+    // Tap on attack with the target a bit out of reach: walk to it, then hit
+    // (Wild Rift move-attack). Moving the stick or 2.5 s cancels it.
+    if (_chaseId >= 0) {
+      final t = _byId(_chaseId);
+      if (t == null || time > _chaseUntil || !stickIdle || attackOnTop || basic.chargeable) {
+        _chaseId = -1;
+      } else {
+        final a = _basicAim(basic, t);
+        if (a == null) {
+          final dx = t.x - session.selfX, dy = t.y - session.selfY;
+          final d = math.sqrt(dx * dx + dy * dy);
+          if (d > 1) {
+            raw
+              ..moveX = dx / d
+              ..moveY = dy / d;
+          }
+        } else if (me.cooldowns[0] <= 0 && raw.cast < 0) {
+          raw.cast = 0;
+          raw.aimX = a.$1;
+          raw.aimY = a.$2;
+          _chaseId = -1;
+        }
+      }
     }
 
     // Released buttons.
@@ -507,8 +532,26 @@ class MatchController extends ChangeNotifier {
         c.ttl--;
         continue;
       }
-      if (c.slot == 0 && !basic.chargeable && me.cooldowns[0] > 0) {
-        c.ttl--;
+      if (c.slot == 0 && !basic.chargeable) {
+        // Quick tap: hit what is in reach, else walk to the target.
+        final a = _basicAim(basic, null);
+        if (a == null) {
+          final t = _target(spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100));
+          if (t != null) {
+            _chaseId = t.id;
+            _chaseUntil = time + 2.5;
+          }
+          c.ttl = 0;
+          continue;
+        }
+        if (me.cooldowns[0] > 0) {
+          c.ttl--;
+          continue;
+        }
+        raw.cast = 0;
+        raw.aimX = a.$1;
+        raw.aimY = a.$2;
+        c.ttl = 0;
         continue;
       }
       final (ax, ay) = c.manual ? _manualAim(c.slot, c.dx, c.dy) : _autoAim(c.slot);
@@ -679,8 +722,8 @@ class MatchController extends ChangeNotifier {
     final mx = session.selfX, my = session.selfY;
     final range = lockRange;
     final fresh = [
-      for (final t in _enemies(heroesOnly: true))
-        if (!pickerIds.contains(t.id) && dist(mx, my, t.x, t.y) <= range) t
+      for (final t in _enemies())
+        if (!pickerIds.contains(t.id) && dist(mx, my, t.x, t.y) <= (t.monster ? monsterLockRange : range)) t
     ]..sort((a, b) => dist2(mx, my, a.x, a.y).compareTo(dist2(mx, my, b.x, b.y)));
     final add = fresh.take(pickerMax - pickerIds.length).toList()
       // left to right on screen (mirrored for left-handed controls)
@@ -690,10 +733,11 @@ class MatchController extends ChangeNotifier {
     }
   }
 
-  /// Lock-on range of the attack-button slide.
+  /// Lock-on range of the attack-button slide (heroes; monsters closer).
   double get lockRange => math.max(900.0, _reachFor(0) * 1.6);
+  static const double monsterLockRange = 650;
 
-  /// Wild Rift lock-on: the enemy hero in the direction the attack button
+  /// Wild Rift lock-on: the enemy (hero or monster) in the direction the attack button
   /// is slid ([dx], [dy] screen = world axes), -1 if none within ~55°.
   int lockCandidateToward(double dx, double dy) {
     final l = math.sqrt(dx * dx + dy * dy);
@@ -703,9 +747,9 @@ class MatchController extends ChangeNotifier {
     final range = lockRange;
     var best = -1;
     var bestScore = double.infinity;
-    for (final t in _enemies(heroesOnly: true)) {
+    for (final t in _enemies()) {
       final d = dist(mx, my, t.x, t.y);
-      if (d > range) continue;
+      if (d > (t.monster ? monsterLockRange : range)) continue;
       final diff = d < 1 ? 0.0 : wrapAngle(math.atan2(t.y - my, t.x - mx) - a).abs();
       if (diff > 0.96) continue;
       final score = diff + d / range * 0.35;
@@ -715,6 +759,18 @@ class MatchController extends ChangeNotifier {
       }
     }
     return best;
+  }
+
+  /// Display name of a target id (hero name, or monster kind), null if gone.
+  String? targetName(int id) {
+    if (id < 0) return null;
+    if (id >= monsterTag) {
+      for (final m in session.monsters) {
+        if (m.id + monsterTag == id) return Monsters.byIndex(m.type).name;
+      }
+      return null;
+    }
+    return session.entry(id)?.name;
   }
 
   /// Is [id] (picker entry) still a visible, living enemy?
@@ -756,13 +812,45 @@ class MatchController extends ChangeNotifier {
     return (math.cos(me.aim) * d, math.sin(me.aim) * d);
   }
 
-  /// Held melee basic: is the auto (or picked) target within swing reach?
-  /// True when there is no target nearby at all, or for non-melee basics.
-  bool _meleeInReach(SpellDef basic, _Target? sel) {
-    if (basic.kind != SpellKind.melee) return true;
-    final t = sel ?? _target(_reachFor(0) + 30);
-    if (t == null) return true;
-    return dist(session.selfX, session.selfY, t.x, t.y) <= spellRange(basic) + t.radius + 10;
+  /// Move-attack after a tap: target id and give-up time.
+  int _chaseId = -1;
+  double _chaseUntil = 0;
+
+  /// Wild Rift: aim of a basic attack right now: the picked (or locked, or
+  /// auto) target when within reach, else another enemy or monster within
+  /// reach, else a map prop within reach; null when there is nothing to hit
+  /// (no attack into the void). A picked target out of reach gives null.
+  (double, double)? _basicAim(SpellDef basic, _Target? sel) {
+    final mx = session.selfX, my = session.selfY;
+    final range = spellRange(basic);
+    final pad = basic.kind == SpellKind.melee ? 10.0 : 0.0;
+    bool inReach(_Target t) => dist(mx, my, t.x, t.y) <= range + t.radius + pad;
+    if (sel != null) return inReach(sel) ? _aimAt(0, sel) : null;
+    _Target? foe;
+    final best = _target(_reachFor(0) + 30);
+    if (best != null && inReach(best)) {
+      foe = best;
+    } else {
+      final near = _target(range + pad + 30);
+      if (near != null && inReach(near)) foe = near;
+    }
+    // Heroes first; between a monster and a map prop, the closer one.
+    if (foe != null && !foe.monster) return _aimAt(0, foe);
+    // Map props (blast bulbs, fruits, crystals...) are struck by attacks.
+    final snap = session.display;
+    double? bx, by;
+    var bd = foe == null ? double.infinity : dist(mx, my, foe.x, foe.y);
+    for (final pr in session.map.props) {
+      if (pr.type == PropType.windRune.index) continue;
+      if (snap != null && pr.id < snap.propGrow.length && snap.propGrow[pr.id] < 1) continue;
+      final d = dist(mx, my, pr.x, pr.y);
+      if (d > range + Props.radius[pr.type] + pad || d >= bd) continue;
+      bd = d;
+      bx = pr.x;
+      by = pr.y;
+    }
+    if (bx == null || by == null) return foe == null ? null : _aimAt(0, foe);
+    return (bx - mx, by - my);
   }
 
   /// Tap-cast auto-target reach: abilities also turn toward an enemy a bit

@@ -696,7 +696,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 1.05,
     range: 300,
-    damage: 84,
+    damage: 94,
     radius: 11,
     speed: 1250,
   );
@@ -705,7 +705,7 @@ class Spells {
     name: 'Mirage',
     description:
         'Devient invisible 1,5 s et envoie un double qui court droit devant. '
-        'Le double éclate au contact : 60 dégâts et ralentit de 40 %.',
+        'Le double éclate au contact : 100 dégâts et ralentit de 40 %.',
     kind: SpellKind.decoy,
     aim: AimShape.line,
     cooldown: 11,
@@ -714,7 +714,7 @@ class Spells {
     duration: 1.5,
     amount: 3,
     radius: 130,
-    damage: 80,
+    damage: 100,
     effect: StatusEffect.slow,
     effectPower: 0.4,
     effectDuration: 1.5,
