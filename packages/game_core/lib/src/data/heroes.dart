@@ -375,14 +375,14 @@ class Heroes {
     difficulty: 1,
     maxMana: 80,
     manaRegen: 3.4,
-    damageReduction: 0.08,
+    damageReduction: 0.06,
   );
 
   static const kael = HeroDef(
     id: 'kael',
     name: 'Kael',
     title: 'Archer astral',
-    attackSpeedPerLevel: 0.05,
+    attackSpeedPerLevel: 0.055,
     damageType: DamageType.physical,
     armor: 22,
     mr: 28,
@@ -597,7 +597,7 @@ class Heroes {
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
-    maxHp: 1100,
+    maxHp: 1150,
     speed: 200,
     vision: 410,
     passive: PassiveDef(
