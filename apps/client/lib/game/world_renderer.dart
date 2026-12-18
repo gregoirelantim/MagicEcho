@@ -3239,8 +3239,12 @@ class WorldRenderer implements EventListener, CastSink {
   @override
   void onDashStep(Player p, double fromX, double fromY) {}
 
+  // Prediction only: the server decides whether the attack starts and lands.
   @override
-  void onBasicWindup(Player p, double aimX, double aimY) {}
+  bool onBasicWindup(Player p, double aimX, double aimY) => true;
+
+  @override
+  bool onBasicRelease(Player p) => true;
 
   @override
   void onInteract(Player p) {}

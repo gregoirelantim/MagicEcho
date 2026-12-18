@@ -307,29 +307,18 @@ class MapGenerator {
       _addProp(PropType.seerBloom, x, y);
       placed++;
     }
-    // Objectives: two crystals and a blast bulb around each epic lair, so
-    // boss fights have tools to steal, zone or escape.
+    // Objectives: a blast bulb by each epic lair, so boss fights have a tool
+    // to zone or escape. (Unstable crystals are no longer placed: the enum
+    // stays for the wire format.)
     for (final l in _lairs) {
-      var k = 0;
-      for (var t = 0; t < 40 && k < 3; t++) {
+      for (var t = 0; t < 40; t++) {
         final a = rng.angle();
         final d = rng.range(280, 380);
         final x = l.x + math.cos(a) * d, y = l.y + math.sin(a) * d;
-        final type = k < 2 ? PropType.unstableCrystal : PropType.blastBulb;
-        if (!_propFree(x, y, Props.radius[type.index], ignoreLairs: true)) continue;
-        _addProp(type, x, y);
-        k++;
+        if (!_propFree(x, y, Props.radius[PropType.blastBulb.index], ignoreLairs: true)) continue;
+        _addProp(PropType.blastBulb, x, y);
+        break;
       }
-    }
-    // Unstable crystals in the open, along the paths between areas.
-    placed = 0;
-    for (var i = 0; i < n(8) * 12 && placed < n(8); i++) {
-      final a = rng.angle();
-      final d = rng.range(size * 0.12, size * 0.46);
-      final x = c + math.cos(a) * d, y = c + math.sin(a) * d;
-      if (!_propFree(x, y, Props.radius[3])) continue;
-      _addProp(PropType.unstableCrystal, x, y);
-      placed++;
     }
     // Wind runes: prefer directions that cross an obstacle (shortcuts).
     placed = 0;

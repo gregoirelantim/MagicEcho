@@ -64,24 +64,49 @@ void main() {
     }
   });
 
-  test('a basic fired at nothing does not hit an enemy walking into it', () {
+  test('no basic attack into the void: no wind-up, no projectile, no cooldown', () {
     setup(Heroes.kael, 900);
     tick(PlayerInput(seq: ++seq, cast: 0, aimX: 300, aimY: 0));
+    expect(a.windupTimer, 0);
+    for (var i = 0; i < 12; i++) {
+      tick();
+    }
+    expect(w.projectiles, isEmpty);
+    expect(a.cooldowns[0], lessThanOrEqualTo(0));
+  });
+
+  test('a launched ranged basic always reaches its target (dash, stealth)', () {
+    setup(Heroes.kael, 250);
+    final hp0 = e.hp + e.shield;
+    tick(PlayerInput(seq: ++seq, cast: 0, aimX: 250, aimY: 0));
+    expect(a.windupTimer, greaterThan(0));
+    // During the wind-up the target steps away, out of range.
+    e.y = sy + 200;
     for (var i = 0; i < 12 && w.projectiles.isEmpty; i++) {
       tick();
     }
     expect(w.projectiles, isNotEmpty);
-    final hp0 = e.hp;
-    for (var i = 0; i < 20; i++) {
-      final pr = w.projectiles.isEmpty ? null : w.projectiles.first;
-      if (pr != null) {
-        e
-          ..x = pr.x + 30
-          ..y = pr.y;
-      }
+    // In flight it dashes further and vanishes.
+    e
+      ..x = sx + 500
+      ..y = sy - 150
+      ..stealthTimer = 3;
+    for (var i = 0; i < 40 && w.projectiles.isNotEmpty; i++) {
       tick();
     }
-    expect(e.hp, hp0);
+    expect(e.hp + e.shield, lessThan(hp0));
+  });
+
+  test('a started melee basic lands on its target even after a step back', () {
+    setup(Heroes.vhar, 100);
+    final hp0 = e.hp + e.shield;
+    tick(PlayerInput(seq: ++seq, cast: 0, aimX: 100, aimY: 0));
+    expect(a.windupTimer, greaterThan(0));
+    e.x = sx + 330;
+    for (var i = 0; i < 12; i++) {
+      tick();
+    }
+    expect(e.hp + e.shield, lessThan(hp0));
   });
 
   test('a melee basic whose target got away hits one enemy, not the whole arc', () {

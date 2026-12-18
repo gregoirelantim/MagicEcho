@@ -19,8 +19,15 @@ abstract class Collider {
 abstract class CastSink {
   void onCast(Player p, CastInfo cast);
 
-  /// A basic attack started its wind-up (the world locks its target).
-  void onBasicWindup(Player p, double aimX, double aimY);
+  /// A basic attack wants to start its wind-up: the world locks its target
+  /// and returns false when nothing can be attacked in reach (Wild Rift: no
+  /// attack into the void; the input then does nothing, no cooldown).
+  bool onBasicWindup(Player p, double aimX, double aimY);
+
+  /// A basic attack's wind-up ended: the world checks the lock (re-picks if
+  /// the target died or vanished), turns the attack towards it and returns
+  /// false to drop the attack (no cooldown) when nothing is left to hit.
+  bool onBasicRelease(Player p);
   void onRecast(Player p, int slot, SpellDef spell, double fromX, double fromY);
   void onDashStep(Player p, double fromX, double fromY);
   void onInteract(Player p);
@@ -106,11 +113,12 @@ class PlayerSim {
       } else {
         p.windupTimer -= dt;
         if (p.windupTimer <= 0) {
+          final keep = !basicWu || sink == null || sink.onBasicRelease(p);
           final w = PlayerInput(cast: p.windupSlot, aimX: p.windupAimX, aimY: p.windupAimY);
           p
             ..windupTimer = 0
             ..windupSlot = -1;
-          _tryCast(p, w, col, sink, released: true);
+          if (keep) _tryCast(p, w, col, sink, released: true);
         }
       }
     }
@@ -233,8 +241,10 @@ class PlayerSim {
     if (manaCost > p.mana) return;
 
     if (slot == 0 && !released && !spell.chargeable) {
-      final wu = basicWindup(p, spell);
       final ax = inp.aimX, ay = inp.aimY;
+      // Nothing to attack in reach: no wind-up, no cooldown.
+      if (sink != null && !sink.onBasicWindup(p, ax, ay)) return;
+      final wu = basicWindup(p, spell);
       final l = math.sqrt(ax * ax + ay * ay);
       if (l >= 1) p.aim = math.atan2(ay, ax);
       p
@@ -254,7 +264,6 @@ class PlayerSim {
           p.y = ny;
         }
       }
-      sink?.onBasicWindup(p, ax, ay);
       return;
     }
     if (spell.windup > 0 && !released) {

@@ -472,8 +472,11 @@ class MatchController extends ChangeNotifier {
     // Wild Rift: holding attack with the stick at rest walks to the target
     // (acquired a bit beyond reach) and attacks once in range.
     final stickIdle = i.moveX * i.moveX + i.moveY * i.moveY < 0.04;
+    // Sliding the button to pick a lock target only picks: no attack, no
+    // walk to the target (the stick keeps moving the hero).
+    final picking = att != null && att.pickOpen;
     var walking = false;
-    if (attackOnTop && !att.dragging && !basic.chargeable && stickIdle && me.windupSlot != 0) {
+    if (attackOnTop && !picking && !att.dragging && !basic.chargeable && stickIdle && me.windupSlot != 0) {
       final acq = spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100);
       final t = sel ?? _target(acq);
       if (t != null) {
@@ -493,7 +496,7 @@ class MatchController extends ChangeNotifier {
     // button (e.g. while sliding to lock someone far away) never plants
     // the hero in a wind-up.
     final hit = basic.chargeable ? null : _basicAim(basic, sel);
-    if (attackOnTop && !walking && !basic.chargeable && me.cooldowns[0] <= 0 && hit != null) {
+    if (attackOnTop && !picking && !walking && !basic.chargeable && me.cooldowns[0] <= 0 && hit != null) {
       raw.cast = 0;
       raw.aimX = hit.$1;
       raw.aimY = hit.$2;
