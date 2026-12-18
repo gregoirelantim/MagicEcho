@@ -13,6 +13,8 @@ import 'package:game_core/data.dart';
 
 import 'art_kit.dart';
 
+part 'icons_roster.dart';
+
 const double _pi = math.pi;
 // (up to 512 px: the attack button is ~270-300 px on a phone at 3x and grows
 // while held; above the last bucket the icon is drawn as vectors with all
@@ -1279,6 +1281,10 @@ class ItemIcons {
         'sig_rikko' => 0xFFFF9A3C,
         'sig_vhar' => 0xFFE8283C,
         'sig_nyx' => 0xFF8A6CFF,
+        'sig_dombart' => 0xFF6FD8B8,
+        'sig_zekka' => 0xFFB8F03A,
+        'sig_lioba' => 0xFFE8FF7A,
+        'sig_sumi' => 0xFFE0303A,
         'relic_hunter' => 0xFFFF8A2A,
         'relic_watcher' => 0xFFF2DC9A,
         'relic_second_wind' => 0xFFFF5A7A,
@@ -1627,6 +1633,10 @@ class SpellIcons {
     _Pal(0xFF2A2410, 0xFF0A0904, 0xFF5CF0FF, 0xFFE8FFFF, 0xFFC89A3A), // Rikko: cyan spark / brass
     _Pal(0xFF2E1214, 0xFF0C0506, 0xFFE0303A, 0xFFFFD0C8, 0xFF8A7E74), // Vhar: blood / ash
     _Pal(0xFF141A36, 0xFF05060E, 0xFF8C9CFF, 0xFFF0F2FF, 0xFFE8C060), // Nyx: void blue / gold
+    _Pal(0xFF2A1C14, 0xFF0A0705, 0xFF6FD8B8, 0xFFE8FFF4, 0xFFC06A3A), // Dombart: verdigris hum / bell bronze
+    _Pal(0xFF1C2612, 0xFF070A05, 0xFFB8F03A, 0xFFF4FFD0, 0xFF8A9A7A), // Zekka: mantis lime / bone
+    _Pal(0xFF2E1A26, 0xFF0C060A, 0xFFE8FF7A, 0xFFFFFFE0, 0xFFE88AA8), // Lioba: firefly / rose
+    _Pal(0xFF22222A, 0xFF07070A, 0xFFE0303A, 0xFFFFE8E0, 0xFFD8D4CC), // Sumi: red seal / paper
   ];
   static const _Pal _neutral = _Pal(0xFF18242A, 0xFF06080A, 0xFF5CF2E6, 0xFFE6FFFC, 0xFF8A949E);
 
@@ -2618,6 +2628,7 @@ class SpellIcons {
         Fx.flare(c, 61, 60, 4, 0xF08CC0, 0.7, 0.6);
         _motes(c, rng, 6, 50, 52, 22, m);
       default:
+        if (_rosterSubject(c, id, pal, rng)) return;
         _glow(c, 50, 50, 30, m, 0.4);
         final st = Bk.circle(50, 50, 22);
         _form(c, st, 0xFF2E363A, rim: m, occ: 0.5);

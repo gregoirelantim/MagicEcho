@@ -161,7 +161,7 @@ void main() {
     setup(Heroes.lioba, gap: 500, withAlly: true);
     final b = ally!;
     cast(1, b.x - a.x, b.y - a.y);
-    expect(b.shield, closeTo(125, 1));
+    expect(b.shield, closeTo(140, 1));
     expect(a.shield, 0);
     run(3.7);
     expect(b.shield, 0);
@@ -170,7 +170,7 @@ void main() {
     cast(1, 0, 400);
     run(0.1);
     expect(b.shield, 0);
-    expect(a.shield, closeTo(125, 1));
+    expect(a.shield, closeTo(140, 1));
 
     final v0 = b.moveSpeed();
     b.hp = b.maxHp * 0.5;
@@ -203,7 +203,7 @@ void main() {
         if (ev.type == EventType.heal && ev.a == b.id) healed = ev.value;
       }
     }
-    expect(healed, closeTo(24, 1));
+    expect(healed, closeTo(30, 1));
   });
 
   test('Sumi: spells stain, the basic bursts the stain once; the step comes back', () {

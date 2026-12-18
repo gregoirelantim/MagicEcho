@@ -24,7 +24,10 @@ import 'hero_art.dart' show HeroVisual;
 enum Grip { staff, hammer, bow, daggers, orb, crossbow }
 
 /// Signature ambient FX (also a recognition cue and the death dissolve).
-enum Ambient { embers, frost, leaves, wisps, runes, stars, glass, hunt, cinders, sparks, blood, voidDust }
+enum Ambient {
+  embers, frost, leaves, wisps, runes, stars, glass, hunt, cinders, sparks, blood, voidDust, //
+  chimes, blades, fireflies, ink
+}
 
 /// Anchor frames for dangles / glow points.
 enum Anchor { body, head, weapon, back }
@@ -1220,6 +1223,21 @@ class HeroRig {
         case Ambient.voidDust:
           Fx.soft(c, px, py - 6 * e, 5 + 10 * e, 0x0E1430, 0.6 * a);
           if (i.isEven) Fx.flare(c, px, py - 6 * e, 4, i % 4 == 0 ? 0xE8C060 : 0x8C9CFF, a, spin);
+        case Ambient.chimes:
+          _bit(c, _shard, px, py, spin, 1.2 + h * 0.6, ai | (i.isEven ? 0xB8862E : 0x6FD8B8));
+          if (i % 3 == 0) Fx.glow(c, px, py, 3.6, 0xFFC27A, 0.8 * a);
+        case Ambient.blades:
+          final dy = py - 10 * e + math.sin(an * 3 + e * 6) * 4;
+          _bit(c, _petal, px, dy, spin, 1.2 + h * 0.6, ai | (i.isEven ? 0xA8D82A : 0x41564C));
+          if (i % 3 == 0) Fx.glow(c, px, dy, 3.2, 0xD4FF4A, 0.8 * a);
+        case Ambient.fireflies:
+          final ry = py - 34 * e * (0.4 + h);
+          Fx.glow(c, px, ry, 4.4, 0xE8FF7A, 0.9 * a);
+          Fx.glow(c, px, ry, 1.4, 0xFFFFFF, a);
+          if (i % 3 == 0) _bit(c, _petal, px, py, spin, 1.2 + h * 0.5, ai | 0xE88AA8);
+        case Ambient.ink:
+          Fx.soft(c, px, py + 4 * e, 5 + 9 * e, 0x101014, 0.75 * a);
+          if (i % 4 == 0) _bit(c, _shard, px, py, spin, 1.0 + h * 0.5, ai | 0xE0303A);
       }
     }
   }
@@ -1356,6 +1374,41 @@ class HeroRig {
           final r = (20 + 5 * math.sin(u * _pi)) * sc;
           FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.4, i.isEven ? 0x8C9CFF : 0xE8C060,
               0.55 * math.sin(u * _pi), an);
+        }
+      case Ambient.chimes:
+        // a faint bronze hum: warm motes shaken loose, drifting up
+        for (var i = 0; i < 4; i++) {
+          final u = (t * 0.4 + i / 4) % 1.0;
+          final px = x + math.sin(i * 4.1 + 0.7) * 22 * sc, py = y + 4 - u * 28;
+          final al = math.sin(u * _pi);
+          FxBatch.glow(c, px, py, 2.4, i.isEven ? 0xFFC27A : 0x6FD8B8, 0.55 * al);
+        }
+      case Ambient.blades:
+        // quick green glints darting around her
+        for (var i = 0; i < 4; i++) {
+          final u = (t * 0.9 + i / 4) % 1.0;
+          if (u > 0.5) continue;
+          final an = i * 1.9 + (t * 0.9 + i / 4).floorToDouble() * 2.3;
+          final r = (16 + 14 * u) * sc;
+          FxBatch.flare(c, x + math.cos(an) * r, y + math.sin(an) * r, 2.8, 0xD4FF4A, 0.8 * math.sin(u * 2 * _pi), an);
+        }
+      case Ambient.fireflies:
+        // slow wandering lights that blink
+        for (var i = 0; i < 6; i++) {
+          final an = i * 1.05 + t * (0.35 + i * 0.05);
+          final r = (24 + 7 * math.sin(t * 0.8 + i * 1.7)) * sc;
+          final px = x + math.cos(an) * r, py = y + math.sin(an * 1.3) * r * 0.8 - 4;
+          final al = 0.5 + 0.5 * math.sin(t * 2.6 + i * 2.1);
+          FxBatch.glow(c, px, py, 3.0, 0xE8FF7A, 0.7 * al);
+          FxBatch.glow(c, px, py, 1.0, 0xFFFFFF, 0.8 * al);
+        }
+      case Ambient.ink:
+        // drops of ink falling off the brush and spreading on the ground
+        for (var i = 0; i < 4; i++) {
+          final u = (t * 0.35 + i / 4) % 1.0;
+          final an = i * 2.4 + 0.6;
+          final px = x + math.cos(an) * 20 * sc, py = y + math.sin(an) * 16 * sc + 6;
+          FxBatch.soft(c, px, py, 3 + u * 6, 0x101014, 0.5 * math.sin(u * _pi));
         }
     }
     FxBatch.flush(c);

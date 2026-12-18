@@ -1421,12 +1421,12 @@ class Spells {
   static const firefly = SpellDef(
     id: 'firefly',
     name: 'Luciole',
-    description: 'Envoie une luciole : 70 dégâts.',
+    description: 'Envoie une luciole : 74 dégâts.',
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 1.2,
     range: 300,
-    damage: 70,
+    damage: 74,
     radius: 11,
     speed: 950,
   );
@@ -1434,7 +1434,7 @@ class Spells {
     id: 'cocoon',
     name: 'Cocon de lumière',
     description:
-        "Enveloppe l'allié le plus proche du point visé (elle-même sinon) : un bouclier de 125 PV pendant 3,5 s.",
+        "Enveloppe l'allié le plus proche du point visé (elle-même sinon) : un bouclier de 140 PV pendant 3,5 s.",
     kind: SpellKind.buff,
     aim: AimShape.circle,
     cooldown: 8,
@@ -1442,7 +1442,7 @@ class Spells {
     range: 420,
     radius: 150,
     duration: 3.5,
-    amount: 125,
+    amount: 140,
     mech: SpellMech.shield,
   );
   static const flight = SpellDef(

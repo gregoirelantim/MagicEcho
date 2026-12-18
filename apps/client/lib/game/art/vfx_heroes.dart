@@ -12,6 +12,7 @@ import 'cel_kit.dart';
 class HeroVfx {
   static const double _pi = math.pi;
   static const int _amber = 0xFFB347, _ember = 0xFF7A2A, _cyan = 0x5CF0FF, _void = 0x8C9CFF, _gold = 0xE8C060;
+  static const int _fly = 0xE8FF7A, _verd = 0x6FD8B8;
   static final Paint _f = Paint()..isAntiAlias = true;
   static final Paint _s = Paint()
     ..isAntiAlias = true
@@ -98,6 +99,70 @@ class HeroVfx {
           ..strokeWidth = 1.4
           ..color = const Color(0xCCBFC8FF);
         c.drawCircle(Offset(x, y), 11, _s);
+      case 'firefly':
+        // Lioba: a drifting firefly, pale wings, warm wake
+        final bob = math.sin(time * 18 + x * 0.05) * 2.5;
+        final fx = x - sa * bob, fy = y + ca * bob;
+        _trail(c, fx, fy, ca, sa, 30, _fly, 2.4, 0.55);
+        Fx.glow(c, fx, fy, 15, _fly, 0.6);
+        _f.color = const Color(0x99FFFFFF);
+        final w = math.sin(time * 60).abs() * 4 + 2;
+        c.drawOval(Rect.fromCenter(center: Offset(fx + sa * 4, fy - ca * 4), width: 5, height: w), _f);
+        c.drawOval(Rect.fromCenter(center: Offset(fx - sa * 4, fy + ca * 4), width: 5, height: w), _f);
+        Fx.glow(c, fx, fy, 4.5, 0xFFFFE0, 1);
+      case 'ink_dart':
+      case 'quill':
+      case 'black_tide':
+        // Sumi: ink that travels as a wet brush stroke (true black + paper
+        // white edge so it reads on any ground), red seal spark on the quill
+        final big = id != 'ink_dart';
+        final len = id == 'quill' ? 70.0 : (big ? 44.0 : 30.0), wid = id == 'black_tide' ? 20.0 : (big ? 9.0 : 6.0);
+        c.save();
+        c.translate(x, y);
+        c.rotate(angle);
+        final stroke = Path()
+          ..moveTo(8, 0)
+          ..quadraticBezierTo(0, -wid * 0.55, -len, -wid * 0.12)
+          ..lineTo(-len * 0.8, 0)
+          ..lineTo(-len, wid * 0.12)
+          ..quadraticBezierTo(0, wid * 0.55, 8, 0)
+          ..close();
+        if (id == 'black_tide') {
+          // a crest: bowed front
+          final crest = Path()
+            ..moveTo(6, -wid)
+            ..quadraticBezierTo(16, 0, 6, wid)
+            ..quadraticBezierTo(-len * 0.5, wid * 0.5, -len, 0)
+            ..quadraticBezierTo(-len * 0.5, -wid * 0.5, 6, -wid)
+            ..close();
+          _s
+            ..strokeWidth = 2.4
+            ..color = const Color(0xB0F2EEE6);
+          c.drawPath(crest, _s);
+          _f.color = const Color(0xF0101016);
+          c.drawPath(crest, _f);
+          _s
+            ..strokeWidth = 1.4
+            ..color = const Color(0xCCF2EEE6);
+          c.drawArc(Rect.fromCenter(center: const Offset(-2, 0), width: 22, height: wid * 1.8), -1.1, 2.2, false, _s);
+        } else {
+          _s
+            ..strokeWidth = 2
+            ..color = const Color(0x99F2EEE6);
+          c.drawPath(stroke, _s);
+          _f.color = const Color(0xFF101016);
+          c.drawPath(stroke, _f);
+          _f.color = const Color(0xCCFFFFFF);
+          c.drawOval(const Rect.fromLTRB(1, -2.2, 5, -0.6), _f);
+        }
+        c.restore();
+        for (var i = 0; i < 3; i++) {
+          final u = ((time * 3 + i * 0.37) % 1.0);
+          final d = 10 + u * len, lat = math.sin(i * 2.4 + x * 0.03) * wid * 0.7;
+          _f.color = Color.fromRGBO(16, 16, 22, 0.9 * (1 - u));
+          c.drawCircle(Offset(x - ca * d - sa * lat, y - sa * d + ca * lat), 2.2 * (1 - u) + 0.6, _f);
+        }
+        if (id == 'quill') Fx.flare(c, x + ca * 6, y + sa * 6, 8, 0xE0303A, 0.9, time * 6);
       default:
         return false;
     }
@@ -217,6 +282,53 @@ class HeroVfx {
             ..color = Color.fromRGBO(232, 192, 96, 0.7 * fade);
           c.drawCircle(ctr, 16, _s);
         }
+      case 'tocsin':
+        // Dombart: the great bell tolls; rings close in on him as it winds up
+        if (delayLeft <= 0) return true;
+        final total = (def?.delay ?? 0.6) <= 0 ? 0.6 : def!.delay;
+        final prog = (1 - delayLeft / total).clamp(0.0, 1.0);
+        _f.color = Color.fromRGBO(40, 24, 12, 0.14 + 0.12 * prog);
+        c.drawCircle(ctr, radius, _f);
+        _s
+          ..strokeWidth = 2.2
+          ..color = Color.fromRGBO(192, 106, 58, 0.55 + 0.35 * prog);
+        c.drawCircle(ctr, radius, _s);
+        for (var i = 0; i < 3; i++) {
+          final u = (prog * 1.4 + i / 3) % 1.0;
+          _s
+            ..strokeWidth = 1.6 + 1.6 * u
+            ..color = Color.fromRGBO(111, 216, 184, 0.7 * u);
+          c.drawCircle(ctr, radius * (1 - u * 0.85), _s);
+        }
+        for (var i = 0; i < 8; i++) {
+          final a = i / 8 * 2 * _pi + time * 0.6;
+          final r0 = radius * (1 - prog * 0.5);
+          Fx.glow(c, x + math.cos(a) * r0, y + math.sin(a) * r0, 5 + prog * 5, _verd, 0.35 + prog * 0.4);
+        }
+        Fx.glow(c, x, y, 30 + prog * 30, _verd, 0.12 + prog * 0.2);
+      case 'seal':
+        // Sumi: an ink circle is brushed on the ground, the red seal stamps
+        if (delayLeft <= 0) return true;
+        final total = (def?.delay ?? 0.6) <= 0 ? 0.6 : def!.delay;
+        final prog = (1 - delayLeft / total).clamp(0.0, 1.0);
+        _f.color = Color.fromRGBO(242, 238, 230, 0.10 + 0.08 * prog);
+        c.drawCircle(ctr, radius, _f);
+        _s
+          ..strokeWidth = 5
+          ..color = const Color(0x66F2EEE6);
+        c.drawArc(Rect.fromCircle(center: ctr, radius: radius), -_pi / 2, 2 * _pi * prog, false, _s);
+        _s
+          ..strokeWidth = 3.4
+          ..color = const Color(0xF0101016);
+        c.drawArc(Rect.fromCircle(center: ctr, radius: radius), -_pi / 2, 2 * _pi * prog, false, _s);
+        final q = radius * 0.34 * (1.6 - 0.6 * prog);
+        final sq = RRect.fromRectAndRadius(Rect.fromCenter(center: ctr, width: q * 2, height: q * 2), const Radius.circular(4));
+        _f.color = Color.fromRGBO(224, 48, 58, 0.25 + 0.55 * prog);
+        c.drawRRect(sq, _f);
+        _s
+          ..strokeWidth = 1.6
+          ..color = Color.fromRGBO(255, 232, 224, 0.4 + 0.5 * prog);
+        c.drawRRect(sq.deflate(q * 0.22), _s);
       default:
         return false;
     }

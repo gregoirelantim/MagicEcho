@@ -835,16 +835,16 @@ class Heroes {
     role: 'Enchanteresse',
     description:
         'Ses lucioles protègent, soignent et portent ses alliés. Seule, elle ne fait peur à personne.',
-    maxHp: 1010,
+    maxHp: 1040,
     speed: 194,
     vision: 450,
     passive: PassiveDef(
       kind: PassiveKind.kindle,
       name: 'Lueur partagée',
       description:
-          'Ses attaques de base sur un héros soignent de 24 PV l\'allié le plus blessé à moins de '
+          'Ses attaques de base sur un héros soignent de 30 PV l\'allié le plus blessé à moins de '
           '420 unités (elle-même, de moitié, si elle est seule).',
-      a: 24, // heal
+      a: 30, // heal
       b: 420, // reach
       c: 0.5, // share when she heals herself
     ),
