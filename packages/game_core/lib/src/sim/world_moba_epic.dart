@@ -77,6 +77,23 @@ extension _MobaEpic on World {
           ..echoSpell = Spells.smite.index
           ..smiteCharges = 1;
       }
+      // The others carry the summoner spell picked in the champion select
+      // (by position when none).
+      if (p.echoSpell < 0 && p.position != MobaPosition.jungle.index) {
+        if (p.summoner < 0 || p.summoner == Spells.smite.index) p.summoner = MobaConfig.defaultSummoner(p.position).index;
+        p.echoSpell = p.summoner;
+      }
+      if (p.flashCd > 0) p.flashCd = math.max(0, p.flashCd - World.dt);
+      if (p.sumCd > 0) p.sumCd = math.max(0, p.sumCd - World.dt);
+      if (p.woundTimer > 0) p.woundTimer -= World.dt;
+      if (p.sumShieldTimer > 0) {
+        p.sumShieldTimer -= World.dt;
+        if (p.sumShieldTimer <= 0) {
+          p
+            ..shield = math.max(0, p.shield - math.min(p.shield, p.sumShield))
+            ..sumShield = 0;
+        }
+      }
       if (p.hasSmite) {
         if (p.smiteCd > 0) p.smiteCd -= World.dt;
         if (p.smiteCharges < 2) {
@@ -92,6 +109,13 @@ extension _MobaEpic on World {
       }
       if (!p.alive) continue;
       if (p.soulCd > 0) p.soulCd -= World.dt;
+      // Ignite: true damage over 5 s.
+      if (p.igniteTimer > 0) {
+        final dt = math.min(p.igniteTimer, World.dt);
+        p.igniteTimer -= dt;
+        final src = _byId[p.igniteSrc];
+        if (p.active) _damage(src, p, p.igniteDps * dt / (src != null ? GameConfig.heroDamageScale : 1), -11, passive: true);
+      }
       // Abyss drakes: 2.8 % of missing HP every 5 s.
       final tide = p.drakeStacks(2);
       if (tide > 0 && p.active && p.hp < p.maxHp) p.hp += (p.maxHp - p.hp) * 0.0056 * tide * World.dt;
@@ -180,6 +204,81 @@ extension _MobaEpic on World {
     }
     events.add(GameEvent(EventType.epicKilled,
         b: killer.id, x: m.x, y: m.y, extra: map.lairs[lair].type, value: team.toDouble(), x2: def.index.toDouble()));
+  }
+
+  // ================================================================ summoners
+
+  /// Enemy hero in reach of [p] nearest the aimed point (Ignite, Exhaust).
+  Player? _summonerTarget(Player p, SpellDef s, double tx, double ty) {
+    Player? best;
+    var bd = double.infinity;
+    for (final e in players) {
+      if (e.team == p.team || !e.active || !_teamSees(p.team, e)) continue;
+      if (dist(p.x, p.y, e.x, e.y) > s.range + e.radius + 30) continue;
+      final d = dist(e.x, e.y, tx, ty);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  /// Flash and the second summoner spell. True when [c] was one.
+  bool _mobaSummoner(Player p, CastInfo c) {
+    final s = c.spell;
+    final f = ((p.level - 1) / 14).clamp(0.0, 1.0);
+    if (s == Spells.flash) {
+      events.add(GameEvent(EventType.blink, a: p.id, x: c.originX, y: c.originY, x2: p.x, y2: p.y));
+      return true;
+    }
+    if (s == Spells.ignite || s == Spells.exhaust) {
+      final t = _summonerTarget(p, s, c.targetX, c.targetY);
+      if (t == null) {
+        p.sumCd = 0; // nobody in reach: not spent
+        return true;
+      }
+      if (s == Spells.ignite) {
+        t
+          ..igniteTimer = 5
+          ..igniteSrc = p.id
+          ..igniteDps = (70 + 340 * f) * MobaConfig.k / 5
+          ..woundTimer = 5;
+      } else {
+        t.exhaustTimer = 2.5;
+        _applyEffect(p, t, StatusEffect.slow, 0.3, 2.5);
+      }
+      events.add(GameEvent(EventType.summonerHit, a: t.id, b: p.id, x: t.x, y: t.y, extra: s.index));
+      return true;
+    }
+    if (s == Spells.healSpell) {
+      final amt = (90 + 255 * f) * MobaConfig.k;
+      Player? ally;
+      for (final o in players) {
+        if (o == p || o.team != p.team || !o.active || dist2(o.x, o.y, p.x, p.y) > sqr(s.range)) continue;
+        if (ally == null || o.hp / o.maxHp < ally.hp / ally.maxHp) ally = o;
+      }
+      for (final o in [p, if (ally != null) ally]) {
+        _heal(o, amt);
+        o.sumHasteTimer = 1;
+      }
+      return true;
+    }
+    if (s == Spells.barrierSpell) {
+      final v = (105 + 306 * f) * MobaConfig.k;
+      p
+        ..shield += v
+        ..sumShield = v
+        ..sumShieldTimer = 2;
+      events.add(GameEvent(EventType.summonerHit, a: p.id, b: p.id, x: p.x, y: p.y, extra: s.index));
+      return true;
+    }
+    if (s == Spells.ghost) {
+      p.ghostTimer = 6;
+      events.add(GameEvent(EventType.summonerHit, a: p.id, b: p.id, x: p.x, y: p.y, extra: s.index));
+      return true;
+    }
+    return false;
   }
 
   // ================================================================ smite

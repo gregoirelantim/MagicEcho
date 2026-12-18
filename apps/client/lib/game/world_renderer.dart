@@ -3133,6 +3133,19 @@ class WorldRenderer implements EventListener, CastSink {
         _unitShots.add(_UnitShot(e.x, e.y, e.x2, e.y2, math.max(0.05, e.value), rgb, e.extra == 1));
       case EventType.structureDown:
         _onStructureDown(e, c);
+      case EventType.summonerHit:
+        switch (Spells.byIndex(e.extra).id) {
+          case 'ignite':
+            vfx.onIgnite(e.x, e.y);
+            _float('EMBRASÉ', e.x, e.y - 70, const Color(0xFFFF8A3A), size: 14, life: 1.0);
+          case 'exhaust':
+            vfx.onMarkDetonate(e.x, e.y);
+            _float('FATIGUÉ', e.x, e.y - 70, const Color(0xFFC8A8FF), size: 14, life: 1.0);
+          case 'barrier':
+            vfx.onRevive(e.x, e.y);
+          case 'ghost':
+            vfx.onTransform(e.x, e.y);
+        }
       case EventType.monsterKilled:
         vfx.onDeath(e.x, e.y, 0);
         if (e.b == my) _float('+XP', e.x, e.y - 24, const Color(0xFFB98CFF), size: 15, life: 1.0);

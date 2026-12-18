@@ -211,6 +211,9 @@ extension _Lobby on GameServer {
           } else {
             _pick(c, i('hero'));
           }
+        case 'spell':
+          final md = c.draft;
+          if (md is MobaDraft) _mobaSpell(c, md, i('spell'));
         case 'lock':
           final d = c.draft;
           if (d is MobaDraft) {

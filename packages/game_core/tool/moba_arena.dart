@@ -62,6 +62,9 @@ Stats runGame(int seed, bool verbose) {
       if (e.type == EventType.epicKilled) {
         st.add('epic.${Monsters.byIndex(e.x2.round()).id}', w.time / 60);
       }
+      if (e.type == EventType.cast && (Spells.byIndex(e.extra) == Spells.flash || (Spells.summoners.contains(Spells.byIndex(e.extra)) && Spells.byIndex(e.extra) != Spells.smite))) {
+        st.add('sum.${Spells.byIndex(e.extra).id}', w.time / 60);
+      }
     }
     for (final c in checks.entries) {
       if ((w.time - c.key).abs() < World.dt / 2) {
@@ -142,6 +145,10 @@ Future<void> main(List<String> args) async {
   for (final k in all.s.keys.where((k) => k.startsWith('epic.')).toList()..sort()) {
     print('$k: ${all.n(k)} kills, at ${f(all.mean(k))} min avg');
   }
+  print([
+    for (final k in all.s.keys.where((k) => k.startsWith('sum.')).toList()..sort())
+      '${k.substring(4)} ${f(all.n(k) / games, 1)}/game'
+  ].join(', '));
   for (final pos in MobaPosition.values) {
     print('${pos.name}: KDA ${f(all.mean('pos.${pos.name}.kda'), 2)} end CS ${f(all.mean('end.cs.${pos.name}'), 0)}');
   }

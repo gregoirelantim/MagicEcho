@@ -118,6 +118,9 @@ class DraftSeatInfo {
   /// 5v5: position ([MobaPosition] index, -1 unknown), bot seat, expected
   /// to act now, bans for the team, hero it bans (-1 none).
   final int position, ban;
+
+  /// 5v5: second summoner spell (spell index, -1 unknown).
+  final int spell;
   final bool bot, acting, banner, banLocked;
   DraftSeatInfo.fromJson(Map<String, dynamic> m)
       : user = m['user'] as String? ?? '',
@@ -126,6 +129,7 @@ class DraftSeatInfo {
         me = m['me'] == true,
         position = m['pos'] == null ? -1 : _i(m['pos']),
         ban = m['ban'] == null ? -1 : _i(m['ban']),
+        spell = m['spell'] == null ? -1 : _i(m['spell']),
         bot = m['bot'] == true,
         acting = m['acting'] == true,
         banner = m['banner'] == true,
@@ -592,4 +596,5 @@ class OnlineService {
   void cancel() => send({'t': 'cancel'});
   void pick(int hero) => send({'t': 'pick', 'hero': hero});
   void lock() => send({'t': 'lock'});
+  void summoner(int spell) => send({'t': 'spell', 'spell': spell});
 }

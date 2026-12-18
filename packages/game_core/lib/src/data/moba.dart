@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../map/game_map.dart';
 import 'monsters.dart';
+import 'spells.dart';
 
 /// 5v5 positions (Wild Rift's roles; network order).
 enum MobaPosition {
@@ -23,6 +24,22 @@ enum MobaPosition {
 ///   basic attack damage).
 /// - Gold: x [goldScale] (a finished item costs ~540 here, ~2900 there).
 class MobaConfig {
+  /// Second summoner spell by position when none was picked (the jungler
+  /// always has Smite; everyone has Flash).
+  static SpellDef defaultSummoner(int position) => switch (position) {
+        1 => Spells.smite,
+        3 => Spells.healSpell,
+        4 => Spells.exhaust,
+        _ => Spells.ignite,
+      };
+
+  /// The summoner spell a seat at [position] gets from its pick [spell].
+  static int summonerFor(int position, int spell) {
+    if (position == MobaPosition.jungle.index) return Spells.smite.index;
+    final ok = spell >= 0 && spell != Spells.smite.index && Spells.summoners.any((s) => s.index == spell);
+    return ok ? spell : defaultSummoner(position).index;
+  }
+
   static const double mapSize = 9000;
 
   /// Health / damage scale from Wild Rift numbers to ours.

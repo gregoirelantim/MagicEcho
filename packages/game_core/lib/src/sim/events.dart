@@ -176,6 +176,10 @@ enum EventType {
   /// 5v5: a structure falls (a = tower spot, b = killer, extra = its team,
   /// value = TowerKind index) or an inhibitor is back (value -1). Global.
   structureDown,
+
+  /// 5v5 summoner spell landing: a = target, b = caster, extra = spell
+  /// (Ignite, Exhaust on the target; Barrier, Ghost on the caster).
+  summonerHit,
 }
 
 class GameEvent {

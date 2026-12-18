@@ -433,6 +433,7 @@ class World implements CastSink {
       this._mobaSmite(p, c.targetX, c.targetY);
       return;
     }
+    if (moba && (c.slot == 4 || c.slot == 6) && this._mobaSummoner(p, c)) return;
     final mul = p.damageMulFor(spell, basic: c.slot == 0) * p.rankMul(c.slot);
     if (p.items.spellblade > 0 && Player.isSpell(c.slot)) p.spellbladeTimer = 3;
     if (this._heroCast(p, c, mul, emp)) return;
@@ -2052,6 +2053,8 @@ class World implements CastSink {
 
   void _heal(Player t, double amount) {
     if (!t.active) return;
+    // Grievous wounds (Ignite).
+    if (t.woundTimer > 0) amount *= 0.5;
     final before = t.hp;
     t.hp = math.min(t.maxHp, t.hp + amount);
     if (t.hp > before + 0.5) {
@@ -2107,7 +2110,11 @@ class World implements CastSink {
     }
     if (basicHit) return DamageType.physical;
     if (spellIdx >= 0) return Heroes.typeOf(Spells.byIndex(spellIdx));
-    return switch (spellIdx) { -2 || -4 || -5 || -6 => DamageType.magic, _ => src.hero.damageType };
+    return switch (spellIdx) {
+      -2 || -4 || -5 || -6 => DamageType.magic,
+      -9 || -11 => DamageType.pure, // elder burn, Ignite
+      _ => src.hero.damageType
+    };
   }
 
   double _damage(Player? src, Player t, double amount, int spellIdx,
@@ -2231,6 +2238,8 @@ class World implements CastSink {
       }
     }
     amt *= 1 - t.damageReduction;
+    // Exhaust: 35 % less damage dealt.
+    if (src != null && src != t && src.exhaustTimer > 0) amt *= 0.65;
     // Wild Rift resistances: armor against physical damage, magic resist
     // against magic damage (100 / (100 + resist)), after penetration.
     if (src != t) {

@@ -1260,6 +1260,70 @@ class Spells {
     cooldown: 10,
   );
 
+  /// 5v5 summoner spells (Wild Rift): Flash for everyone (slot 6), one more
+  /// in the echo slot (slot 4; Smite for the jungler). Values on the 5v5
+  /// scales (distances x0.6, health and damage x1.6, by level).
+  static const flash = SpellDef(
+    id: 'flash',
+    name: 'Saut éclair',
+    description: 'Se téléporte sur une courte distance dans la direction visée.',
+    kind: SpellKind.blink,
+    aim: AimShape.circle,
+    range: 240,
+    radius: 30,
+    cooldown: 150,
+  );
+  static const ignite = SpellDef(
+    id: 'ignite',
+    name: 'Embrasement',
+    description: 'Enflamme le champion ennemi visé : 112 à 656 dégâts bruts en 5 s (selon le niveau) '
+        'et soins reçus réduits de 50 %.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    range: 360,
+    radius: 90,
+    cooldown: 90,
+  );
+  static const healSpell = SpellDef(
+    id: 'heal',
+    name: 'Soin',
+    description: 'Soigne le héros et l\'allié le plus blessé à proximité de 144 à 552 PV (selon le niveau), '
+        '+30 % de vitesse pendant 1 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.self,
+    range: 510,
+    cooldown: 120,
+  );
+  static const barrierSpell = SpellDef(
+    id: 'barrier',
+    name: 'Barrière',
+    description: 'Bouclier de 168 à 658 PV (selon le niveau) pendant 2 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.self,
+    cooldown: 90,
+  );
+  static const exhaust = SpellDef(
+    id: 'exhaust',
+    name: 'Fatigue',
+    description: 'Le champion ennemi visé est ralenti de 30 % et inflige 35 % de dégâts en moins pendant 2,5 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    range: 390,
+    radius: 90,
+    cooldown: 105,
+  );
+  static const ghost = SpellDef(
+    id: 'ghost',
+    name: 'Fantôme',
+    description: '+50 % de vitesse de déplacement, qui décroît jusqu\'à +20 % en 6 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.self,
+    cooldown: 90,
+  );
+
+  /// Second summoner spells offered in the 5v5 champion select.
+  static const List<SpellDef> summoners = [ignite, healSpell, barrierSpell, exhaust, ghost, smite];
+
   static const List<SpellDef> all = [
     fireball,
     flameDash,
@@ -1324,6 +1388,12 @@ class Spells {
     fold,
     singularity,
     smite,
+    flash,
+    ignite,
+    healSpell,
+    barrierSpell,
+    exhaust,
+    ghost,
   ];
 
   static final Map<String, int> _index = {

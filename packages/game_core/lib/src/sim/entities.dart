@@ -192,6 +192,23 @@ class Player {
   int smiteStacks = 0;
   bool get hasSmite => echoSpell == Spells.smite.index;
 
+  /// 5v5 summoner spells: Flash in slot 6, the second one in the echo slot
+  /// ([summoner], a spell index chosen in the champion select; Smite for
+  /// the jungler). Cooldowns left, and their effects.
+  int summoner = -1;
+  double flashCd = 0;
+  double sumCd = 0;
+  double igniteTimer = 0;
+  int igniteSrc = -1;
+  double igniteDps = 0;
+  double woundTimer = 0;
+  double exhaustTimer = 0;
+  double ghostTimer = 0;
+  double sumHasteTimer = 0;
+  double sumShield = 0;
+  double sumShieldTimer = 0;
+  bool get hasFlash => identical(rules, Levels.moba);
+
   /// 5v5: elder burn on this hero (time left, source), drake soul cooldown,
   /// abyss soul heal left.
   double elderBurn = 0;
@@ -591,6 +608,7 @@ class Player {
 
   SpellDef spellFor(int slot) {
     if (slot == 4) return Spells.byIndex(echoSpell < 0 ? 0 : echoSpell);
+    if (slot == 6) return Spells.flash;
     if (slot == 0 && transformed && hero.formBasic != null) {
       return hero.formBasic!;
     }
@@ -601,7 +619,8 @@ class Player {
   double cooldownLeft(int slot) {
     if (!learned(slot)) return 1;
     if (slot == 3) return ult >= 100 ? 0 : 1;
-    if (slot == 4) return echoSpell >= 0 ? 0 : 1;
+    if (slot == 4) return echoSpell < 0 ? 1 : (hasSmite ? smiteCd : sumCd);
+    if (slot == 6) return hasFlash ? flashCd : 1;
     return cooldowns[slot];
   }
 
@@ -622,6 +641,8 @@ class Player {
       s *= 1 - chillStacks * Heroes.glacius.passive.a;
     }
     if (transformed) s *= 1 + Spells.wildForm.amount;
+    if (ghostTimer > 0) s *= 1.2 + 0.3 * math.min(1.0, ghostTimer / 6);
+    if (sumHasteTimer > 0) s *= 1.3;
     if (buffTimer > 0 && buffSpell >= 0) s *= 1 + Spells.byIndex(buffSpell).amount;
     if (stealthTimer > 0 && hero.passive.kind == PassiveKind.execute) s *= 1 + Spells.veil.amount;
     if (bushPatch >= 0 && hero.passive.kind == PassiveKind.sap) {
@@ -689,6 +710,13 @@ class Player {
     smiteRecharge = o.smiteRecharge;
     smiteCd = o.smiteCd;
     smiteStacks = o.smiteStacks;
+    summoner = o.summoner;
+    flashCd = o.flashCd;
+    sumCd = o.sumCd;
+    ghostTimer = o.ghostTimer;
+    sumHasteTimer = o.sumHasteTimer;
+    exhaustTimer = o.exhaustTimer;
+    igniteTimer = o.igniteTimer;
     soulHeal = o.soulHeal;
     position = o.position;
     ranks.setAll(0, o.ranks);

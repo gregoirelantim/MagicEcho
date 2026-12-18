@@ -6,6 +6,7 @@ import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
+import '../game/art/summoner_art.dart';
 import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
@@ -42,6 +43,106 @@ class _MobaDraftScreenState extends State<MobaDraftScreen> with SingleTickerProv
   /// Class tab: 0 all, then [HeroClass.values].
   int _tab = 0;
   String _phaseKey = '';
+
+  /// The saved summoner spell was sent for this select.
+  bool _spellSent = false;
+
+  /// Sends the saved second summoner spell once (the server starts from
+  /// the position's default).
+  void _syncSpell(DraftInfo d) {
+    final me = d.me;
+    if (_spellSent || me == null || widget.source != null) return;
+    _spellSent = true;
+    final want = Spells.summoners.where((s) => s.id == Settings.summoner && s != Spells.smite).firstOrNull;
+    if (want == null || want.index == me.spell || me.position == MobaPosition.jungle.index) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _svc.summoner(want.index));
+  }
+
+  Widget _spellChip(double u, DraftInfo d) {
+    final me = d.me;
+    if (me == null) return const SizedBox.shrink();
+    _syncSpell(d);
+    final spell = me.spell >= 0 ? me.spell : MobaConfig.defaultSummoner(me.position).index;
+    Widget icon(int s) => Padding(
+          padding: EdgeInsets.symmetric(horizontal: 1.5 * u),
+          child: Tooltip(
+            message: Spells.byIndex(s).name,
+            child: SizedBox(width: 24 * u, height: 24 * u, child: CustomPaint(painter: _SummonerPainter(s))),
+          ),
+        );
+    return Pressable(
+      onTap: () => _spellSheet(u, me),
+      sound: Sfx.uiSelect,
+      child: Container(
+        padding: EdgeInsets.all(3 * u),
+        decoration: BoxDecoration(
+          color: const Color(0x33000000),
+          borderRadius: BorderRadius.circular(20 * u),
+          border: Border.all(color: MagicColors.gold.withOpacity(0.7)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [icon(Spells.flash.index), icon(spell)]),
+      ),
+    );
+  }
+
+  /// Second summoner spell picker (Flash is always there).
+  void _spellSheet(double u, DraftSeatInfo me) {
+    final jungle = me.position == MobaPosition.jungle.index;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xF20E141E),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16 * u))),
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(16 * u, 12 * u, 16 * u, 12 * u),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('SORTS D\'INVOCATEUR', style: capsStyle(10 * u, color: MagicColors.goldLight, spacing: 2)),
+            SizedBox(height: 4 * u),
+            Text(
+                jungle
+                    ? 'Saut éclair et Châtiment : le jungler garde toujours Châtiment.'
+                    : 'Saut éclair est toujours équipé. Choisis le second sort.',
+                style: uiStyle(11 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+            SizedBox(height: 8 * u),
+            for (final s in [Spells.flash, if (jungle) Spells.smite else ...Spells.summoners.where((x) => x != Spells.smite)])
+              Pressable(
+                onTap: s == Spells.flash || jungle
+                    ? null
+                    : () {
+                        Settings.summoner = s.id;
+                        Settings.save();
+                        _svc.summoner(s.index);
+                        Navigator.of(ctx).pop();
+                      },
+                sound: Sfx.uiSelect,
+                child: Container(
+                  margin: EdgeInsets.only(bottom: 6 * u),
+                  padding: EdgeInsets.all(6 * u),
+                  decoration: BoxDecoration(
+                    color: s.index == me.spell ? const Color(0x33D7B26A) : const Color(0x22000000),
+                    borderRadius: BorderRadius.circular(6 * u),
+                    border: Border.all(
+                        color: s.index == me.spell ? MagicColors.gold : const Color(0x33D7B26A)),
+                  ),
+                  child: Row(children: [
+                    SizedBox(width: 34 * u, height: 34 * u, child: CustomPaint(painter: _SummonerPainter(s.index))),
+                    SizedBox(width: 10 * u),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('${s.name.toUpperCase()}  ·  ${s.cooldown.round()} s',
+                            style: capsStyle(9 * u, color: SummonerArt.accent(s.index), spacing: 1.2)),
+                        SizedBox(height: 2 * u),
+                        Text(s.description, style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -417,6 +518,8 @@ class _MobaDraftScreenState extends State<MobaDraftScreen> with SingleTickerProv
             ),
           ),
         ],
+        SizedBox(width: 6 * u),
+        if (d.phase != 'ban') _spellChip(u, d),
         SizedBox(width: 8 * u),
         SizedBox(width: (narrow ? 132 : 158) * u, child: _action(u, d, shown, glyphs: !narrow)),
       ]),
@@ -796,4 +899,15 @@ class _HeroCell extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SummonerPainter extends CustomPainter {
+  final int spell;
+  _SummonerPainter(this.spell);
+
+  @override
+  void paint(Canvas canvas, Size size) => SummonerArt.paint(canvas, Offset.zero & size, spell);
+
+  @override
+  bool shouldRepaint(covariant _SummonerPainter old) => old.spell != spell;
 }

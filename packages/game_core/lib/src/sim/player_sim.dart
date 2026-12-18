@@ -106,7 +106,7 @@ class PlayerSim {
       final moving = inp.moveX * inp.moveX + inp.moveY * inp.moveY > 0.09;
       if (!canAct ||
           (p.silenceTimer > 0 && !basicWu) ||
-          (basicWu && ((inp.cast != 0 && moving) || (inp.cast > 0 && inp.cast <= 5)))) {
+          (basicWu && ((inp.cast != 0 && moving) || (inp.cast > 0 && inp.cast <= 6)))) {
         p
           ..windupTimer = 0
           ..windupSlot = -1;
@@ -155,7 +155,7 @@ class PlayerSim {
     // Recall: any cast or movement cancels it.
     if (p.channel == Channel.recall && (inp.cast >= 0 || inp.use >= 0 || inp.probe)) p.channel = Channel.none;
 
-    if (inp.cast >= 0 && inp.cast <= 5 && canAct && p.dashTimer <= 0 && p.windupTimer <= 0) {
+    if (inp.cast >= 0 && inp.cast <= 6 && canAct && p.dashTimer <= 0 && p.windupTimer <= 0) {
       _tryCast(p, inp, col, sink);
     }
 
@@ -168,6 +168,9 @@ class PlayerSim {
     for (var i = 0; i < p.cooldowns.length; i++) {
       if (p.cooldowns[i] > 0) p.cooldowns[i] = math.max(0, p.cooldowns[i] - dt);
     }
+    if (p.ghostTimer > 0) p.ghostTimer = math.max(0, p.ghostTimer - dt);
+    if (p.sumHasteTimer > 0) p.sumHasteTimer = math.max(0, p.sumHasteTimer - dt);
+    if (p.exhaustTimer > 0) p.exhaustTimer = math.max(0, p.exhaustTimer - dt);
     if (p.probeCooldown > 0) p.probeCooldown = math.max(0, p.probeCooldown - dt);
     if (p.underdogTimer > 0) p.underdogTimer = math.max(0, p.underdogTimer - dt);
     if (p.spawnShieldTimer > 0) p.spawnShieldTimer = math.max(0, p.spawnShieldTimer - dt);
@@ -212,6 +215,8 @@ class PlayerSim {
     final slot = inp.cast;
     if (slot == 4 && p.echoSpell < 0) return;
     if (slot == 4 && p.hasSmite && (p.smiteCharges <= 0 || p.smiteCd > 0)) return;
+    if (slot == 4 && !p.hasSmite && p.hasFlash && p.sumCd > 0) return;
+    if (slot == 6 && (!p.hasFlash || p.flashCd > 0)) return;
     if (!p.learned(slot)) return;
     final spell = p.spellFor(slot);
     if (p.silenceTimer > 0 && slot != 0) return;
@@ -316,9 +321,13 @@ class PlayerSim {
         p
           ..smiteCharges -= 1
           ..smiteCd = spell.cooldown;
+      } else if (p.hasFlash) {
+        p.sumCd = spell.cooldown;
       } else {
         p.echoSpell = -1;
       }
+    } else if (slot == 6) {
+      p.flashCd = spell.cooldown;
     } else {
       p.cooldowns[slot] = p.cooldownFor(slot, spell);
       // The basic's wind-up was part of its attack interval.
@@ -326,7 +335,7 @@ class PlayerSim {
       p.mana -= manaCost;
     }
     // Vhar: spells paid in health (a share of the current HP, never lethal).
-    if (spell.hpCost > 0 && slot != 4) p.hp -= p.hp * spell.hpCost;
+    if (spell.hpCost > 0 && slot != 4 && slot != 6) p.hp -= p.hp * spell.hpCost;
     p.castAnim = 0;
     p.castSlot = slot;
     p.revealTimer = GameConfig.castRevealTime;

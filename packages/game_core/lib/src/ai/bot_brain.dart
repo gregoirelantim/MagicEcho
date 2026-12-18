@@ -768,6 +768,7 @@ class BotBrain {
     // cancel it for nothing): _finish keeps the button held.
     if (me.windupTimer > 0 && me.windupSlot == 0) return;
     if (_reaction > 0) return;
+    if (w.moba && this._mobaSummoners(w, me, e, d, inp, hpFrac)) return;
     final dx = e.x - me.x, dy = e.y - me.y;
 
     // Aim with lead and error.
@@ -995,6 +996,8 @@ class BotBrain {
       }
     }
     if (_dodgeTimer <= 0) _moveDir(w, me, inp, ax, ay);
+    // 5v5 summoner spells on the way out (Flash, Ghost, Barrier, Heal...).
+    if (w.moba && _reaction <= 0) this._mobaSummoners(w, me, enemy, ed, inp, hpFrac, fleeX: ax, fleeY: ay);
     // Escape spell when they are on us (after the usual reaction time).
     if (ed < 380 && _reaction <= 0 && rng.chance(0.08 + 0.12 * skill)) {
       for (final slot in const [2, 1, 5, 3]) {

@@ -92,6 +92,9 @@ class Settings {
   /// Camera zoom: 0 close, 1 standard, 2 wide.
   static int cameraZoom = 1;
 
+  /// 5v5: second summoner spell (spell id; empty: by position).
+  static String summoner = '';
+
   /// Graphics quality: 0 low (no lingering ground effects nor ambient
   /// particles), 1 high.
   static int graphics = 1;
@@ -166,6 +169,7 @@ class Settings {
     autoUpgrade = p?.getBool('autoUpgrade2') ?? false;
     autoBuy = p?.getBool('autoBuy') ?? false;
     cameraZoom = (p?.getInt('cameraZoom') ?? 1).clamp(0, 2);
+    summoner = p?.getString('summoner') ?? '';
     graphics = (p?.getInt('graphics') ?? 1).clamp(0, 1);
     colorBlind = p?.getBool('colorBlind') ?? false;
     lastQueue = (p?.getInt('lastQueue') ?? 0).clamp(0, 2);
@@ -217,6 +221,7 @@ class Settings {
     await p.setBool('autoUpgrade2', autoUpgrade);
     await p.setBool('autoBuy', autoBuy);
     await p.setInt('cameraZoom', cameraZoom);
+    await p.setString('summoner', summoner);
     await p.setInt('graphics', graphics);
     await p.setBool('colorBlind', colorBlind);
     await p.setInt('lastQueue', lastQueue);

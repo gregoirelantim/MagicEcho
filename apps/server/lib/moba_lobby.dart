@@ -15,6 +15,9 @@ class MobaSeat {
 
   /// Hero shown next to the seat: an intent until [locked].
   int hero = -1;
+
+  /// Second summoner spell picked (spell index, -1: by position).
+  int spell = -1;
   bool locked = false;
 
   /// This seat bans for its team (ranked).
@@ -225,6 +228,13 @@ extension _MobaLobby on GameServer {
     _broadcastMobaDraft(d);
   }
 
+  void _mobaSpell(ClientConn c, MobaDraft d, int spell) {
+    final s = d.mobaSeatOf(c);
+    if (s == null || d.done) return;
+    s.spell = spell;
+    _broadcastMobaDraft(d);
+  }
+
   void _mobaLock(ClientConn c, MobaDraft d) {
     final s = d.mobaSeatOf(c);
     if (s == null || d.done || !d.acting.contains(s)) return;
@@ -416,6 +426,7 @@ extension _MobaLobby on GameServer {
               'locked': o.locked,
               'me': o == s,
               'pos': o.position,
+              'spell': MobaConfig.summonerFor(o.position, o.spell),
               'bot': o.isBot,
               'acting': acting.contains(o),
               'banner': o.banner,
@@ -456,7 +467,9 @@ extension _MobaLobby on GameServer {
       final id = c != null
           ? room.addHuman(s.name, s.hero, clientId: c.id, team: s.team)
           : room.addBot(heroIndex: s.hero, team: s.team, name: s.name);
-      room.world.byId(id)?.position = s.position;
+      room.world.byId(id)
+        ?..position = s.position
+        ..summoner = MobaConfig.summonerFor(s.position, s.spell);
       ids[s] = id;
       if (c != null) {
         c.playerId = id;

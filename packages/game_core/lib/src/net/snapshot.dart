@@ -997,7 +997,13 @@ class SnapshotCodec {
       ..u8(p.smiteCharges.clamp(0, 255))
       ..f32(p.smiteRecharge)
       ..f32(p.smiteCd)
-      ..u8(p.smiteStacks.clamp(0, 255));
+      ..u8(p.smiteStacks.clamp(0, 255))
+      ..f32(p.flashCd)
+      ..f32(p.sumCd)
+      ..f32(p.ghostTimer)
+      ..f32(p.sumHasteTimer)
+      ..f32(p.exhaustTimer)
+      ..f32(p.igniteTimer);
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -1139,7 +1145,13 @@ class SnapshotCodec {
       ..smiteCharges = r.u8()
       ..smiteRecharge = r.f32()
       ..smiteCd = r.f32()
-      ..smiteStacks = r.u8();
+      ..smiteStacks = r.u8()
+      ..flashCd = r.f32()
+      ..sumCd = r.f32()
+      ..ghostTimer = r.f32()
+      ..sumHasteTimer = r.f32()
+      ..exhaustTimer = r.f32()
+      ..igniteTimer = r.f32();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the

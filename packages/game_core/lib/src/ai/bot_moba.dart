@@ -474,9 +474,83 @@ extension _MobaBrain on BotBrain {
     }
     return null;
   }
+  // ---------------------------------------------------------------- summoners
+
+  /// Flash and the second summoner spell in a fight with [e] (or fleeing
+  /// along [fleeX], [fleeY]). Sets the cast and returns true when one goes.
+  bool _mobaSummoners(World w, Player me, Player e, double d, PlayerInput inp, double hpFrac,
+      {double? fleeX, double? fleeY}) {
+    if (!me.hasFlash || inp.cast >= 0) return false;
+    // Human reaction: not every tick.
+    if (!rng.chance(0.1 + 0.2 * skill)) return false;
+    final fleeing = fleeX != null && fleeY != null;
+    final hurt = w.time - me.lastDamageTime < 1.2;
+    final ef = e.hp / e.maxHp;
+    final s = me.echoSpell >= 0 && !me.hasSmite && me.sumCd <= 0 ? Spells.byIndex(me.echoSpell) : null;
+    void cast(int slot, double ax, double ay) => inp
+      ..cast = slot
+      ..aimX = ax
+      ..aimY = ay;
+    // Defensive first.
+    if (s == Spells.barrierSpell && hurt && hpFrac < 0.22) {
+      cast(4, 0, 0);
+      return true;
+    }
+    if (s == Spells.healSpell) {
+      var low = hurt && hpFrac < 0.25;
+      if (!low) {
+        for (final o in w.players) {
+          if (o != me && o.team == me.team && o.active && o.hp < o.maxHp * 0.15 &&
+              dist2(o.x, o.y, me.x, me.y) < sqr(Spells.healSpell.range) && w.time - o.lastDamageTime < 1) {
+            low = true;
+          }
+        }
+      }
+      if (low) {
+        cast(4, 0, 0);
+        return true;
+      }
+    }
+    if (s == Spells.exhaust && d < Spells.exhaust.range + e.radius &&
+        ((hurt && hpFrac < 0.45 && d < 300) || (ef < 0.35 && !fleeing))) {
+      cast(4, e.x - me.x, e.y - me.y);
+      return true;
+    }
+    if (fleeing) {
+      if (s == Spells.ghost && hpFrac < 0.35 && d < 500) {
+        cast(4, 0, 0);
+        return true;
+      }
+      // Flash out when about to die with them on us.
+      if (me.flashCd <= 0 && hurt && hpFrac < 0.16 && d < 360 && ef > hpFrac) {
+        cast(6, fleeX * 300, fleeY * 300);
+        return true;
+      }
+      return false;
+    }
+    // Offensive: Ignite a target in kill range, chase with Ghost, Flash in
+    // for the last hits on a low enemy.
+    if (s == Spells.ignite && d < Spells.ignite.range + e.radius && e.igniteTimer <= 0 &&
+        (ef < 0.3 || (ef < 0.45 && hpFrac > 0.5 && w.time - e.lastDamageTime < 1.5))) {
+      cast(4, e.x - me.x, e.y - me.y);
+      return true;
+    }
+    final reach = BotBrain._basicReach(me, e);
+    if (s == Spells.ghost && ef < 0.3 && d > reach && d < reach + 500 && hpFrac > 0.35) {
+      cast(4, 0, 0);
+      return true;
+    }
+    if (me.flashCd <= 0 && ef < 0.15 && hpFrac > 0.3 && d > reach && d < reach + Spells.flash.range * 0.9 &&
+        rng.chance(0.3 + 0.5 * skill)) {
+      cast(6, e.x - me.x, e.y - me.y);
+      return true;
+    }
+    return false;
+  }
 }
 
 /// Static helpers reachable from the extension.
 class _BotBrainStatics {
   static double basicReach(Player me, Player e) => BotBrain._basicReach(me, e);
+
 }

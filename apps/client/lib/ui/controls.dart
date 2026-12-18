@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
+import '../game/art/summoner_art.dart';
 import '../game/art/art_kit.dart' show Fx;
 import '../game/art/icons.dart';
 import '../game/input_state.dart';
@@ -30,7 +31,7 @@ class ControlsLayout {
   late final double joyRadius;
   late final Offset attack;
   late final double attackR;
-  late final List<Offset> spells; // by slot - 1: 1, 2, 3 (ult), 4 (echo), 5 (spell 3)
+  late final List<Offset> spells; // by slot - 1: 1, 2, 3 (ult), 4 (echo), 5 (spell 3), 6 (Flash)
   late final double spellR;
   late final List<Offset> potions;
   late final double potionR;
@@ -86,6 +87,7 @@ class ControlsLayout {
       m(atk + Offset(25 * b, -119 * b)), // ultimate
       m(atk + Offset(-205 * b, 30 * b)), // echo
       m(atk + Offset(-46 * b, -113 * b)), // spell 3
+      m(atk + Offset(-262 * b, -22 * b)), // 5v5 Flash
     ];
     potionR = 22 * u;
     potions = [
@@ -133,7 +135,7 @@ class ControlsLayout {
   /// Drag length for full manual range (aim sensitivity).
   double get maxDrag => 100 * unit / Settings.aimSensitivity;
 
-  double radiusOf(int slot) => slot == 3 ? spellR * 1.15 : spellR;
+  double radiusOf(int slot) => slot == 3 ? spellR * 1.15 : (slot == 6 ? spellR * 0.85 : spellR);
 
   /// Is [p] on the joystick half of the screen?
   bool onJoySide(Offset p) => mirror ? p.dx >= size.width * 0.5 : p.dx < size.width * 0.5;
@@ -275,6 +277,7 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;
       if (slot == 4 && me.echoSpell < 0) continue;
+      if (slot == 6 && !me.hasFlash) continue;
       if ((p - l.spells[i]).distance <= l.radiusOf(slot) + 9 * l.bu) {
         _start(e.pointer, slot, p);
         return;
@@ -650,6 +653,7 @@ class _ControlsPainter extends CustomPainter {
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;
       if (slot == 4 && me.echoSpell < 0) continue;
+      if (slot == 6 && !me.hasFlash) continue;
       button(l.spells[i], l.radiusOf(slot), slot);
     }
     // Skill-up buttons (Wild Rift style "+"), pulsing with a halo.
@@ -1093,6 +1097,28 @@ class _ControlsPainter extends CustomPainter {
     _text.paintCentered(canvas, '${me.smiteCharges}', bp, 9.5 * u, const Color(0xFFFFE9A8));
   }
 
+  /// 5v5 summoner spells: Flash (slot 6) and the second one (echo slot).
+  void _summonerButton(Canvas canvas, Offset p, double r, int slot, Player me) {
+    final u = l.bu;
+    final spell = me.spellFor(slot);
+    final held = c.input.held.any((h) => h.slot == slot);
+    final rr = r * (held ? 1.06 : 1);
+    canvas.drawCircle(p + Offset(0, 3 * u), rr + 3 * u, _solid(const Color(0x66000000)));
+    SummonerArt.paint(canvas, Rect.fromCircle(center: p, radius: rr), spell.index);
+    final cd = slot == 6 ? me.flashCd : me.sumCd;
+    if (cd > 0) {
+      final rect = Rect.fromCircle(center: p, radius: rr);
+      canvas.drawArc(rect, -math.pi / 2, math.pi * 2 * (cd / spell.cooldown).clamp(0.0, 1.0), true,
+          _solid(const Color(0xB0081018)));
+      canvas.drawCircle(p, rr, _solid(const Color(0x33000000)));
+      _text.paintCentered(canvas, '${cd.ceil()}', p, 13 * u, const Color(0xFFFFFFFF));
+    }
+    _ring
+      ..strokeWidth = 2.2 * u
+      ..color = cd > 0 ? const Color(0x55FFFFFF) : SummonerArt.accent(spell.index).withOpacity(0.9);
+    canvas.drawCircle(p, rr, _ring);
+  }
+
   Paint _solid(Color c) => _fill
     ..shader = null
     ..color = c;
@@ -1100,6 +1126,10 @@ class _ControlsPainter extends CustomPainter {
   void _button(Canvas canvas, Offset p, double r, int slot, Player me) {
     if (slot == 4 && me.hasSmite) {
       _smiteButton(canvas, p, r, me);
+      return;
+    }
+    if (slot == 6 || (slot == 4 && me.hasFlash)) {
+      _summonerButton(canvas, p, r, slot, me);
       return;
     }
     final spell = me.spellFor(slot);
