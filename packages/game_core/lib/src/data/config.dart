@@ -333,15 +333,17 @@ class GameConfig {
   static const double attackSlowTime = 0.06;
   static const double meleeAttackPause = 0.06;
 
-  /// Basic attacks: wind-up = this share of the attack interval; a melee hit
-  /// lands if the locked target is within range + its radius + leeway; a
-  /// guided basic projectile flies at least this fast and is lost beyond
-  /// [guidedLoseRange].
+  /// Basic attacks (Wild Rift): one only starts with a target in reach and,
+  /// once started, always hits. Wind-up = this share of the attack interval;
+  /// the locked target is still hit up to [basicLeash] beyond the reach (a
+  /// flash gets away); a guided basic projectile flies at least this fast and
+  /// is only lost beyond [guidedLoseRange] (teleport).
   static const double basicWindupShare = 0.22;
   static const double meleeCommitLeeway = 90;
+  static const double basicLeash = 300;
   static const double meleeLockAngle = 0.9;
   static const double guidedSpeed = 1100;
-  static const double guidedLoseRange = 900;
+  static const double guidedLoseRange = 2400;
   static const double attackMoveSlow = 0.0;
 
   /// Hard CC diminishing returns window after a CC ends.

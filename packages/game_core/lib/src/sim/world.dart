@@ -838,18 +838,18 @@ class World implements CastSink {
     projectiles.add(p2);
   }
 
-  /// Ranged basic attacks lock on the enemy they were aimed at (closest to
-  /// the aim line, heroes slightly preferred) and follow it: they only miss when a wall, a barrier or
-  /// another enemy gets in the way.
-  /// Melee basic on the target locked at the wind-up. Returns false (the
-  /// regular swing then applies) when that target is gone or out of reach.
+  /// Melee basic on the target locked at the wind-up: it always lands
+  /// (Wild Rift) unless the target died, vanished or flashed beyond the
+  /// leash. Returns false (the regular swing then applies) in that case.
   bool _meleeCommit(Player p, SpellDef spell, double dmg, double range) {
     final id = p.basicTarget;
     p.basicTarget = -1;
     if (p.basicTargetMonster) {
       for (final m in monsters) {
         if (m.id != id || m.hp <= 0) continue;
-        if (dist(p.x, p.y, m.x, m.y) > range + m.radius + GameConfig.meleeCommitLeeway) return false;
+        if (dist(p.x, p.y, m.x, m.y) > range + m.radius + GameConfig.meleeCommitLeeway + GameConfig.basicLeash) {
+          return false;
+        }
         p.aim = math.atan2(m.y - p.y, m.x - p.x);
         this._hitMonster(p, m, dmg, spell, basic: true);
         events.add(GameEvent(EventType.hit, a: -1, x: m.x, y: m.y, extra: spell.index));
@@ -861,7 +861,9 @@ class World implements CastSink {
     if (t == null || !_isEnemy(p, t)) return false;
     // Vanished into stealth during the wind-up: the lock is lost.
     if (t.stealthed && !_teamSees(p.team, t)) return false;
-    if (dist(p.x, p.y, t.x, t.y) > range + t.radius + GameConfig.meleeCommitLeeway) return false;
+    if (dist(p.x, p.y, t.x, t.y) > range + t.radius + GameConfig.meleeCommitLeeway + GameConfig.basicLeash) {
+      return false;
+    }
     p.aim = math.atan2(t.y - p.y, t.x - p.x);
     final dealt = _hit(p, t, spell, dmg);
     if (spell.effect != StatusEffect.none) {
@@ -872,17 +874,115 @@ class World implements CastSink {
     return true;
   }
 
-  @override
-  void onBasicWindup(Player p, double aimX, double aimY) {
+  /// Reach of [p]'s basic attack for the wind-up lock (centre to edge).
+  double _basicReach(Player p) {
     final spell = p.spellFor(0);
     final melee = spell.kind == SpellKind.melee;
+    return spell.range * (melee ? 1 : p.rangeMul) + (melee ? GameConfig.meleeCommitLeeway : 40);
+  }
+
+  /// What a basic attack aimed at [angle] goes for: a hero or monster aimed
+  /// at, else a prop aimed at, else (Wild Rift tap) the best hero or monster
+  /// anywhere in reach, else any prop in reach. Returns (id, monster, prop):
+  /// id -1 with prop >= 0 for a prop, both -1 for nothing.
+  (int, bool, int) _basicPick(Player p, double angle) {
+    final melee = p.spellFor(0).kind == SpellKind.melee;
+    final reach = _basicReach(p);
+    final cone = melee ? GameConfig.meleeLockAngle : GameConfig.basicLockAngle;
+    final aimed = _pickBasicTarget(p, angle, reach, cone);
+    if (aimed.$1 >= 0) return (aimed.$1, aimed.$2, -1);
+    final prop = _basicProp(p, angle, cone);
+    if (prop >= 0) return (-1, false, prop);
+    final any = _pickBasicTarget(p, angle, reach, math.pi);
+    if (any.$1 >= 0) return (any.$1, any.$2, -1);
+    return (-1, false, _basicProp(p, angle, math.pi));
+  }
+
+  /// Ripe prop in basic reach within [maxDev] of the aim (closest to it), or -1.
+  int _basicProp(Player p, double angle, double maxDev) {
+    final reach = _basicReach(p);
+    final props = map.props;
+    var best = -1;
+    var bestDev = maxDev;
+    for (var i = 0; i < props.length; i++) {
+      final pr = props[i];
+      if (pr.type == PropType.windRune.index || propTimers[i] > 0) continue;
+      if (dist(p.x, p.y, pr.x, pr.y) > reach + Props.radius[pr.type]) continue;
+      final dev = wrapAngle(math.atan2(pr.y - p.y, pr.x - p.x) - angle).abs();
+      if (dev <= bestDev) {
+        bestDev = dev;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /// Is the basic-attack lock of [p] still good: target alive, seen and not
+  /// beyond the leash (a flash gets away, a step does not)?
+  bool _basicLockValid(Player p) {
+    final id = p.basicTarget;
+    if (id < 0) return false;
+    final leash = _basicReach(p) + GameConfig.basicLeash;
+    if (p.basicTargetMonster) {
+      for (final m in monsters) {
+        if (m.id != id) continue;
+        return m.hp > 0 && dist(p.x, p.y, m.x, m.y) <= leash + m.radius;
+      }
+      return false;
+    }
+    final t = _byId[id];
+    if (t == null || !t.alive || !_isEnemy(p, t)) return false;
+    if (t.stealthed && !_teamSees(p.team, t)) return false;
+    return dist(p.x, p.y, t.x, t.y) <= leash + t.radius;
+  }
+
+  @override
+  bool onBasicWindup(Player p, double aimX, double aimY) {
     final l = math.sqrt(aimX * aimX + aimY * aimY);
     final angle = l >= 1 ? math.atan2(aimY, aimX) : p.aim;
-    final reach = spell.range * (melee ? 1 : p.rangeMul) + (melee ? GameConfig.meleeCommitLeeway : 40);
-    final (id, mon) = _pickBasicTarget(p, angle, reach, melee ? GameConfig.meleeLockAngle : GameConfig.basicLockAngle);
+    final (id, mon, prop) = _basicPick(p, angle);
     p
       ..basicTarget = id
       ..basicTargetMonster = mon;
+    return id >= 0 || prop >= 0;
+  }
+
+  @override
+  bool onBasicRelease(Player p) {
+    final angle = p.aim;
+    var prop = -1;
+    if (!_basicLockValid(p)) {
+      final (id, mon, pr) = _basicPick(p, angle);
+      p
+        ..basicTarget = id
+        ..basicTargetMonster = mon;
+      prop = pr;
+    }
+    double tx, ty;
+    if (p.basicTarget >= 0) {
+      if (p.basicTargetMonster) {
+        final m = monsters.firstWhere((m) => m.id == p.basicTarget);
+        tx = m.x;
+        ty = m.y;
+      } else {
+        final t = _byId[p.basicTarget]!;
+        tx = t.x;
+        ty = t.y;
+      }
+    } else {
+      if (prop < 0) return false;
+      tx = map.props[prop].x;
+      ty = map.props[prop].y;
+    }
+    // Face what is attacked (the cast reads this aim).
+    final dx = tx - p.x, dy = ty - p.y;
+    if (dx * dx + dy * dy >= 1) {
+      p
+        ..windupAimX = dx
+        ..windupAimY = dy
+        ..aim = math.atan2(dy, dx);
+    }
+    return true;
   }
 
   void _lockBasic(Player p, Projectile pr, double angle) {
@@ -968,9 +1068,9 @@ class World implements CastSink {
     final d = dist(pr.x, pr.y, tx, ty);
     if (d < 1) return;
     if (pr.guided) {
-      final t = pr.homingMonster ? null : _byId[pr.homing];
-      final lost = d > GameConfig.guidedLoseRange || (t != null && t.stealthed && !_teamSees(pr.team, t));
-      if (lost) {
+      // A launched basic always reaches its target (Wild Rift), even into
+      // stealth; only a teleport-scale jump loses it.
+      if (d > GameConfig.guidedLoseRange) {
         pr
           ..homing = -1
           ..guided = false;

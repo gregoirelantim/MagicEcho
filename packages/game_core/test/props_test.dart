@@ -65,6 +65,7 @@ void main() {
 
   test('every prop type is on the map', () {
     for (final t in PropType.values) {
+      if (t == PropType.unstableCrystal) continue; // no longer placed
       expect(w.map.props.where((p) => p.type == t.index), isNotEmpty, reason: t.name);
     }
   });
@@ -89,20 +90,8 @@ void main() {
     expect(w.propTimers[i], 0);
   });
 
-  test('unstable crystal: fuse, damage to enemies, knockback', () {
-    final pr = prop(PropType.unstableCrystal);
-    place(b, pr.x, pr.y, 55);
-    place(e, pr.x, pr.y, 90);
-    final hp = e.hp + e.shield;
-    final myHp = b.hp;
-    strike(pr);
-    final i = w.map.props.indexOf(pr);
-    expect(w.propFuse[i], greaterThan(0));
-    run(Props.crystalFuse + 0.5);
-    expect(w.propFuse[i], 0);
-    expect(e.hp + e.shield, lessThan(hp));
-    expect(b.hp, myHp); // the striker's team is spared
-    expect(dist(e.x, e.y, pr.x, pr.y), greaterThan(150));
+  test('no unstable crystal is placed any more', () {
+    expect(w.map.props.where((p) => p.type == PropType.unstableCrystal.index), isEmpty);
   });
 
   test('sap fruit drops fruits that heal', () {

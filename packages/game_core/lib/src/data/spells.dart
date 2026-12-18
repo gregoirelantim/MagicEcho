@@ -621,7 +621,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 1.15,
     range: 310,
-    damage: 104,
+    damage: 98,
     radius: 10,
     speed: 1280,
   );
