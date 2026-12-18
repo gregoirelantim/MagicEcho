@@ -55,8 +55,12 @@ class MobaConfig {
   static const double distScale = 0.6;
 
   // ---- layout (fractions of the map side)
-  static const double fountainU = 0.05;
+  // Wild Rift base: a quarter disc in the corner, the fountain right at the
+  // map corner and the nexus at the middle of the base (its centroid), the
+  // three base turrets just outside the rim.
+  static const double fountainU = 0.028;
   static const double nexusU = 0.11;
+  static const double baseU = 0.262;
   static const double laneEdge = 0.085;
   // Wild Rift proportions (x0.6): lanes ~650 wide, river ~580, jungle
   // paths ~290.

@@ -583,6 +583,9 @@ class WorldRenderer implements EventListener, CastSink {
     return out;
   }
 
+  /// Frees the cached terrain images.
+  void dispose() => _rift?.dispose();
+
   // ================================================================ render
 
   /// Benches only: time per section of [render] (microseconds, summed).
@@ -672,13 +675,17 @@ class WorldRenderer implements EventListener, CastSink {
     canvas.translate(-cx, -cy);
 
     _mk(0);
-    env.drawGround(canvas, view, time);
-    _mk(1);
     final rift = _rift;
+    if (rift != null) {
+      // 5v5: the whole static terrain (walls included) from cached chunks
+      rift.drawTerrain(canvas, view.inflate(8), env, zoom * BakedText.dpr, time);
+    } else {
+      env.drawGround(canvas, view, time);
+    }
+    _mk(1);
     if (rift == null) env.drawPaths(canvas, _paths, 78, cull);
     _mk(2);
-    env.drawDecor(canvas, view, time);
-    rift?.drawGround(canvas, cull, time);
+    if (rift == null) env.drawDecor(canvas, view, time);
     _mk(3);
 
     // Team bases (platform, runes) and the drake pit: ground layer.
@@ -726,7 +733,6 @@ class WorldRenderer implements EventListener, CastSink {
     // Obstacle bases.
     final map = s.map;
     final stones = map.runestones;
-    if (rift != null) rift.drawWalls(canvas, cull, env, time);
     if (rift == null) map.forEachNear(cull.left, cull.top, cull.right, cull.bottom, (o) {
       if (o.style == ObstacleStyle.runestone) {
         final k = stones.indexOf(o.id);

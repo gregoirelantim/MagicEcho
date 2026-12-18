@@ -155,6 +155,7 @@ class _GameViewState extends State<GameView> {
   void dispose() {
     _alive = false;
     _wait?.cancel();
+    _renderer.dispose();
     super.dispose();
   }
 

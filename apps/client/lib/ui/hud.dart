@@ -966,11 +966,15 @@ class _HudPainter extends CustomPainter {
         canvas.drawCircle(Offset(o.x * k, o.y * k), math.max(2.0, o.r * 1.1 * k), wall);
       }
     }
-    // base plazas
+    // base plazas: quarter discs in the corners (Wild Rift)
     final plaza = Paint()..color = const Color(0xFF8E8470);
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, size * k, size * k));
     for (final b in map.bases) {
-      canvas.drawCircle(Offset(b.x * k, b.y * k), 0.1 * size * k, plaza);
+      final corner = Offset(b.x < size / 2 ? 0 : size * k, b.y < size / 2 ? 0 : size * k);
+      canvas.drawCircle(corner, MobaConfig.baseU * size * k, plaza);
     }
+    canvas.restore();
     // lanes: dark rim, light paving
     final laneW = MobaConfig.laneHalfWidth * 2 * size * k * 0.9;
     for (final l in map.lanes) {

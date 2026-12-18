@@ -39,6 +39,7 @@ void main() {
     c.autopilot = BotBrain(c.myId, 5, skill: 0.9);
     final r = WorldRenderer(c);
     const logical = Size(844, 390);
+    final scale = double.parse(Platform.environment['MOBA_SCALE'] ?? '2');
     final hud = debugHudPainter(c);
     final ctl = debugControlsPainter(c, logical);
     var next = 0;
@@ -47,11 +48,11 @@ void main() {
       r.update(1 / 30);
       if (w.time < shots[next]) continue;
       final rec = ui.PictureRecorder();
-      final canvas = Canvas(rec)..scale(2);
+      final canvas = Canvas(rec)..scale(scale);
       r.render(canvas, logical);
       hud.paint(canvas, logical);
       ctl.paint(canvas, logical);
-      final img = await rec.endRecording().toImage(logical.width.toInt() * 2, logical.height.toInt() * 2);
+      final img = await rec.endRecording().toImage((logical.width * scale).toInt(), (logical.height * scale).toInt());
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
       File('$out/moba_h${hero}_${shots[next].round()}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
       final me = w.byId(c.myId)!;

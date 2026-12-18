@@ -20,8 +20,10 @@ class RiftArt {
   late final Path _trails;
   late final List<Offset> _riverEnds;
 
-  /// Base plaza centres.
+  /// Base plaza centres (the map corners: quarter discs) and each base's
+  /// nexus (the plaza is lit and ringed around it).
   late final List<Offset> _plazas;
+  late final List<Offset> _nexus;
 
   /// Grass tufts along the lane edges: (position, variant).
   final List<(Offset, int)> _tufts = [];
@@ -44,7 +46,7 @@ class RiftArt {
     riverW = MobaConfig.riverHalfWidth * 2 * size * 0.92;
     trailW = MobaConfig.pathHalfWidth * 2 * size * 0.78;
     clearR = MobaConfig.campClearing * size * 0.92;
-    plazaR = 0.115 * size * 0.92;
+    plazaR = MobaConfig.baseU * size * 0.985;
     _lanes = [
       for (final l in map.lanes)
         () {
@@ -56,8 +58,16 @@ class RiftArt {
         }()
     ];
     _plazas = [
+      for (final b in map.bases) Offset(b.x < size / 2 ? 0 : size, b.y < map.height / 2 ? 0 : map.height)
+    ];
+    _nexus = [
       for (final b in map.bases)
-        Offset(b.x + (b.x < size / 2 ? 1 : -1) * size * 0.035, b.y + (b.y < map.height / 2 ? 1 : -1) * map.height * 0.035)
+        () {
+          for (final t in map.towers) {
+            if (t.kind == TowerKind.nexus && t.team == b.id) return Offset(t.x, t.y);
+          }
+          return Offset(b.x, b.y);
+        }()
     ];
     _buildLanes(size);
     final paths = map.paths;
@@ -126,41 +136,6 @@ class RiftArt {
       }
       _wallCells[e.key] = p;
     }
-  }
-
-  /// Flagstones of a base plaza: annular sectors ring by ring.
-  final Map<Offset, List<(Path, Rect, int)>> _plazaSlabs = {};
-
-  List<(Path, Rect, int)> _buildSlabs(Offset ctr) {
-    final r = math.Random(ctr.dx.round() * 31 + ctr.dy.round());
-    final out = <(Path, Rect, int)>[];
-    const ring = 84.0;
-    final outer = plazaR - 70;
-    for (var r0 = 0.0; r0 < outer; r0 += ring) {
-      final r1 = math.min(outer, r0 + ring);
-      final mid = (r0 + r1) / 2;
-      final n = r0 == 0 ? 1 : math.max(6, (2 * math.pi * mid / 150).round());
-      final off = r.nextDouble() * math.pi * 2;
-      for (var k = 0; k < n; k++) {
-        final a0 = off + k / n * math.pi * 2, a1 = off + (k + 1) / n * math.pi * 2;
-        final path = Path();
-        if (r0 == 0) {
-          path.addOval(Rect.fromCircle(center: ctr, radius: r1));
-        } else {
-          path
-            ..arcTo(Rect.fromCircle(center: ctr, radius: r1), a0, a1 - a0, true)
-            ..arcTo(Rect.fromCircle(center: ctr, radius: r0), a1, a0 - a1, false)
-            ..close();
-        }
-        final t = r.nextDouble();
-        var col = Color.lerp(const Color(0xFFB9AE92), const Color(0xFFCDC2A4), t)!;
-        if (r.nextDouble() < 0.12) col = Color.lerp(col, const Color(0xFFA09680), 0.5)!;
-        // rings get slightly warmer toward the rim
-        col = Color.lerp(col, const Color(0xFFBFA888), mid / outer * 0.25)!;
-        out.add((path, path.getBounds(), col.value));
-      }
-    }
-    return out;
   }
 
   /// One obstacle's wall mass: a wobbly blob with a couple of outcrops, so
@@ -281,8 +256,16 @@ class RiftArt {
   }
 
   final Paint _f = Paint()..isAntiAlias = true;
+  final Paint _floor = Paint()..color = const Color(0xFFFFFFFF);
   final Paint _sp = Paint()..filterQuality = FilterQuality.low;
   late final Paint _cobbleFill = _texPaint(_cobbleImg ??= _bake(_cobbles, 3), stroke: false);
+  /// Soft light/dark clouds (no lines) for the smooth base floor; the tile
+  /// is stretched x4 (1024 units) so the variation is large and calm.
+  late final Paint _mottleFill = Paint()
+    ..isAntiAlias = true
+    ..filterQuality = FilterQuality.low
+    ..shader = ImageShader(_mottleImg ??= _bake(_mottle, 13), TileMode.repeated, TileMode.repeated,
+        Float64List.fromList([4 / _tr, 0, 0, 0, 0, 4 / _tr, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
   late final Paint _grainFill = _texPaint(_dirtImg ??= _bake(_dirt, 5), stroke: false)..color = const Color(0x22000000);
   late final Paint _foliageFill = _texPaint(_foliageImg ??= _bake(_foliage, 9), stroke: false);
   late final Paint _dirtStroke = _texPaint(_dirtImg ??= _bake(_dirt, 5));
@@ -294,6 +277,7 @@ class RiftArt {
   static const double _tu = 256; // tile size, world units
   static const double _tr = 2; // texture pixels per world unit
   static Image? _cobbleImg, _dirtImg, _foliageImg, _causticImg;
+  static Image? _mottleImg;
   final Paint _causticPaint = Paint()
     ..isAntiAlias = true
     ..style = PaintingStyle.stroke
@@ -349,7 +333,7 @@ class RiftArt {
   static void _cobbles(Canvas c, math.Random r) {
     const u = _tu, g = 5, cell = u / g;
     final p = Paint()..isAntiAlias = true;
-    p.color = const Color(0xFF7C705E);
+    p.color = const Color(0xFF938771);
     c.drawRect(const Rect.fromLTWH(0, 0, u, u), p);
     // jittered seeds, periodic
     final seeds = <Offset>[
@@ -542,6 +526,18 @@ class RiftArt {
   }
 
   /// Packed earth: mottled, with pebbles lit from the top-left.
+  static void _mottle(Canvas c, math.Random r) {
+    const u = _tu;
+    final p = Paint()
+      ..isAntiAlias = true
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14);
+    for (var i = 0; i < 34; i++) {
+      final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 18 + r.nextDouble() * 34;
+      p.color = r.nextDouble() < 0.55 ? const Color(0x205A4A30) : const Color(0x28FFF6E0);
+      _wrap(x, y, rad + 30, (x, y) => c.drawOval(Rect.fromCenter(center: Offset(x, y), width: rad * 2.2, height: rad * 1.6), p));
+    }
+  }
+
   static void _dirt(Canvas c, math.Random r) {
     const u = _tu;
     final p = Paint()..isAntiAlias = true;
@@ -672,8 +668,164 @@ class RiftArt {
     c.drawPath(p, _s);
   }
 
-  /// Ground layer: plazas, trails and clearings, lanes, the river.
-  void drawGround(Canvas c, Rect view, double time) {
+  // ------------------------------------------------------------ chunk cache
+  // The terrain never changes (only the water moves): it is drawn once per
+  // 512-unit chunk into an image and the frames just blit the chunks, then
+  // draw the moving water over them.
+
+  static const double _chunk = 512;
+  static const int _maxChunks = 24;
+  final Map<int, (Image, int)> _chunks = {};
+  double _chunkRes = 0;
+  int _frame = 0;
+  final Paint _blit = Paint()
+    ..filterQuality = FilterQuality.low
+    ..isAntiAlias = false;
+
+  /// Static terrain: ground, decor, trails, lanes, plazas, river bed, walls.
+  void _drawStatic(Canvas c, Rect area, EnvArt env) {
+    env.drawGround(c, area, 0);
+    env.drawDecor(c, area, 0);
+    drawGround(c, area, 0, animated: false);
+    drawWalls(c, area, env, 0);
+  }
+
+  /// The whole static terrain for [view], from cached chunks ([pxPerUnit]
+  /// screen pixels per world unit); at most two missing chunks are baked
+  /// per frame, the others are drawn live meanwhile. Then the moving water.
+  void drawTerrain(Canvas c, Rect view, EnvArt env, double pxPerUnit, double time) {
+    _frame++;
+    final res = (pxPerUnit.clamp(1.0, 1.5) * 4).round() / 4;
+    if (res != _chunkRes) {
+      dispose();
+      _chunkRes = res;
+    }
+    final mapRect = Rect.fromLTWH(0, 0, map.width, map.height);
+    // outside the map: plain ground
+    for (final strip in [
+      Rect.fromLTRB(view.left, view.top, view.right, math.min(view.bottom, 0)),
+      Rect.fromLTRB(view.left, math.max(view.top, map.height), view.right, view.bottom),
+      Rect.fromLTRB(view.left, math.max(view.top, 0), math.min(view.right, 0), math.min(view.bottom, map.height)),
+      Rect.fromLTRB(math.max(view.left, map.width), math.max(view.top, 0), view.right, math.min(view.bottom, map.height)),
+    ]) {
+      if (strip.width > 0 && strip.height > 0) env.drawGround(c, strip, 0);
+    }
+    final cols = (map.width / _chunk).ceil(), rows = (map.height / _chunk).ceil();
+    var budget = 2;
+    void visit(Rect area, bool draw) {
+      if (!draw) budget = math.min(budget, 1);
+      final c0 = math.max(0, (area.left / _chunk).floor()), c1 = math.min(cols - 1, (area.right / _chunk).floor());
+      final r0 = math.max(0, (area.top / _chunk).floor()), r1 = math.min(rows - 1, (area.bottom / _chunk).floor());
+      for (var cy = r0; cy <= r1; cy++) {
+        for (var cx = c0; cx <= c1; cx++) {
+          final key = cy * 1024 + cx;
+          final rect = Rect.fromLTWH(cx * _chunk, cy * _chunk, _chunk, _chunk).intersect(mapRect);
+          var ch = _chunks[key];
+          if (ch == null && budget > 0) {
+            budget--;
+            ch = (_bakeChunk(rect, env), _frame);
+          }
+          if (ch != null) _chunks[key] = (ch.$1, _frame);
+          if (!draw) continue;
+          if (ch != null) {
+            // 1 unit of overlap with the neighbours (baked with a margin):
+            // no seams between chunks
+            final dst = rect.inflate(1);
+            const pad = 4.0;
+            final src = Rect.fromLTWH((pad - 1) * res, (pad - 1) * res, dst.width * res, dst.height * res);
+            c.drawImageRect(ch.$1, src, dst, _blit);
+          } else {
+            // drawn live (not baked yet): a hard clip, so neighbours meet
+            // exactly (an overlap would darken the translucent layers twice,
+            // an anti-aliased edge would let the background through)
+            c.save();
+            c.clipRect(rect, doAntiAlias: false);
+            _drawStatic(c, rect, env);
+            c.restore();
+          }
+        }
+      }
+    }
+
+    visit(view, true);
+    // prefetch around the view with the budget left
+    if (budget > 0) visit(view.inflate(_chunk * 0.3), false);
+    // evict the least recently used
+    if (_chunks.length > _maxChunks) {
+      final keys = _chunks.keys.toList()..sort((a, b) => _chunks[a]!.$2.compareTo(_chunks[b]!.$2));
+      for (final k in keys.take(_chunks.length - _maxChunks)) {
+        if (_chunks[k]!.$2 == _frame) break;
+        _chunks.remove(k)!.$1.dispose();
+      }
+    }
+    drawRiverFx(c, view, time);
+  }
+
+  Image _bakeChunk(Rect rect, EnvArt env) {
+    const pad = 4.0;
+    final area = rect.inflate(pad);
+    final res = _chunkRes;
+    final rec = PictureRecorder();
+    final c = Canvas(rec)
+      ..scale(res)
+      ..translate(-area.left, -area.top)
+      ..clipRect(area);
+    _drawStatic(c, area, env);
+    final pic = rec.endRecording();
+    final img = pic.toImageSync((area.width * res).ceil(), (area.height * res).ceil());
+    pic.dispose();
+    return img;
+  }
+
+  /// Frees the chunk images.
+  void dispose() {
+    for (final ch in _chunks.values) {
+      ch.$1.dispose();
+    }
+    _chunks.clear();
+  }
+
+  /// The moving water over the river bed: drifting caustics and glints.
+  void drawRiverFx(Canvas c, Rect view, double time) {
+    final river = _river;
+    if (river == null) return;
+    final a = _riverEnds[0], b = _riverEnds[1];
+    final len = (b - a).distance;
+    final d = (b - a) / len, n = Offset(-d.dy, d.dx);
+    // skip when the river is off screen (distance from the view centre to
+    // the river line, against the half diagonal)
+    final ctr = view.center;
+    final off = ((ctr - a).dx * n.dx + (ctr - a).dy * n.dy).abs();
+    if (off > riverW / 2 + view.longestSide * 0.75) return;
+    final ci = _causticImg ??= _bake(_caustics, 13);
+    for (final (sx, sy, k, al) in const [(23.0, 31.0, 1.0, 0x48), (-17.0, 26.0, 1.37, 0x30)]) {
+      final m = Float64List.fromList([
+        k / _tr, 0, 0, 0, //
+        0, k / _tr, 0, 0, //
+        0, 0, 1, 0, //
+        (time * sx) % (_tu * k), (time * sy) % (_tu * k), 0, 1,
+      ]);
+      _causticPaint
+        ..shader = ImageShader(ci, TileMode.repeated, TileMode.repeated, m)
+        ..strokeWidth = riverW - 12
+        ..color = Color(al << 24);
+      c.drawPath(river, _causticPaint);
+    }
+    _causticPaint.shader = null;
+    _s.strokeWidth = 4;
+    for (var k = 0; k < len / 120; k++) {
+      final t = ((k * 120 + time * 38) % len);
+      final side = ((k * 37) % 11 - 5) / 5 * riverW * 0.38;
+      final p = a + d * t + n * side;
+      if (!view.contains(p)) continue;
+      _s.color = const Color(0x55BFEFFF);
+      c.drawLine(p, p + d * 34, _s);
+    }
+  }
+
+  /// Ground layer: plazas, trails and clearings, lanes, the river ([animated]:
+  /// with its moving water, else the bed and still water only).
+  void drawGround(Canvas c, Rect view, double time, {bool animated = true}) {
     // jungle trails and clearings: packed earth with pebbles
     _stroke(c, _trails, trailW + 34, 0x30140E08);
     _stroke(c, _trails, trailW + 6, 0xFF4E3F2C);
@@ -719,50 +871,60 @@ class RiftArt {
       if (!vp.contains(o)) continue;
       _pebble(v).drawAt(c, o.dx, o.dy, _sp);
     }
-    // base plazas, over the lane ends (the lanes enter through the curb)
-    for (final ctr in _plazas) {
-      if (!view.inflate(plazaR).contains(ctr)) continue;
+    // base plazas, over the lane ends (the lanes enter through the curb):
+    // a quarter disc in the corner, calm smooth stone lit around the nexus
+    for (var i = 0; i < _plazas.length; i++) {
+      final ctr = _plazas[i];
+      if (!view.overlaps(Rect.fromCircle(center: ctr, radius: plazaR + 40))) continue;
+      // each layer is the quarter disc inset by d (also from the map edges,
+      // so the curb runs along the border too)
+      final mapRect = Rect.fromLTWH(0, 0, map.width, map.height);
+      void layer(double d, Paint p) {
+        c.save();
+        c.clipRect(mapRect.deflate(math.max(0, d)));
+        c.drawCircle(ctr, plazaR - d, p);
+        c.restore();
+      }
+
       _f.color = const Color(0x40100C08);
-      c.drawCircle(ctr, plazaR + 30, _f);
+      layer(-30, _f);
       _f.color = const Color(0xFF4A443B);
-      c.drawCircle(ctr, plazaR, _f);
+      layer(0, _f);
       _f.color = const Color(0xFF8E8472);
-      c.drawCircle(ctr, plazaR - 6, _f);
-      c.drawCircle(ctr, plazaR - 18, _cobbleFill);
-      // concentric rings of large flagstones (cobbles only show at the rim)
-      final slabs = _plazaSlabs[ctr] ??= _buildSlabs(ctr);
-      for (final (path, bounds, col) in slabs) {
-        if (!view.overlaps(bounds)) continue;
-        _f.color = Color(col);
-        c.drawPath(path, _f);
-      }
-      c.drawCircle(ctr, plazaR - 70, _grainFill);
-      _s
-        ..strokeWidth = 3
-        ..color = const Color(0x4A3A2E20);
-      for (final (path, bounds, _) in slabs) {
-        if (!view.overlaps(bounds)) continue;
-        c.drawPath(path, _s);
-      }
-      // golden rune inlays
+      layer(6, _f);
+      layer(18, _cobbleFill);
+      _f.color = const Color(0xFF7E735F);
+      layer(86, _f);
+      c.save();
+      c.clipRect(mapRect.deflate(94));
+      final nx = _nexus[i];
+      _floor.shader = Gradient.radial(nx, plazaR * 0.95, const [
+        Color(0xFFDDD3B8),
+        Color(0xFFCBC0A3),
+        Color(0xFFB9AD90),
+      ], const [0, 0.5, 1]);
+      c.drawCircle(ctr, plazaR - 94, _floor);
+      c.drawCircle(ctr, plazaR - 94, _mottleFill);
+      c.drawCircle(ctr, plazaR - 94, _grainFill);
+      // the nexus dais: a slightly raised disc with a thin gold inlay
+      _f.color = const Color(0x24000000);
+      c.drawCircle(nx + const Offset(0, 10), 480, _f);
+      _f.color = const Color(0xFFD9CFB4);
+      c.drawCircle(nx, 476, _f);
+      c.drawCircle(nx, 476, _grainFill);
       _s
         ..strokeWidth = 10
-        ..color = const Color(0x40000000);
-      c.drawCircle(ctr, plazaR * 0.62 + 3, _s);
+        ..color = const Color(0x30000000);
+      c.drawCircle(nx, 474, _s);
       _s
-        ..strokeWidth = 7
-        ..color = const Color(0x90D8B46A);
-      c.drawCircle(ctr, plazaR * 0.62, _s);
+        ..strokeWidth = 5
+        ..color = const Color(0xB0C9A45A);
+      c.drawCircle(nx, 470, _s);
       _s
-        ..strokeWidth = 3
-        ..color = const Color(0x60D8B46A);
-      c.drawCircle(ctr, plazaR * 0.62 + 26, _s);
-      c.drawCircle(ctr, plazaR * 0.36, _s);
-      for (var k = 0; k < 16; k++) {
-        final a = k / 16 * math.pi * 2;
-        final d = Offset(math.cos(a), math.sin(a));
-        c.drawLine(ctr + d * (plazaR * 0.36), ctr + d * (plazaR * 0.62 - 6), _s);
-      }
+        ..strokeWidth = 2.5
+        ..color = const Color(0x70C9A45A);
+      c.drawCircle(nx, 440, _s);
+      c.restore();
     }
     // grass spilling over the edges
     final vt = view.inflate(30);
@@ -784,35 +946,8 @@ class RiftArt {
       _stroke(c, river, riverW * 0.78, 0x70226A82);
       _stroke(c, river, riverW * 0.5, 0x7019587A);
       _stroke(c, river, riverW * 0.22, 0x40154C6C);
-      // caustics: two drifting layers of light
-      final ci = _causticImg ??= _bake(_caustics, 13);
-      for (final (sx, sy, k, a) in const [(23.0, 31.0, 1.0, 0x48), (-17.0, 26.0, 1.37, 0x30)]) {
-        final m = Float64List.fromList([
-          k / _tr, 0, 0, 0, //
-          0, k / _tr, 0, 0, //
-          0, 0, 1, 0, //
-          (time * sx) % (_tu * k), (time * sy) % (_tu * k), 0, 1,
-        ]);
-        _causticPaint
-          ..shader = ImageShader(ci, TileMode.repeated, TileMode.repeated, m)
-          ..strokeWidth = riverW - 12
-          ..color = Color(a << 24);
-        c.drawPath(river, _causticPaint);
-      }
-      _causticPaint.shader = null;
-      final a = _riverEnds[0], b = _riverEnds[1];
-      final len = (b - a).distance;
-      final d = (b - a) / len, n = Offset(-d.dy, d.dx);
-      _s.strokeWidth = 4;
-      for (var k = 0; k < len / 120; k++) {
-        final t = ((k * 120 + time * 38) % len);
-        final side = ((k * 37) % 11 - 5) / 5 * riverW * 0.38;
-        final p = a + d * t + n * side;
-        if (!view.contains(p)) continue;
-        _s.color = const Color(0x55BFEFFF);
-        c.drawLine(p, p + d * 34, _s);
-      }
     }
+    if (animated) drawRiverFx(c, view, time);
   }
 
   /// Wall masses (raised forest and rock), their trees and rocks clipped to

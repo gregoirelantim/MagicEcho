@@ -84,10 +84,11 @@ class MobaMapGenerator {
   }
 
   void _build() {
-    // ---- bases (fountain in the corner, nexus a little inward)
+    // ---- bases (Wild Rift: fountain at the map corner, the base a quarter
+    // disc around it with the nexus in its middle)
     _both(MobaConfig.fountainU, 1 - MobaConfig.fountainU, (x, y, t) => _bases.add(BaseSpot(t, x, y)));
     _bases.sort((a, b) => a.id.compareTo(b.id));
-    _circle(MobaConfig.fountainU + 0.035, 1 - MobaConfig.fountainU - 0.035, 0.115, mirror: true);
+    _circle(0, 1, MobaConfig.baseU, mirror: true);
 
     // ---- lanes, from team 0's nexus to team 1's (team 1's half mirrors
     // team 0's: the top lane stays the top lane for both)
@@ -171,11 +172,27 @@ class MobaMapGenerator {
       ..add(TowerSpot(_towers.length, 0, -1, TowerKind.nexus, nx, ny))
       ..add(TowerSpot(_towers.length, 1, -1, TowerKind.nexus, ny, nx));
 
-    // ---- brushes: along the lanes and in the river (mirrored)
+    // ---- brushes (mirrored). Lane brushes are long strips hugging the lane
+    // edges (Wild Rift: both sides of the side lanes, the river mouths, the
+    // jungle entrances by the outer turrets, both sides of mid).
+    const e2 = MobaConfig.laneEdge;
+    const lw = MobaConfig.laneHalfWidth - 0.0145;
+    const laneStrips = <(double, double, double, double)>[
+      // top lane (vertical on team 0's half; turrets at v 0.72/0.55/0.35):
+      // outer edge, then inner edge (gromp entrance, river mouth)
+      (e2 - lw, 0.45, 0, 1), (e2 - lw, 0.26, 0, 1),
+      (e2 + lw, 0.40, 0, 1), (e2 + lw, 0.21, 0, 1),
+      // bot lane (horizontal on team 0's half; turrets at u 0.28/0.45/0.65):
+      // outer edge, then inner edge (krugs entrance, river mouth)
+      (0.55, 1 - e2 + lw, 1, 0), (0.74, 1 - e2 + lw, 1, 0),
+      (0.60, 1 - e2 - lw, 1, 0), (0.79, 1 - e2 - lw, 1, 0),
+      // mid lane, one on each side between the outer turret and the river
+      (0.43, 0.52, 0.7071, -0.7071), (0.47, 0.58, 0.7071, -0.7071),
+    ];
+    for (final (u, v, du, dv) in laneStrips) {
+      _both(u, v, (x, y, t) => _bushPatch(x, y, t == 0 ? du : dv, t == 0 ? dv : du));
+    }
     const bushSpots = <(double, double)>[
-      (0.05, 0.30), (0.12, 0.20), // top lane, team 0 side
-      (0.33, 0.60), (0.45, 0.50), // mid lane sides
-      (0.40, 0.955), (0.70, 0.955), (0.80, 0.88), // bot lane
       (0.34, 0.42), (0.62, 0.69), // river edges
       (0.20, 0.52), (0.48, 0.80), // jungle
     ];
@@ -240,7 +257,9 @@ class MobaMapGenerator {
     }
   }
 
-  void _bushPatch(double x0, double y0) {
+  /// A brush patch near (x0, y0); with a direction ([dx], [dy]) a strip of
+  /// 4-5 tufts along it (lane-edge brushes), else a small random cluster.
+  void _bushPatch(double x0, double y0, [double dx = 0, double dy = 0]) {
     // Nudge the spot inside the walkable area (the edge of a lane or path).
     var x = x0, y = y0;
     search:
@@ -248,7 +267,7 @@ class MobaMapGenerator {
       for (var k = 0; k < 16; k++) {
         final a = k * math.pi / 8;
         final cx = x0 + math.cos(a) * rad, cy = y0 + math.sin(a) * rad;
-        if (_openDist(cx, cy) < -70) {
+        if (_openDist(cx, cy) < (dx != 0 || dy != 0 ? -125 : -70)) {
           x = cx;
           y = cy;
           break search;
@@ -256,14 +275,25 @@ class MobaMapGenerator {
       }
     }
     final patch = _patch++;
-    final n = 2 + rng.nextInt(2);
+    final strip = dx != 0 || dy != 0;
+    final n = strip ? 4 + rng.nextInt(2) : 2 + rng.nextInt(2);
     var px = x, py = y;
+    if (strip) {
+      px -= dx * 80 * (n - 1) / 2;
+      py -= dy * 80 * (n - 1) / 2;
+    }
     for (var i = 0; i < n; i++) {
-      final r = rng.range(52, 70);
+      final r = strip ? rng.range(80, 96) : rng.range(52, 70);
       if (_openDist(px, py) < -r * 0.3) _bushes.add(Bush(_bushes.length, px, py, r, patch, rng.nextInt(256)));
-      final a = rng.angle();
-      px += math.cos(a) * r * 1.1;
-      py += math.sin(a) * r * 1.1;
+      if (strip) {
+        final j = rng.range(-12, 12);
+        px += dx * r * 0.9 - dy * j;
+        py += dy * r * 0.9 + dx * j;
+      } else {
+        final a = rng.angle();
+        px += math.cos(a) * r * 1.1;
+        py += math.sin(a) * r * 1.1;
+      }
     }
   }
 }
