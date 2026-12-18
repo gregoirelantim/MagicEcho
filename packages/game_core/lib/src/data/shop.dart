@@ -759,6 +759,26 @@ class ShopItems {
       ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard', 'arch_crown']),
       ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind', 'grimoire']),
     ],
+    [ // Dombart
+      ('Colosse', ['twilight_blade', 'golem_heart', 'runic_cuirass', 'storm_boots', 'colossus_aegis', 'leech_blade']),
+      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'twilight_blade', 'storm_boots', 'runic_cuirass', 'second_wind']),
+      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'twilight_blade', 'colossus_aegis']),
+    ],
+    [ // Zekka
+      ('Traque', ['twilight_blade', 'night_fang', 'leech_blade', 'storm_boots', 'second_wind', 'stalker_veil']),
+      ('Combattante', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots', 'golem_heart']),
+      ('Explosif', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind', 'stalker_veil']),
+    ],
+    [ // Lioba
+      ('Soutien', ['spring_staff', 'golden_glass', 'frost_scepter', 'colossus_aegis', 'golem_heart', 'runic_cuirass']),
+      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'runic_cuirass', 'second_wind', 'golem_heart']),
+      ('Pouvoir', ['arch_crown', 'spring_staff', 'golden_glass', 'grimoire', 'second_wind', 'frost_scepter']),
+    ],
+    [ // Sumi
+      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind', 'torment_staff']),
+      ('Lame runique', ['rune_blade', 'arch_crown', 'grimoire', 'golden_glass', 'second_wind', 'spring_staff']),
+      ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind', 'grimoire']),
+    ],
   ];
 
   /// Preset builds of [hero] (fallback when the hero has none).

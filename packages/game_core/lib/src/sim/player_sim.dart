@@ -6,6 +6,7 @@ import '../data/items.dart';
 import '../data/spells.dart';
 import '../util/geom.dart';
 import 'entities.dart';
+import 'hero_mech.dart';
 import 'input.dart';
 
 /// Resolves collisions of a moving circle (static map + dynamic walls).
@@ -424,6 +425,8 @@ class PlayerSim {
         p.strikeWindow = 0;
       case SpellKind.buff when spell.mech == SpellMech.undying:
         p.undyingTimer = spell.duration;
+      case SpellKind.buff when HeroMech.noBuffSlot(spell):
+        break; // timed shields: handled by the world
       case SpellKind.buff:
         p.buffTimer = spell.duration;
         p.buffSpell = spell.index;

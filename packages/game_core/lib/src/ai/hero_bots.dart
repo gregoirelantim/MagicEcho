@@ -35,6 +35,10 @@ class HeroBots {
   static const _vesper = [4, 2, 3, 1, 5];
   static const _nyx = [4, 2, 3, 1, 5];
   static const _hakon = [4, 1, 3, 2, 5];
+  static const _dombart = [4, 2, 3, 1, 5];
+  static const _zekka = [4, 1, 3, 2, 5];
+  static const _lioba = [4, 3, 1, 5, 2];
+  static const _sumi = [4, 2, 5, 3, 1];
 
   /// Slots in combo order (4 = echo, 3 = ultimate, 5 = third spell): the
   /// control first, then what profits from it.
@@ -47,12 +51,25 @@ class HeroBots {
     if (identical(h, Heroes.vesper)) return _vesper;
     if (identical(h, Heroes.nyx)) return _nyx;
     if (identical(h, Heroes.hakon)) return _hakon;
+    if (identical(h, Heroes.dombart)) return _dombart;
+    if (identical(h, Heroes.zekka)) return _zekka;
+    if (identical(h, Heroes.lioba)) return _lioba;
+    if (identical(h, Heroes.sumi)) return _sumi;
     return _default;
   }
 
   /// Recast now? Glacius shatters his wall when the enemy stands by it.
   static bool recast(World w, Player me, Player e) {
     final s = me.spellFor(me.recastSlot);
+    if (_is(s, Spells.inkStep)) {
+      // Sumi goes back to her puddle when hurt, or once the burst is spent
+      // and the target is still standing next to her.
+      final hp = me.hp / math.max(1.0, me.maxHp);
+      if (hp < 0.4) return true;
+      final spent = me.cooldownLeft(1) > 1 && me.cooldownLeft(2) > 1 && me.cooldownLeft(3) > 0;
+      final back = dist(me.recastX, me.recastY, e.x, e.y);
+      return spent && me.recastTimer < 2.6 && dist(me.x, me.y, e.x, e.y) < 230 && back > 240;
+    }
     if (s.kind != SpellKind.wall) return false;
     for (final x in w.walls) {
       if (x.id != me.recastRef) continue;
@@ -229,6 +246,135 @@ class HeroBots {
         return HeroAim(-dx / l * range + dy / l * 60, -dy / l * range - dx / l * 60);
       }
       return HeroAim.no;
+    }
+    // ---- Dombart
+    if (_is(s, Spells.knell)) {
+      if (d > s.range + e.radius - 10) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.bronzeStride)) {
+      // His gap closer: the speed to reach the target, the heavy slowing
+      // blow to keep it.
+      if (d > 480 || hpFrac < 0.2) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.bronzeMantle)) {
+      if (d > 330 || (hpFrac > 0.85 && d > 170)) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.tocsin)) {
+      if (d > s.radius - 50) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    // ---- Zekka
+    if (_is(s, Spells.mantisLeap)) {
+      if (hpFrac < 0.25 && eFrac > 0.25) return d < 330 ? away() : HeroAim.no;
+      if (d > range + 30 || d < 90) return HeroAim.no;
+      if (!eMelee && d < 150 && eFrac > 0.3 && e.canMove) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.crescent)) {
+      if (d > range + e.radius - 8) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.sidestep)) {
+      if (hpFrac < 0.28 && eFrac > 0.25) return d < 360 ? away() : HeroAim.no;
+      final reach = me.spellFor(0).range + e.radius;
+      // Into reach when a little short, else a side step for the frenzy.
+      if (d > reach && d < reach + range) return HeroAim(dx, dy);
+      if (d <= reach) {
+        final side = rng.chance(0.5) ? 1.0 : -1.0;
+        return HeroAim(-dy * side + dx * 0.3, dx * side + dy * 0.3);
+      }
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.quarry)) {
+      if (d > range + s.blastRadius * 0.5 || hpFrac < 0.2) return HeroAim.no;
+      // The dive finishes (bonus under 40 %) or opens on a far target.
+      if (eFrac > 0.5 && d < 200) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    // ---- Lioba
+    if (_is(s, Spells.cocoon)) {
+      // The most wounded ally in a fight within reach, else herself.
+      Player? best;
+      var low = 0.9;
+      for (final a in w.players) {
+        if (a == me || !a.active || a.downed || a.team != me.team) continue;
+        if (dist2(me.x, me.y, a.x, a.y) > sqr(range)) continue;
+        if (a.combatTimer <= 0) continue;
+        final f = a.hp / math.max(1.0, a.maxHp);
+        if (f < low) {
+          low = f;
+          best = a;
+        }
+      }
+      if (best != null && (low < hpFrac || hpFrac > 0.6)) return HeroAim(best.x - me.x, best.y - me.y);
+      if (hpFrac < 0.85 && d < 480) return HeroAim(dx / math.max(d, 1.0) * 2, dy / math.max(d, 1.0) * 2);
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.flight)) {
+      if (hpFrac < 0.5 && d < 400) return HeroAim(-dx, -dy);
+      var allies = 0;
+      for (final a in w.players) {
+        if (a == me || !a.active || a.downed || a.team != me.team) continue;
+        if (dist2(me.x, me.y, a.x, a.y) <= sqr(s.radius) && a.combatTimer > 0) allies++;
+      }
+      if (allies > 0 && d < 520) return HeroAim(dx, dy);
+      if (eMelee && d < 200) return HeroAim(-dx, -dy);
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.lightBreath)) {
+      if (d > range * 0.9) return HeroAim.no;
+      if (!eMelee && d > 170 && hpFrac > 0.5) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.swarm)) {
+      if (d > 650) return HeroAim.no;
+      var hurt = 0, around = 0;
+      for (final a in w.players) {
+        if (!a.active || a.downed || a.team != me.team) continue;
+        if (dist2(me.x, me.y, a.x, a.y) > sqr(s.radius)) continue;
+        around++;
+        if (a.hp < a.maxHp * 0.5) hurt++;
+      }
+      if (hurt >= 2 || (hurt >= 1 && (around == 1 || hpFrac < 0.45))) return HeroAim(dx, dy);
+      for (final a in w.players) {
+        if (a.active && !a.downed && a.team == me.team && a.hp < a.maxHp * 0.3 && dist2(me.x, me.y, a.x, a.y) <= sqr(s.radius)) {
+          return HeroAim(dx, dy);
+        }
+      }
+      return HeroAim.no;
+    }
+    // ---- Sumi
+    if (_is(s, Spells.seal)) {
+      if (d > range + 40) return HeroAim.no;
+      return at(predicted(s, held ? 0 : s.delay));
+    }
+    if (_is(s, Spells.quill)) {
+      if (d > range * 0.92) return HeroAim.no;
+      return at(predicted(s));
+    }
+    if (_is(s, Spells.inkStep)) {
+      if (me.recastSlot >= 0) return HeroAim.no;
+      // In for the burst: on a held target, or to finish, with the
+      // ultimate ready; never in when hurt.
+      final burst = me.ult >= 100 || eFrac < 0.3;
+      if (hpFrac > 0.5 && burst && (held || eFrac < 0.45) && d > 240 && d < range + 200) {
+        final l = math.max(d, 1.0);
+        final go = math.min(range, d - 170);
+        return HeroAim(dx / l * go, dy / l * go);
+      }
+      if (d < (eMelee ? 180 : 110) && hpFrac < 0.6) {
+        final l = math.max(d, 1.0);
+        return HeroAim(-dx / l * range, -dy / l * range);
+      }
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.blackTide)) {
+      // A shotgun: three waves land only up close.
+      if (d > (held ? 300 : 230)) return HeroAim.no;
+      return held ? HeroAim(dx, dy) : at(predicted(s));
     }
     return null;
   }

@@ -21,6 +21,10 @@ class HeroShop {
     600, // Rikko
     600, // Vhar
     750, // Nyx
+    600, // Dombart
+    750, // Zekka
+    600, // Lioba
+    750, // Sumi
   ];
 
   static int price(int hero) => hero >= 0 && hero < prices.length ? prices[hero] : 900;
