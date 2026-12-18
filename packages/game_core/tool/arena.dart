@@ -2,6 +2,8 @@
 //
 //   dart compile exe tool/arena.dart -o arena
 //   arena run <games> <outDir> [jobs=14] [seed0=1] [randomBuilds=0.3] [modes=solo:4,duos:3,squads:2,quick:1]
+//   arena ab <games> <outDir> [...same]   A/B: half of the teams play the frozen
+//       legacy brain (tool/legacy_bot_brain.dart); report starts with new vs old
 //   arena report <outDir>          (re-renders report.md from agg.json)
 //
 // Every match is all bots, heroes dealt from shuffled decks, skill drawn from
@@ -16,6 +18,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:game_core/game_core.dart';
+
+import 'legacy_bot_brain.dart';
 
 // ------------------------------------------------------------------ aggregate
 
@@ -112,7 +116,9 @@ class _Fight {
   _Fight(this.x, this.y, this.start) : last = start;
 }
 
-void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
+/// [ab]: A/B run, half of the teams (random, by seed) play the frozen legacy
+/// brain; placements are recorded per group under `ab.*`.
+void playMatch(Agg A, int seed, GameMode mode, double randomBuilds, {bool ab = false}) {
   final rng = math.Random(seed * 7919 + 13);
   final M = mode.name;
   final map = MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount);
@@ -123,7 +129,15 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
     deck.addAll(List.generate(Heroes.all.length, (i) => i)..shuffle(rng));
   }
   final completed = [for (final d in ShopItems.completed) ShopItems.indexOf(d)];
-  final brains = <BotBrain>[];
+  final brains = <PlayerInput Function(World, Player)>[];
+  // A/B: exactly half of the teams on each brain, which half is random.
+  final abOrder = List.generate(mode.teamCount, (i) => i)..shuffle(math.Random(seed * 31 + 7));
+  final legacyTeam = List<bool>.filled(mode.teamCount, false);
+  if (ab) {
+    for (var k = 0; k < mode.teamCount ~/ 2; k++) {
+      legacyTeam[abOrder[k]] = true;
+    }
+  }
   final hero = <int>[], skillOf = <double>[], buildName = <String>[];
   for (var i = 0; i < n; i++) {
     final h = deck[i];
@@ -139,7 +153,9 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
       bn = ShopItems.presetsFor(h)[k].$1;
     }
     final p = w.addPlayer('Bot$i', i ~/ mode.teamSize, Heroes.all[h], isBot: true);
-    brains.add(BotBrain(p.id, seed * 131 + i, skill: sk, build: build));
+    brains.add(legacyTeam[p.team]
+        ? LegacyBotBrain(p.id, seed * 131 + i, skill: sk, build: build).think
+        : BotBrain(p.id, seed * 131 + i, skill: sk, build: build).think);
     hero.add(h);
     skillOf.add(sk);
     buildName.add(bn);
@@ -205,7 +221,7 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
   for (var tick = 0; tick < maxT && !w.ended; tick++) {
     w.beginTick();
     for (final p in w.players) {
-      w.applyInput(p, brains[p.id].think(w, p));
+      w.applyInput(p, brains[p.id](w, p));
     }
     w.update();
     final t = w.time;
@@ -423,6 +439,20 @@ void playMatch(Agg A, int seed, GameMode mode, double randomBuilds) {
       A.add('all.$k', v);
     }
 
+    if (ab) {
+      final g = legacyTeam[p.team] ? 'old' : 'new';
+      A.add('ab.$g.place', pn);
+      A.add('ab.$g.win', won ? 1 : 0);
+      A.add('ab.$g.kills', kills[i]);
+      A.add('ab.$g.deaths', deaths[i]);
+      A.add('ab.$g.dmgMin', dmgHero[i] / math.max(1.0, aliveT[i] / 60));
+      A.add('ab.$g.$M.place', pn);
+      A.add('ab.$g.hero.$hn.place', pn);
+      A.add('ab.$g.hero.$hn.kills', kills[i]);
+      A.add('ab.$g.hero.$hn.deaths', deaths[i]);
+      A.add('ab.$g.hero.$hn.dmgMin', dmgHero[i] / math.max(1.0, aliveT[i] / 60));
+      A.add('ab.$g.skill.${skillOf[i]}.place', pn);
+    }
     both('hero.$hn.win', won ? 1 : 0);
     both('hero.$hn.place', pn);
     both('skill.${skillOf[i]}.place', pn);
@@ -520,10 +550,10 @@ int _argMax(List<double> v) {
 
 // -------------------------------------------------------------------- driver
 
-Map<String, dynamic> _work(List<int> seeds, List<String> modes, double randomBuilds) {
+Map<String, dynamic> _work(List<int> seeds, List<String> modes, double randomBuilds, bool ab) {
   final a = Agg();
   for (var k = 0; k < seeds.length; k++) {
-    playMatch(a, seeds[k], GameMode.values.byName(modes[k]), randomBuilds);
+    playMatch(a, seeds[k], GameMode.values.byName(modes[k]), randomBuilds, ab: ab);
   }
   return a.toJson();
 }
@@ -532,7 +562,7 @@ Future<void> main(List<String> args) async {
   // Worker process: arena work <randomBuilds> <seed:mode,...> -> agg JSON on stdout.
   if (args.isNotEmpty && args[0] == 'work') {
     final items = args[2].split(',').map((x) => x.split(':')).toList();
-    stdout.write(jsonEncode(_work([for (final x in items) int.parse(x[0])], [for (final x in items) x[1]], double.parse(args[1]))));
+    stdout.write(jsonEncode(_work([for (final x in items) int.parse(x[0])], [for (final x in items) x[1]], double.parse(args[1]), args.length > 3 && args[3] == 'ab')));
     return;
   }
   if (args.isNotEmpty && args[0] == 'report') {
@@ -551,6 +581,7 @@ Future<void> main(List<String> args) async {
     final p = s.split(':');
     return (p[0], int.parse(p[1]));
   }).toList();
+  final ab = args[0] == 'ab';
   final wsum = mix.fold<int>(0, (a, b) => a + b.$2);
   final modeOf = <String>[];
   for (var g = 0; g < games; g++) {
@@ -577,7 +608,7 @@ Future<void> main(List<String> args) async {
       // Separate processes: isolates share one heap and stall on each
       // other's garbage collections.
       final pr = await Process.run(Platform.resolvedExecutable,
-          ['work', '$rb', [for (var k = 0; k < seeds.length; k++) '${seeds[k]}:${modes[k]}'].join(',')]);
+          ['work', '$rb', [for (var k = 0; k < seeds.length; k++) '${seeds[k]}:${modes[k]}'].join(','), if (ab) 'ab']);
       if (pr.exitCode != 0) {
         stderr.writeln('worker failed: ${pr.stderr}');
         continue;
@@ -605,6 +636,18 @@ String _pc(double v) => v.isNaN ? '-' : '${(v * 100).toStringAsFixed(1)}%';
 
 String report(Agg a) {
   final b = StringBuffer();
+  if (a.n('ab.new.place') > 0) {
+    b.writeln('# A/B: new brain vs frozen legacy brain (half of the teams each)\n');
+    for (final g in ['new', 'old']) {
+      b.writeln('- $g: place ${_f(a.mean('ab.$g.place'), 3)} (n ${a.n('ab.$g.place').toInt()}, se ${_f(a.sd('ab.$g.place') / math.sqrt(a.n('ab.$g.place')), 4)}), win ${_pc(a.mean('ab.$g.win'))}, K/D ${_f(a.sum('ab.$g.kills') / math.max(1, a.sum('ab.$g.deaths')), 2)}, dmg/min ${_f(a.mean('ab.$g.dmgMin'), 0)}; by mode: ${[for (final m in GameMode.values) if (a.n('ab.$g.${m.name}.place') > 0) '${m.name} ${_f(a.mean('ab.$g.${m.name}.place'), 3)}'].join(', ')}; by skill: ${[for (final s in _skills) '$s ${_f(a.mean('ab.$g.skill.$s.place'), 3)}'].join(', ')}');
+    }
+    b.writeln('\n| hero | new place | old place | new K/D | old K/D | new dmg/min | old dmg/min |');
+    b.writeln('|---|---|---|---|---|---|---|');
+    for (final hn in _heroNames) {
+      b.writeln('| $hn | ${_f(a.mean('ab.new.hero.$hn.place'), 3)} | ${_f(a.mean('ab.old.hero.$hn.place'), 3)} | ${_f(a.sum('ab.new.hero.$hn.kills') / math.max(1, a.sum('ab.new.hero.$hn.deaths')), 2)} | ${_f(a.sum('ab.old.hero.$hn.kills') / math.max(1, a.sum('ab.old.hero.$hn.deaths')), 2)} | ${_f(a.mean('ab.new.hero.$hn.dmgMin'), 0)} | ${_f(a.mean('ab.old.hero.$hn.dmgMin'), 0)} |');
+    }
+    b.writeln();
+  }
   final modes = [for (final m in GameMode.values) if (a.n('${m.name}.games') > 0) m];
   b.writeln('# Arena report\n');
   b.writeln('Placement is normalised: 0 = winner, 1 = first out. Fair win rate = 1/teams.\n');

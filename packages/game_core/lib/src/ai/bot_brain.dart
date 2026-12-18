@@ -17,8 +17,12 @@ import '../util/rng.dart';
 import 'hero_bots.dart';
 import 'nav_grid.dart';
 
-/// Simple but lively bot: loots, opens chests, flees the zone, fights with
-/// its whole kit, revives teammates. Bots only use what their team sees.
+/// Bot that plays like a good player: loots, farms, flees the zone, revives
+/// teammates, and in fights orb-walks (ranged heroes hit from the edge of
+/// their reach and step back or sideways between attacks), commits its basic
+/// wind-ups, focuses the enemy it kills fastest, chains CC into damage and
+/// uses each hero's kit as designed (see [HeroBots]). Bots only use what
+/// their team sees.
 class BotBrain {
   final int playerId;
   final Rng rng;
@@ -123,8 +127,13 @@ class BotBrain {
       if (!Vision.teamSees(team, me.team, p, w.map)) continue;
       final d = dist(me.x, me.y, p.x, p.y);
       if (_giveUpTimer > 0 && p.id == _giveUpId && d > 260) continue;
-      // Focus fire: a low-HP enemy is worth a few more steps (better bots).
-      final score = d + (p.hp / p.maxHp) * 260 * skill;
+      // Focus fire: the enemy killed fastest (effective HP: health, shield,
+      // tankiness) is worth a few more steps; so is one that cannot move.
+      // The current target is kept unless another is clearly better.
+      var score = d + (p.hp + p.shield) / (1 - p.hero.damageReduction) * (0.07 + 0.2 * skill);
+      if (!p.canMove) score -= 90 * skill;
+      if (p.id == _targetId) score -= 70;
+      if (p.downed) score += 150;
       if (score < bestScore) {
         bestScore = score;
         ed = d;
@@ -359,7 +368,7 @@ class BotBrain {
     // Farm the jungle: camps nearby, epics when strong enough.
     final prey = _pickMonster(w, me, team, zone, hpFrac);
     if (prey != null) {
-      _fightMonster(w, me, prey, inp, hpFrac, dt);
+      _fightMonster(w, me, prey, inp, hpFrac, dt, enemy != null && ed < 1100);
       return _finish(me, inp);
     }
 
@@ -516,7 +525,9 @@ class BotBrain {
     return best;
   }
 
-  void _fightMonster(World w, Player me, Monster m, PlayerInput inp, double hpFrac, double dt) {
+  /// [watched]: an enemy hero is in sight: basics only, the spells and the
+  /// mana are kept for the fight.
+  void _fightMonster(World w, Player me, Monster m, PlayerInput inp, double hpFrac, double dt, bool watched) {
     final d = dist(me.x, me.y, m.x, m.y);
     final pref = math.min(math.max(me.hero.preferredRange, 90.0 + m.def.radius), 360.0);
     final dx = (m.x - me.x) / math.max(d, 1), dy = (m.y - me.y) / math.max(d, 1);
@@ -549,9 +560,11 @@ class BotBrain {
       _moveDir(w, me, inp, kx, ky);
     }
     final aimX = m.x - me.x, aimY = m.y - me.y;
-    if (HeroBots.farmCast(w, me, m, inp, d)) return;
+    if (me.windupTimer > 0 && me.windupSlot == 0) return;
+    if (!watched && HeroBots.farmCast(w, me, m, inp, d)) return;
     for (final slot in const [5, 2, 1, 0]) {
       if (me.cooldownLeft(slot) > 0) continue;
+      if (watched && slot != 0) continue;
       final s = me.spellFor(slot);
       if (!HeroBots.farmOk(me, s)) continue;
       final range = s.range * me.rangeMul;
@@ -584,7 +597,6 @@ class BotBrain {
   void _fight(World w, Player me, Player e, double d, PlayerInput inp,
       double hpFrac, double dt) {
     final hero = me.hero;
-    final pref = me.transformed ? 70.0 : hero.preferredRange;
     final (evx, evy) = _vel[e.id] ?? (0.0, 0.0);
 
     // Movement.
@@ -597,7 +609,7 @@ class BotBrain {
     final dx = (e.x - me.x) / math.max(d, 1), dy = (e.y - me.y) / math.max(d, 1);
     // Melee: chasing a target that stays out of reach (kiting, faster) is
     // a lost cause without a gap closer.
-    if (pref < 200) {
+    if (me.spellFor(0).kind == SpellKind.melee) {
       if (d > me.spellFor(0).range + e.radius + 60) {
         _outOfReach += dt;
       } else {
@@ -664,21 +676,72 @@ class BotBrain {
       _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
       return;
     }
+    final basic = me.spellFor(0);
+    final ranged = basic.kind != SpellKind.melee;
+    final reach = _basicReach(me, e);
     if (away) {
       _moveDir(w, me, inp, -dx + -dy * 0.4 * _strafeDir, -dy + dx * 0.4 * _strafeDir);
-    } else if (d > pref + 70) {
-      _moveTo(w, me, inp, e.x, e.y, dt);
-    } else if (d < pref - 90 && pref > 200) {
-      _moveDir(w, me, inp, -dx - dy * 0.6 * _strafeDir, -dy + dx * 0.6 * _strafeDir);
+    } else if (ranged) {
+      // Orb-walk: be inside the reach when the attack is ready, and use the
+      // time between two attacks to move: back to the edge of the reach
+      // when the enemy hits from closer (melee, shorter range), sideways
+      // otherwise. Never inside a melee's reach for free.
+      final eb = e.spellFor(0);
+      final eMelee = eb.kind == SpellKind.melee;
+      final eReach = eMelee ? eb.range + me.radius + 45 : eb.range * e.rangeMul + me.radius;
+      final cd = me.cooldownLeft(0);
+      final outrange = reach > eReach + 6;
+      // Where to stand: at the edge of our reach (Kael: longshot bonus).
+      final want = reach - (outrange ? 6 : 22);
+      // Seconds to walk back into reach from the spot we are kiting to.
+      final speed = math.max(60.0, me.moveSpeed());
+      final ready = cd <= 0.06 + (1 - skill) * 0.15;
+      final fleeing = evx * dx + evy * dy > 60 && e.hp / e.maxHp < hpFrac;
+      if (d > reach) {
+        // Chase: cut the corner on a moving target.
+        if (ready || d > reach + 40 || fleeing || !outrange) {
+          _moveTo(w, me, inp, e.x, e.y, dt);
+        } else {
+          _moveDir(w, me, inp, -dy * _strafeDir, dx * _strafeDir);
+        }
+      } else if (ready) {
+        // The attack goes out this tick (wind-up plants the hero); drift
+        // sideways meanwhile.
+        _moveDir(w, me, inp, -dy * _strafeDir + dx * 0.1, dx * _strafeDir + dy * 0.1);
+      } else if (d < want - 14 && (outrange || eMelee) && !fleeing) {
+        // Back off between attacks, but not further than we can walk back
+        // before the next attack is ready.
+        final room = want - d;
+        final back = room > speed * cd * 0.9 ? 0.5 : 1.0;
+        _moveDir(w, me, inp, -dx * back - dy * 0.45 * _strafeDir, -dy * back + dx * 0.45 * _strafeDir);
+      } else if (d > want + 10 && cd < (d - want) / speed + 0.1) {
+        _moveDir(w, me, inp, dx - dy * 0.3 * _strafeDir, dy + dx * 0.3 * _strafeDir);
+      } else {
+        final inOut = d < want - 30 ? -0.35 : (d > want ? 0.25 : 0.0);
+        _moveDir(w, me, inp, -dy * _strafeDir + dx * inOut, dx * _strafeDir + dy * inOut);
+      }
     } else {
-      _moveDir(w, me, inp, -dy * _strafeDir + dx * 0.15, dx * _strafeDir + dy * 0.15);
+      // Melee: stick to the target (run where it is going), circle only
+      // when well inside the reach.
+      if (d > reach - 30) {
+        final lead = clampD((d - reach) / math.max(60.0, me.moveSpeed()), 0, 0.5) * skill;
+        _moveTo(w, me, inp, e.x + evx * lead, e.y + evy * lead, dt);
+      } else if (d < 45) {
+        _moveDir(w, me, inp, -dy * _strafeDir - dx * 0.3, dx * _strafeDir - dy * 0.3);
+      } else {
+        _moveDir(w, me, inp, -dy * _strafeDir + dx * 0.6, dx * _strafeDir + dy * 0.6);
+      }
     }
 
     _fightCasts(w, me, e, d, inp, hpFrac, evx, evy);
   }
 
   void _fightCasts(World w, Player me, Player e, double d, PlayerInput inp, double hpFrac, double evx, double evy) {
+    // A basic attack in its wind-up is committed (moving or casting would
+    // cancel it for nothing): _finish keeps the button held.
+    if (me.windupTimer > 0 && me.windupSlot == 0) return;
     if (_reaction > 0) return;
+    final dx = e.x - me.x, dy = e.y - me.y;
 
     // Aim with lead and error.
     double aimAt(SpellDef s, double extraDelay) {
@@ -701,14 +764,37 @@ class BotBrain {
     final basic = me.spellFor(0);
     _spellGap -= GameConfig.dt;
     _basicGap -= GameConfig.dt;
-    // Spells first (ult, echo, spells), then the basic attack.
-    for (final slot in const [4, 3, 5, 2, 1]) {
-      if (_spellGap > 0) break; // humans do not chain every spell on one frame
+    // Recast (Glacius shatters his wall on the enemy).
+    if (_spellGap <= 0 && me.recastSlot >= 0 && me.recastTimer > 0 && HeroBots.recast(w, me, e)) {
+      inp
+        ..cast = me.recastSlot
+        ..aimX = dx
+        ..aimY = dy;
+      _spellGap = 0.15;
+      return;
+    }
+    // A basic that is ready and kills goes first.
+    final reach = _basicReach(me, e);
+    final lethal = d <= reach && me.cooldownLeft(0) <= 0 && e.hp + e.shield < basic.damage * 0.8;
+    // Spells first, in the hero's combo order (CC before damage), then the
+    // basic attack.
+    final hardCc = math.max(e.rootTimer, math.max(e.stunTimer, e.freezeTimer));
+    final order = HeroBots.order(me);
+    for (final slot in order) {
+      if (_spellGap > 0 || lethal) break; // humans do not chain every spell on one frame
       if (me.cooldownLeft(slot) > 0) continue;
-      if (slot == 3 && !_ultWorth(w, me, e, d, hpFrac)) continue;
       final s = me.spellFor(slot);
+      if (slot != 3 && slot != 4 && me.manaCost(slot) > me.mana) continue;
+      if (slot == 3 && !_ultWorth(w, me, e, d, hpFrac)) continue;
+      final cc = s.effect == StatusEffect.root || s.effect == StatusEffect.stun || s.effect == StatusEffect.freeze;
+      // Chain CC: the next one lands as the current one ends, not on top.
+      if (cc && s.damage < e.hp) {
+        final land = s.windup + s.delay + (s.speed > 0 ? d / s.speed : 0);
+        if (hardCc > land + 0.3) continue;
+      }
       final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
       if (aim == null) continue;
+
       inp.cast = slot;
       inp.aimX = aim.$1;
       inp.aimY = aim.$2;
@@ -737,17 +823,17 @@ class BotBrain {
 
     for (final slot in const [0]) {
       if (me.cooldownLeft(slot) > 0 || _basicGap > 0) continue;
+      // Only with the target in reach (nothing is gained by attacking the
+      // void); the attack locks on, so it is aimed straight at the target.
+      if (d > reach) continue;
       // Attack rhythm is not frame perfect.
-      if (rng.chance((0.25 - 0.15 * skill) * (me.spellFor(0).kind == SpellKind.melee ? 0.5 : 1))) {
-        _basicGap = rng.range(0.1, 0.35);
+      if (rng.chance(0.14 * (1 - skill))) {
+        _basicGap = rng.range(0.05, 0.25);
         continue;
       }
-      final s = me.spellFor(slot);
-      final aim = _spellAim(w, me, e, d, s, hpFrac, predicted);
-      if (aim == null) continue;
       inp.cast = slot;
-      inp.aimX = aim.$1;
-      inp.aimY = aim.$2;
+      inp.aimX = dx;
+      inp.aimY = dy;
       _chargeTicks = 0;
       _chargeGoal = 0;
       return;
@@ -821,6 +907,13 @@ class BotBrain {
     return _ultOk;
   }
 
+  /// Centre distance within which our basic attack reaches [e]: range plus
+  /// the target's radius, like the player's attack button.
+  static double _basicReach(Player me, Player e) {
+    final b = me.spellFor(0);
+    return b.kind == SpellKind.melee ? b.range + e.radius - 2 : b.range * me.rangeMul + e.radius - 6;
+  }
+
   bool _gapCloserReady(Player me) {
     for (final slot in const [1, 2, 5]) {
       if (slot >= me.cooldowns.length || me.cooldownLeft(slot) > 0) continue;
@@ -890,9 +983,31 @@ class BotBrain {
         break;
       }
     }
-    // Ranged heroes still shoot back when the target is in reach.
-    if (inp.cast < 0 && me.hero.preferredRange >= 300 && _reaction <= 0 && me.cooldownLeft(0) <= 0 &&
-        ed < me.spellFor(0).range * me.rangeMul * 0.9 && rng.chance(0.3 * skill)) {
+    // Peel: slow / root / stun the closest pursuer on the way out.
+    if (inp.cast < 0 && ed < 420 && _reaction <= 0 && enemy.canMove && rng.chance(0.1 + 0.25 * skill)) {
+      for (final slot in const [5, 1, 2]) {
+        if (slot >= me.cooldowns.length || me.cooldownLeft(slot) > 0 || me.manaCost(slot) > me.mana) continue;
+        final s = me.spellFor(slot);
+        if (s.effect == StatusEffect.none || s.effect == StatusEffect.mark || s.mech != SpellMech.none) continue;
+        if (s.kind != SpellKind.projectile && s.kind != SpellKind.cone && s.kind != SpellKind.blast) continue;
+        final r = s.range * me.rangeMul;
+        if (ed > (s.kind == SpellKind.blast ? r + s.radius * 0.3 : r * 0.85)) continue;
+        final (vx, vy) = _vel[enemy.id] ?? (0.0, 0.0);
+        final t = (s.speed > 0 ? ed / s.speed : 0) + s.windup + s.delay;
+        inp
+          ..cast = slot
+          ..aimX = enemy.x + vx * t * 0.8 - me.x
+          ..aimY = enemy.y + vy * t * 0.8 - me.y;
+        break;
+      }
+    }
+    // Ranged heroes still shoot back when the target is in reach and the
+    // stop costs nothing (a ranged pursuer, or a melee one still far).
+    final eb = enemy.spellFor(0);
+    if (inp.cast < 0 && me.spellFor(0).kind != SpellKind.melee && _reaction <= 0 && me.cooldownLeft(0) <= 0 &&
+        ed < _basicReach(me, enemy) &&
+        (eb.kind != SpellKind.melee || ed > eb.range + 150 || !enemy.canMove) &&
+        rng.chance(0.3 * skill)) {
       inp
         ..cast = 0
         ..aimX = enemy.x - me.x
@@ -950,7 +1065,10 @@ class BotBrain {
       case SpellKind.volley:
         if (d > range * 0.92) return null;
         if (s.effect == StatusEffect.mark && e.hp < 200) return null;
-        return predicted(s);
+        // A very long shot (Kael's ultimate) is for a target that cannot
+        // sidestep it: close enough, held, slowed, or running in a line.
+        if (range > 700 && d > 620 && e.canMove && e.slowTimer <= 0 && rng.chance(0.8)) return null;
+        return predicted(s, s.windup);
       case SpellKind.melee:
         if (d > s.range + e.radius) return null;
         return (dx, dy);
@@ -966,9 +1084,9 @@ class BotBrain {
         if (hpFrac > 0.75) return null;
         return (math.cos(me.aim), math.sin(me.aim));
       case SpellKind.wall:
-        if (d > 340 && hpFrac > 0.5) return null;
-        final k = math.min(d * 0.5, range) / math.max(d, 1);
-        return (dx * k, dy * k);
+        // On the enemy: it is cut off, then the wall is shattered on it.
+        if (d > range + 30) return null;
+        return predicted(s, 0.15);
       case SpellKind.dash:
         if (s.damage > 0) {
           if (d > range + 30 || d < 80) return null;
@@ -996,7 +1114,9 @@ class BotBrain {
         if (d > 320) return null;
         return (dx, dy);
       case SpellKind.barrier:
-        if (d > 600 || hpFrac > 0.85) return null;
+        // Brann: the guard also empowers his next basics, so it opens the
+        // melee exchange; at range it is kept for when he is being shot.
+        if (d > 600 || (hpFrac > 0.85 && d > 190)) return null;
         return (dx, dy);
       case SpellKind.decoy:
         // Escape: the double runs away from the enemy; ambush: toward it.
@@ -1007,9 +1127,9 @@ class BotBrain {
         if (d > range) return null;
         return predicted(s, s.delay + 0.3);
       case SpellKind.smoke:
-        if (d > 520) return null;
-        final k = math.min(d * 0.4, range) / math.max(d, 1);
-        return (dx * k, dy * k);
+        // On the enemy: blinded, it loses us at range.
+        if (d > 480) return null;
+        return (dx, dy);
     }
   }
 
@@ -1118,6 +1238,14 @@ class BotBrain {
     }
     _lastX = me.x;
     _lastY = me.y;
+    // A started basic attack is finished: releasing the button while moving
+    // would cancel the wind-up (the hero is planted during it anyway).
+    if (me.windupTimer > 0 && me.windupSlot == 0 && inp.cast < 0 && inp.use < 0 && !inp.recall) {
+      inp
+        ..cast = 0
+        ..aimX = me.windupAimX
+        ..aimY = me.windupAimY;
+    }
     inp.quantize();
     return inp;
   }

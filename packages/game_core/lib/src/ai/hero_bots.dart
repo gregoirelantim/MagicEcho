@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../data/heroes.dart';
 import '../data/spells.dart';
 import '../sim/entities.dart';
 import '../sim/hero_mech.dart';
@@ -20,10 +21,45 @@ class HeroAim {
   static const no = HeroAim._skip();
 }
 
-/// Bot rules for the spells of Hakon, Morga, Rikko, Vhar and Nyx. BotBrain
-/// asks here first; null means "use the generic rule for this spell kind".
+/// Per-hero bot rules: combo order and the spells whose good use is not
+/// the generic one of their kind. BotBrain asks here first; null means "use
+/// the generic rule for this spell kind".
 class HeroBots {
   static bool _is(SpellDef s, SpellDef o) => s.id == o.id;
+
+  static const _default = [4, 3, 5, 2, 1];
+  static const _ccFirst51 = [4, 5, 3, 2, 1];
+  static const _sylve = [4, 1, 5, 3, 2];
+  static const _brann = [4, 1, 3, 5, 2];
+  static const _kael = [4, 5, 3, 2, 1];
+  static const _vesper = [4, 2, 3, 1, 5];
+  static const _nyx = [4, 2, 3, 1, 5];
+  static const _hakon = [4, 1, 3, 2, 5];
+
+  /// Slots in combo order (4 = echo, 3 = ultimate, 5 = third spell): the
+  /// control first, then what profits from it.
+  static List<int> order(Player me) {
+    final h = me.hero;
+    if (identical(h, Heroes.pyra) || identical(h, Heroes.glacius)) return _ccFirst51;
+    if (identical(h, Heroes.sylve)) return _sylve;
+    if (identical(h, Heroes.brann)) return _brann;
+    if (identical(h, Heroes.kael)) return _kael;
+    if (identical(h, Heroes.vesper)) return _vesper;
+    if (identical(h, Heroes.nyx)) return _nyx;
+    if (identical(h, Heroes.hakon)) return _hakon;
+    return _default;
+  }
+
+  /// Recast now? Glacius shatters his wall when the enemy stands by it.
+  static bool recast(World w, Player me, Player e) {
+    final s = me.spellFor(me.recastSlot);
+    if (s.kind != SpellKind.wall) return false;
+    for (final x in w.walls) {
+      if (x.id != me.recastRef) continue;
+      return segPointDist2(x.x1, x.y1, x.x2, x.y2, e.x, e.y) <= sqr(s.recastRadius + e.radius - 8);
+    }
+    return false;
+  }
 
   /// Fight aim for [s] against [e] at distance [d].
   static HeroAim? aim(World w, Player me, Player e, double d, SpellDef s, double hpFrac,
@@ -34,6 +70,66 @@ class HeroBots {
     HeroAim at((double, double) v) => HeroAim(v.$1, v.$2);
     HeroAim away() => HeroAim(-dx + dy * 0.4, -dy - dx * 0.4);
 
+    final held = !e.canMove;
+    final eMelee = e.spellFor(0).kind == SpellKind.melee;
+    // ---- Kael
+    if (_is(s, Spells.tumble)) {
+      // Dodge out of a melee's reach, or between two arrows for the
+      // empowered shot and the frenzy (sideways, staying at range).
+      final l = math.max(d, 1.0);
+      final ux = dx / l, uy = dy / l;
+      final side = rng.chance(0.5) ? 1.0 : -1.0;
+      if (d < (eMelee ? 210 : 150) || (hpFrac < 0.35 && d < 420)) return HeroAim(-ux - uy * 0.5 * side, -uy + ux * 0.5 * side);
+      final cd = me.cooldownLeft(0);
+      if (d < me.spellFor(0).range * me.rangeMul + 90 && cd > 0.3 && me.empowerCharges <= 0) {
+        final back = d < 300 ? -0.6 : (d > 360 ? 0.5 : 0.0);
+        return HeroAim(-uy * side + ux * back, ux * side + uy * back);
+      }
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.volley)) {
+      // The fan only stacks up close (3 arrows under ~190); at range it is
+      // one arrow: kept for a held target, a finish or a full mana bar.
+      if (d > range * 0.92) return HeroAim.no;
+      if (d < 200 || (held && d < 300) || eFrac < 0.3 || me.mana > me.maxMana * 0.8) return at(predicted(s));
+      return HeroAim.no;
+    }
+    if (_is(s, Spells.bindingArrow)) {
+      if (d > range * 0.92) return HeroAim.no;
+      return at(predicted(s, s.windup));
+    }
+    // ---- Vesper
+    if (_is(s, Spells.shadowTrap)) {
+      if (d > range + 120) return HeroAim.no;
+      // A melee running at her walks into a trap laid at her feet side;
+      // otherwise where the target is going.
+      if (eMelee && d < 330) {
+        final k = math.min(0.55, 150 / math.max(d, 1.0));
+        return HeroAim(dx * k, dy * k);
+      }
+      if (d > range) return HeroAim.no;
+      return at(predicted(s, held ? 0 : s.delay + 0.2));
+    }
+    if (_is(s, Spells.mirage)) {
+      // Escape when hurt (the double runs off the other way), else the
+      // double runs into the enemy: slow, and her next dagger strikes from
+      // stealth (+60 %).
+      if (hpFrac < 0.4) return HeroAim(dx - dy * 0.3, dy + dx * 0.3);
+      if (d > 430) return HeroAim.no;
+      return HeroAim(dx, dy);
+    }
+    if (_is(s, Spells.glassStep)) {
+      if (d < (eMelee ? 190 : 120) || (hpFrac < 0.35 && d < 420)) return away();
+      // Stealthed and a little short: slide into reach for the ambush.
+      final reach = me.spellFor(0).range * me.rangeMul + e.radius;
+      if (me.camouflaged && d > reach + 20 && d < reach + s.range * 0.9) return HeroAim(dx, dy);
+      return HeroAim.no;
+    }
+    // ---- Umbra
+    if (_is(s, Spells.voidKunai)) {
+      if (d > range * 0.92) return HeroAim.no;
+      return at(predicted(s));
+    }
     // ---- Hakon
     if (_is(s, Spells.jawTrap) || _is(s, Spells.spikeMine)) {
       if (d > range) return HeroAim.no;

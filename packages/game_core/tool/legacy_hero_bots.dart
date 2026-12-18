@@ -1,0 +1,189 @@
+// FROZEN copy of the bot brain at commit c798566 (before the "play like a strong
+// human" pass). Only used by tool/arena.dart for A/B runs. Do not edit.
+import 'dart:math' as math;
+
+import 'package:game_core/src/data/spells.dart';
+import 'package:game_core/src/sim/entities.dart';
+import 'package:game_core/src/sim/hero_mech.dart';
+import 'package:game_core/src/sim/input.dart';
+import 'package:game_core/src/sim/world.dart';
+import 'package:game_core/src/util/geom.dart';
+import 'package:game_core/src/util/rng.dart';
+
+/// Bot answer for one spell: an aim vector, or [skip] (do not cast now).
+class LegacyHeroAim {
+  final double x, y;
+  final bool skip;
+  const LegacyHeroAim(this.x, this.y) : skip = false;
+  const LegacyHeroAim._skip()
+      : x = 0,
+        y = 0,
+        skip = true;
+  static const no = LegacyHeroAim._skip();
+}
+
+/// Bot rules for the spells of Hakon, Morga, Rikko, Vhar and Nyx. BotBrain
+/// asks here first; null means "use the generic rule for this spell kind".
+class LegacyHeroBots {
+  static bool _is(SpellDef s, SpellDef o) => s.id == o.id;
+
+  /// Fight aim for [s] against [e] at distance [d].
+  static LegacyHeroAim? aim(World w, Player me, Player e, double d, SpellDef s, double hpFrac,
+      (double, double) Function(SpellDef, [double]) predicted, Rng rng) {
+    final dx = e.x - me.x, dy = e.y - me.y;
+    final range = s.range * me.rangeMul;
+    final eFrac = e.hp / math.max(1.0, e.maxHp);
+    LegacyHeroAim at((double, double) v) => LegacyHeroAim(v.$1, v.$2);
+    LegacyHeroAim away() => LegacyHeroAim(-dx + dy * 0.4, -dy - dx * 0.4);
+
+    // ---- Hakon
+    if (_is(s, Spells.jawTrap) || _is(s, Spells.spikeMine)) {
+      if (d > range) return LegacyHeroAim.no;
+      // In the enemy's path: lead a little more than the arming time.
+      return at(predicted(s, s.delay + 0.4));
+    }
+    if (_is(s, Spells.greatHunt)) {
+      if (d > range || d < 120) return LegacyHeroAim.no;
+      return at(predicted(s, s.delay));
+    }
+    if (_is(s, Spells.slipAway)) {
+      if (d < 190 || (hpFrac < 0.45 && d < 420)) return away();
+      return LegacyHeroAim.no;
+    }
+    // ---- Morga
+    if (_is(s, Spells.grapple)) {
+      if (d < 170 || d > range * 0.9 || hpFrac < 0.3) return LegacyHeroAim.no;
+      return at(predicted(s, s.windup));
+    }
+    if (_is(s, Spells.chainSweep)) {
+      // The knockback pushes the target away: point blank, inside her arena
+      // (the chains stop it), or to peel when hurt.
+      final arena = w.collider.walls.any((x) => x.radius == HeroMech.chainWallRadius && dist(x.x1, x.y1, me.x, me.y) < 520);
+      if (d > (arena || hpFrac < 0.4 ? range * 0.9 : 140)) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    if (_is(s, Spells.chainGuard)) {
+      if (d > 260) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    if (_is(s, Spells.chainArena)) {
+      if (d > 170 || hpFrac < 0.35 || eFrac > hpFrac + 0.3) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    // ---- Rikko
+    if (_is(s, Spells.bounceGrenade)) {
+      if (d > range + 40) return LegacyHeroAim.no;
+      return at(predicted(s, s.delay * 0.6));
+    }
+    if (_is(s, Spells.propulsor)) {
+      if (d < 200 || (hpFrac < 0.35 && d < 450)) return away();
+      return LegacyHeroAim.no;
+    }
+    if (_is(s, Spells.sawDisc)) {
+      if (d > range * 0.7) return LegacyHeroAim.no;
+      return at(predicted(s));
+    }
+    if (_is(s, Spells.echoChamber)) {
+      // The ring is dense up close; walls bring the bolts back.
+      if (d > 250) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    // ---- Vhar
+    final undying = me.undyingTimer > 0;
+    if (_is(s, Spells.deathDenied)) {
+      if (hpFrac > 0.3 || d > 420) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    if (_is(s, Spells.bloodPact)) {
+      if (d > 230 || (hpFrac < 0.25 && !undying)) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    if (_is(s, Spells.bloodLeap)) {
+      if (hpFrac < 0.15 && !undying) return LegacyHeroAim.no;
+      if (d > range + 30 || d < 90) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    if (_is(s, Spells.whirlwind)) {
+      if (d > s.range + e.radius - 6) return LegacyHeroAim.no;
+      if (hpFrac < 0.12 && !undying) return LegacyHeroAim.no;
+      return LegacyHeroAim(dx, dy);
+    }
+    // ---- Nyx
+    if (_is(s, Spells.transposition)) {
+      if (d > range * 0.9 || d < 140) return LegacyHeroAim.no;
+      // Swap the target into her own pending well / singularity.
+      for (final a in w.areas) {
+        if (a.owner != me.id) continue;
+        if (a.spell != Spells.gravityWell.index && a.spell != Spells.singularity.index) continue;
+        if (dist(a.x, a.y, me.x, me.y) < a.radius * 0.8) return at(predicted(s, s.windup));
+      }
+      // Pull a fleeing, wounded target back, or poke now and then.
+      if (eFrac < 0.3 && hpFrac > 0.5) return at(predicted(s, s.windup));
+      if (hpFrac > 0.6 && d > 320 && rng.chance(0.04)) return at(predicted(s, s.windup));
+      return LegacyHeroAim.no;
+    }
+    if (_is(s, Spells.fold)) {
+      if (d < 200 || (hpFrac < 0.4 && d < 450)) {
+        final l = math.max(d, 1.0);
+        return LegacyHeroAim(-dx / l * range + dy / l * 60, -dy / l * range - dx / l * 60);
+      }
+      return LegacyHeroAim.no;
+    }
+    return null;
+  }
+
+  /// Whether [s] is worth using on a monster (no hooks, swaps, HP-costly spins).
+  static bool farmOk(Player me, SpellDef s) {
+    if (_is(s, Spells.grapple) || _is(s, Spells.transposition)) return false;
+    if (s.hpCost > 0 && me.hp < me.maxHp * 0.6) return false;
+    return true;
+  }
+
+  /// Hakon lays his traps under the monster he is farming (monsters trigger
+  /// them and take double damage). Returns true when a cast was issued.
+  static bool farmCast(World w, Player me, Monster m, PlayerInput inp, double d) {
+    if (me.hero.basic.id != Spells.crossbow.id) return false;
+    for (final slot in const [2, 1]) {
+      if (me.cooldownLeft(slot) > 0) continue;
+      final s = me.spellFor(slot);
+      if (d > s.range * me.rangeMul) continue;
+      if (me.mana < s.mana + me.maxMana * (m.def.epic ? 0.1 : 0.35)) continue;
+      inp
+        ..cast = slot
+        ..aimX = m.x - me.x
+        ..aimY = m.y - me.y;
+      return true;
+    }
+    return false;
+  }
+
+  /// Out of combat: Hakon seeds jaw traps on the way (camps and paths).
+  static void idleCast(World w, Player me, PlayerInput inp, Rng rng) {
+    if (me.hero.basic.id != Spells.crossbow.id || inp.cast >= 0) return;
+    if (me.cooldownLeft(1) > 0 || me.mana < me.maxMana * 0.75 || !rng.chance(0.03)) return;
+    final s = me.spellFor(1);
+    var own = 0;
+    for (final a in w.areas) {
+      if (a.owner == me.id && a.spell == s.index && a.duration >= s.duration) own++;
+    }
+    if (own >= s.count) return;
+    // Near a camp: half-way to it, where the monster will chase him through.
+    // Otherwise a little ahead on the path.
+    for (final m in w.monsters) {
+      final md = dist(me.x, me.y, m.homeX, m.homeY);
+      if (md > 220 && md < s.range * me.rangeMul * 1.8) {
+        inp
+          ..cast = 1
+          ..aimX = (m.homeX - me.x) * 0.5
+          ..aimY = (m.homeY - me.y) * 0.5;
+        return;
+      }
+    }
+    final ml = math.sqrt(inp.moveX * inp.moveX + inp.moveY * inp.moveY);
+    if (ml < 0.3) return;
+    inp
+      ..cast = 1
+      ..aimX = inp.moveX / ml * 220
+      ..aimY = inp.moveY / ml * 220;
+  }
+}
