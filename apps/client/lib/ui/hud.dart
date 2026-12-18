@@ -940,7 +940,7 @@ class _HudPainter extends CustomPainter {
         pr + 1.5 * u,
         _line(Color(hero.glowColor), 2.5 * u));
     // XP ring around the portrait + level badge (Wild Rift style).
-    final xpFrac = me.level >= Levels.max ? 1.0 : Levels.progress(me.xp, me.level).clamp(0.0, 1.0);
+    final xpFrac = me.level >= me.rules.max ? 1.0 : me.rules.progress(me.xp, me.level).clamp(0.0, 1.0);
     canvas.drawArc(
         Rect.fromCircle(center: pc, radius: pr + 5.5 * u),
         math.pi / 2,

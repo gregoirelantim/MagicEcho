@@ -1268,6 +1268,7 @@ class MatchController extends ChangeNotifier {
 
   void _onEvent(GameEvent e) {
     _record(e);
+    if (mode == GameMode.moba && _mobaEvent(e)) return;
     switch (e.type) {
       case EventType.damage:
         break;
@@ -1423,6 +1424,86 @@ class MatchController extends ChangeNotifier {
   int _seenPhase = 0;
   List<double> _epicSeen = const [];
 
+  /// Teams that took each elemental drake (5v5 soul: the first three).
+  final List<int> _drakeTeams = [];
+  MonsterDef? _firstDrake;
+
+  static String _drakeBonus(MonsterDef d) => switch (Monsters.drakeElements.indexOf(d)) {
+        0 => '+4 % de dégâts',
+        1 => '+3 % de réduction des dégâts',
+        2 => 'régénère les PV manquants',
+        _ => '',
+      };
+
+  /// 5v5 objectives: structures, drakes, ram and colossus (Wild Rift style
+  /// centre announcements). True when handled.
+  bool _mobaEvent(GameEvent e) {
+    switch (e.type) {
+      case EventType.structureDown:
+        if (e.value == -1) {
+          if (e.extra == myTeam) _push('Une tourelle de base est reconstruite', 0xFF7CFF9B);
+          return true;
+        }
+        if (e.value < 0) return true; // plates: floating text only
+        final kind = TowerKind.values[e.value.round().clamp(0, TowerKind.values.length - 1)];
+        if (kind == TowerKind.nexus) return true; // the end screen says it
+        final ours = e.extra == myTeam;
+        final towers = session.start.map.towers;
+        final lane = e.a >= 0 && e.a < towers.length ? towers[e.a].lane : -1;
+        final where = const ['en haut', 'au milieu', 'en bas'][lane.clamp(0, 2)];
+        final what = kind == TowerKind.inhibitor ? 'INHIBITEUR' : 'TOURELLE';
+        final title = ours ? '$what PERDU${kind == TowerKind.inhibitor ? '' : 'E'}' : '$what DÉTRUIT${kind == TowerKind.inhibitor ? '' : 'E'}';
+        final by = e.b >= 0 ? nameOf(e.b) : 'Les sbires';
+        final sub = lane < 0 ? '$by · base' : '$by · $where';
+        _announce(KillAnnounce(title, sub, ours ? 0xFFFF7A7A : 0xFF7CFF9B, e.b >= 0 ? (session.entry(e.b)?.hero ?? -1) : -1, -1,
+            rank: 1, objective: true));
+        _push(ours ? '$by a détruit une de vos tourelles' : '$by a détruit une tourelle ennemie',
+            ours ? 0xFFFF5A5A : 0xFF7CFF9B,
+            heroA: e.b >= 0 ? (session.entry(e.b)?.hero ?? -1) : -1, ringA: _ringOf(e.b));
+        return true;
+      case EventType.drakeSoon:
+        if (training || tutorial != null) return true;
+        _showBanner('Un drake apparaît dans 30 s', 3);
+        return true;
+      case EventType.epicSpawn:
+        final d = Monsters.byIndex(e.value.round());
+        _showBanner(d == Monsters.elderDrake ? 'Le ${d.name} est apparu !' : '${d.name} est apparu !', 3.5);
+        if (Monsters.drakeElements.contains(d)) _push('${d.name} : ${_drakeBonus(d)} pour l\'équipe', 0xFFC9A0FF);
+        return true;
+      case EventType.epicKilled:
+        final d = Monsters.byIndex(e.x2.round());
+        final team = e.value.round();
+        final ours = team == myTeam;
+        final col = ours ? 0xFF7CFF9B : 0xFFFF7A7A;
+        final hero = session.entry(e.b)?.hero ?? -1;
+        String title, sub;
+        if (d == Monsters.riftColossus) {
+          title = ours ? 'COLOSSE VAINCU' : 'L\'ENNEMI A LE COLOSSE';
+          sub = 'Sbires renforcés et rappel accéléré';
+        } else if (d == Monsters.ruinRam) {
+          title = ours ? 'BÉLIER DES RUINES' : 'BÉLIER ENNEMI';
+          sub = ours ? 'Le bélier charge les tourelles ennemies' : 'Le bélier charge vos tourelles';
+        } else if (d == Monsters.elderDrake) {
+          title = ours ? 'DRAKE ANCESTRAL VAINCU' : 'L\'ENNEMI A LE DRAKE ANCESTRAL';
+          sub = 'Brûlure ancestrale sur chaque coup';
+        } else {
+          _drakeTeams.add(team);
+          _firstDrake ??= d;
+          final soul = _drakeTeams.length == 3 && _drakeTeams.every((t) => t == team);
+          title = soul
+              ? (ours ? 'ÂME DU DRAKE !' : 'L\'ENNEMI A L\'ÂME DU DRAKE')
+              : (ours ? '${d.name.toUpperCase()} VAINCU' : 'L\'ENNEMI A PRIS LE DRAKE');
+          sub = soul ? 'Âme ${const ['de braise', 'de roche', 'des abysses'][Monsters.drakeElements.indexOf(_firstDrake ?? d).clamp(0, 2)]}' : '${d.name} · ${_drakeBonus(d)}';
+        }
+        _announce(KillAnnounce(title, sub, col, hero, -1, rank: 2, objective: true));
+        _push('${nameOf(e.b)} a vaincu ${d.name}', ours ? 0xFFFFD45C : 0xFFFF5A5A, heroA: hero, ringA: _ringOf(e.b));
+        if (ours && listener != null) Sound.I.play(Sfx.ultAlly, volume: 0.8, minGapMs: 300);
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /// Game tempo news: kills pay more from the first drake (5:00) and the
   /// endgame (9:00, bases off); the colossi are announced 30 s ahead (the
   /// drake by the server). Feed only: the drake / last-stand banners win.
@@ -1507,7 +1588,10 @@ class KillAnnounce {
   final int killerHero;
   final int victimHero;
   final int rank;
-  KillAnnounce(this.title, this.sub, this.color, this.killerHero, this.victimHero, {this.rank = 0});
+
+  /// Objective (structure, epic monster): the killer's portrait alone.
+  final bool objective;
+  KillAnnounce(this.title, this.sub, this.color, this.killerHero, this.victimHero, {this.rank = 0, this.objective = false});
 }
 
 class TeamPing {

@@ -2421,8 +2421,9 @@ class WorldRenderer implements EventListener, CastSink {
     final near = c.session.alive && dist(c.session.selfX, c.session.selfY, e.x, e.y) < 1400;
     if (near) vfx.shake = math.max(vfx.shake, 9);
     final ours = e.extra == c.myTeam;
-    final nexus = e.value.round() == TowerKind.nexus.index;
-    _float(nexus ? 'NEXUS DÉTRUIT' : 'TOURELLE DÉTRUITE', e.x, e.y - 150,
+    // turrets: the centre announcement says it
+    if (e.value.round() != TowerKind.nexus.index) return;
+    _float('NEXUS DÉTRUIT', e.x, e.y - 150,
         ours ? const Color(0xFFFF7A6A) : const Color(0xFF8FD8FF),
         size: 20, life: 2.2);
   }

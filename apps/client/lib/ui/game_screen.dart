@@ -296,6 +296,9 @@ class _AnnounceView extends StatelessWidget {
         ? const SizedBox.shrink()
         : SizedBox(width: portrait, height: portrait, child: CustomPaint(painter: _PortraitPainter(hero, col)));
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      if (a.objective)
+        face(a.killerHero)
+      else
       Row(mainAxisSize: MainAxisSize.min, children: [
         face(a.killerHero),
         Padding(

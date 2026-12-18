@@ -848,7 +848,7 @@ class _ControlsPainter extends CustomPainter {
     final pad = 12 * u;
     final mul = me.rankMul(slot);
     final stats = <String>[
-      if (Player.rankIndex(slot) >= 0) 'Rang ${me.rankOf(slot)}/${slot == 3 ? Levels.maxUltRank : Levels.maxSpellRank}',
+      if (Player.rankIndex(slot) >= 0) 'Rang ${me.rankOf(slot)}/${slot == 3 ? me.rules.maxUltRank : me.rules.maxSpellRank}',
       if (s.damage > 0) 'Dégâts ${(s.damage * mul).round()}${s.count > 1 ? ' ×${s.count}' : ''}',
       if (s.range > 0) 'Portée ${s.range.round()}',
       if (slot == 3) 'Ultime ${me.ult.clamp(0, 100).round()} %' else if (slot != 4) 'Délai ${_n(s.cooldown)} s',
@@ -1135,7 +1135,7 @@ class _ControlsPainter extends CustomPainter {
       _ring.color = const Color(0x44FFFFFF);
       canvas.drawCircle(p, r, _ring);
       if (slot == 3) {
-        _text.paintCentered(canvas, 'NIV. ${Levels.ultRankLevel(1)}', p + Offset(0, r + 9 * u), 9 * u,
+        _text.paintCentered(canvas, 'NIV. ${me.rules.ultRankLevel(1)}', p + Offset(0, r + 9 * u), 9 * u,
             const Color(0xFFB8B0A0));
       }
       _rankPips(canvas, p, r, slot, me);
@@ -1221,7 +1221,7 @@ class _ControlsPainter extends CustomPainter {
   void _rankPips(Canvas canvas, Offset p, double r, int slot, Player me) {
     if (Player.rankIndex(slot) < 0) return;
     final u = l.bu;
-    final max = slot == 3 ? Levels.maxUltRank : Levels.maxSpellRank;
+    final max = slot == 3 ? me.rules.maxUltRank : me.rules.maxSpellRank;
     final rank = me.rankOf(slot);
     for (var k = 0; k < max; k++) {
       final a = -math.pi / 2 + (k - (max - 1) / 2) * 0.32;
