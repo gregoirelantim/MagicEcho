@@ -12,7 +12,6 @@ import '../net/protocol.dart';
 import '../net/snapshot.dart';
 import '../sim/entities.dart';
 import '../sim/input.dart';
-import '../data/monsters.dart';
 import '../sim/world.dart';
 import '../util/rng.dart';
 

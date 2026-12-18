@@ -631,6 +631,146 @@ class ShopItems {
       glyph: ItemGlyph.cloak);
 
   // New items go at the end (item indices are on the wire).
+
+  // ---- 5v5 additions: class boots, mage, support, fighter and tank items
+  static const ironGreaves = ShopItemDef(
+      id: 'iron_greaves', name: 'Grèves de fer', cost: 300, from: ['boots'],
+      speed: 0.11, armor: 25, color: 0xFF9DB4CC, glyph: ItemGlyph.boots);
+  static const mysticTreads = ShopItemDef(
+      id: 'mystic_treads', name: 'Semelles mystiques', cost: 300, from: ['boots'],
+      speed: 0.11, mr: 25, color: 0xFF8C7CFF, glyph: ItemGlyph.boots);
+  static const wakingBoots = ShopItemDef(
+      id: 'waking_boots', name: "Bottes d'éveil", cost: 300, from: ['boots'],
+      speed: 0.11, abilityHaste: 15, color: 0xFF7FD8FF, glyph: ItemGlyph.boots);
+  static const furyBoots = ShopItemDef(
+      id: 'fury_boots', name: 'Bottes de furie', cost: 300, from: ['boots'],
+      speed: 0.11, attackSpeed: 0.25, color: 0xFFFFB347, glyph: ItemGlyph.boots);
+  static const arcaneBoots = ShopItemDef(
+      id: 'arcane_boots', name: 'Bottes arcaniques', cost: 300, from: ['boots'],
+      speed: 0.11, magicPen: 12, color: 0xFFC77DFF, glyph: ItemGlyph.boots);
+  static const gluttonBoots = ShopItemDef(
+      id: 'glutton_boots', name: 'Bottes voraces', cost: 300, from: ['boots'],
+      speed: 0.11, omnivamp: 0.06, color: 0xFFE0344F, glyph: ItemGlyph.boots);
+  static const voidScepter = ShopItemDef(
+      id: 'void_scepter',
+      name: 'Sceptre du néant',
+      unique: 'Ignore 25 de résistance magique : fait pour percer les tanks.',
+      cost: 210,
+      from: ['tome', 'null_cloak'],
+      ap: 70,
+      magicPen: 25,
+      color: 0xFF7A4CFF,
+      glyph: ItemGlyph.staff);
+  static const cascadeStaff = ShopItemDef(
+      id: 'cascade_staff',
+      name: 'Bâton des cascades',
+      unique: 'Tes sorts infligent +3 % des PV max de la cible (une fois par seconde).',
+      cost: 230,
+      from: ['tome', 'mana_pearl'],
+      ap: 75,
+      mana: 60,
+      manaRegen: 0.25,
+      abilityHaste: 10,
+      spellPctHp: 0.03,
+      color: 0xFF4FD8E8,
+      glyph: ItemGlyph.staff);
+  static const soulLantern = ShopItemDef(
+      id: 'soul_lantern',
+      name: 'Lanterne des âmes',
+      unique: 'Tes dégâts te soignent : 8 % d\'omnivampirisme.',
+      cost: 230,
+      from: ['tome', 'crystal'],
+      ap: 60,
+      hp: 200,
+      abilityHaste: 10,
+      omnivamp: 0.08,
+      color: 0xFF5AE0A0,
+      glyph: ItemGlyph.goldenGlass);
+  static const dawnCenser = ShopItemDef(
+      id: 'dawn_censer',
+      name: "Encensoir de l'aube",
+      unique: 'Pour les soutiens : sorts plus fréquents et mana abondant.',
+      cost: 200,
+      from: ['tome', 'glass'],
+      ap: 45,
+      abilityHaste: 20,
+      manaRegen: 0.5,
+      speed: 0.05,
+      color: 0xFFFFE08A,
+      glyph: ItemGlyph.goldenGlass);
+  static const wardenLocket = ShopItemDef(
+      id: 'warden_locket',
+      name: 'Médaillon du gardien',
+      unique: 'Robuste contre tous les dégâts, pour protéger l\'équipe en première ligne.',
+      cost: 220,
+      from: ['plate', 'null_cloak'],
+      hp: 200,
+      armor: 25,
+      mr: 25,
+      abilityHaste: 10,
+      color: 0xFFE8C860,
+      glyph: ItemGlyph.cuirass);
+  static const titanHammer = ShopItemDef(
+      id: 'titan_hammer',
+      name: 'Marteau du titan',
+      unique: 'Après un sort, ta prochaine attaque de base (dans les 3 s) inflige +60 % de dégâts.',
+      cost: 230,
+      from: ['long_sword', 'glass'],
+      ad: 30,
+      hp: 250,
+      abilityHaste: 15,
+      spellblade: 0.6,
+      color: 0xFFB0B8C8,
+      glyph: ItemGlyph.blade);
+  static const bloodAxe = ShopItemDef(
+      id: 'blood_axe',
+      name: 'Hache sanglante',
+      unique: 'Tes dégâts te soignent : 8 % d\'omnivampirisme.',
+      cost: 230,
+      from: ['long_sword', 'crystal'],
+      ad: 40,
+      hp: 250,
+      omnivamp: 0.08,
+      color: 0xFFC83030,
+      glyph: ItemGlyph.blade);
+  static const warlordPike = ShopItemDef(
+      id: 'warlord_pike',
+      name: 'Pique du seigneur de guerre',
+      unique: 'Tes attaques de base infligent +2 % de tes PV max.',
+      cost: 220,
+      from: ['long_sword', 'plate'],
+      ad: 25,
+      hp: 300,
+      armor: 25,
+      hpOnHit: 0.02,
+      color: 0xFFD08A3A,
+      glyph: ItemGlyph.blade);
+  static const spiritVeil = ShopItemDef(
+      id: 'spirit_veil',
+      name: 'Voile spirituel',
+      unique: 'Hors combat, régénère 20 PV/s.',
+      cost: 230,
+      from: ['crystal', 'null_cloak'],
+      hp: 380,
+      mr: 45,
+      abilityHaste: 10,
+      regenOutOfCombat: 20,
+      color: 0xFF6CE0C8,
+      glyph: ItemGlyph.cloak);
+  static const frostBastion = ShopItemDef(
+      id: 'frost_bastion',
+      name: 'Bastion de givre',
+      unique: 'Renvoie 15 % des dégâts d\'attaque de base reçus et ralentit l\'attaquant de 20 % pendant 1 s.',
+      cost: 240,
+      from: ['plate', 'mana_pearl'],
+      armor: 60,
+      mana: 80,
+      abilityHaste: 20,
+      thorns: 0.15,
+      thornSlow: 0.2,
+      color: 0xFF9FE0FF,
+      glyph: ItemGlyph.cuirass);
+
   static const List<ShopItemDef> all = [
     tome, crystal, boots, glass, plate, fang, //
     grimoire, leechBlade, lynxLens, golemHeart, runicCuirass, watcherCloak,
@@ -639,6 +779,9 @@ class ShopItems {
     critGem, manaPearl, dawnEdge, ruinBow, galeBow, nightFang, stalkerVeil, runeBlade, archCrown, frostScepter,
     tormentStaff, thornMail, colossusAegis,
     longSword, nullCloak,
+    ironGreaves, mysticTreads, wakingBoots, furyBoots, arcaneBoots, gluttonBoots,
+    voidScepter, cascadeStaff, soulLantern, dawnCenser, wardenLocket,
+    titanHammer, bloodAxe, warlordPike, spiritVeil, frostBastion,
   ];
 
   /// Shop sections of the completed items (default: DIVERS).
@@ -664,6 +807,22 @@ class ShopItems {
     'torment_staff': ItemRole.mage,
     'thorn_mail': ItemRole.tank,
     'colossus_aegis': ItemRole.tank,
+    'iron_greaves': ItemRole.tank | ItemRole.other,
+    'mystic_treads': ItemRole.tank | ItemRole.other,
+    'waking_boots': ItemRole.mage | ItemRole.other,
+    'fury_boots': ItemRole.adc | ItemRole.other,
+    'arcane_boots': ItemRole.mage | ItemRole.other,
+    'glutton_boots': ItemRole.assassin | ItemRole.other,
+    'void_scepter': ItemRole.mage,
+    'cascade_staff': ItemRole.mage,
+    'soul_lantern': ItemRole.mage,
+    'dawn_censer': ItemRole.mage | ItemRole.other,
+    'warden_locket': ItemRole.tank | ItemRole.other,
+    'titan_hammer': ItemRole.assassin | ItemRole.tank,
+    'blood_axe': ItemRole.assassin | ItemRole.tank,
+    'warlord_pike': ItemRole.tank | ItemRole.assassin,
+    'spirit_veil': ItemRole.tank,
+    'frost_bastion': ItemRole.tank,
   };
 
   static final Map<String, int> _index = {for (var i = 0; i < all.length; i++) all[i].id: i};
@@ -700,64 +859,64 @@ class ShopItems {
   /// first one is the default; bots pick one per match.
   static const List<List<(String, List<String>)>> presets = [
     [ // Pyra
-      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind', 'torment_staff']),
-      ('Anti-tank', ['torment_staff', 'spring_staff', 'arch_crown', 'golem_heart', 'second_wind', 'golden_glass']),
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'second_wind', 'arch_crown']),
+      ('Explosif', ['arch_crown', 'arcane_boots', 'grimoire', 'cascade_staff', 'void_scepter', 'second_wind']),
+      ('Anti-tank', ['torment_staff', 'arcane_boots', 'void_scepter', 'arch_crown', 'spring_staff', 'golden_glass']),
+      ('Contrôle', ['frost_scepter', 'waking_boots', 'spring_staff', 'golden_glass', 'colossus_aegis', 'arch_crown']),
     ],
     [ // Glacius
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'runic_cuirass', 'second_wind', 'golem_heart']),
-      ('Explosif', ['arch_crown', 'grimoire', 'golden_glass', 'spring_staff', 'second_wind', 'torment_staff']),
-      ('Tenace', ['frost_scepter', 'colossus_aegis', 'golden_glass', 'runic_cuirass', 'torment_staff', 'golem_heart']),
+      ('Contrôle', ['frost_scepter', 'waking_boots', 'spring_staff', 'golden_glass', 'runic_cuirass', 'soul_lantern']),
+      ('Explosif', ['arch_crown', 'arcane_boots', 'grimoire', 'cascade_staff', 'golden_glass', 'void_scepter']),
+      ('Tenace', ['frost_scepter', 'mystic_treads', 'colossus_aegis', 'golden_glass', 'warden_locket', 'soul_lantern']),
     ],
     [ // Sylve
-      ('Hybride', ['rune_blade', 'frost_scepter', 'golem_heart', 'golden_glass', 'runic_cuirass', 'second_wind']),
-      ('Soutien', ['spring_staff', 'golden_glass', 'frost_scepter', 'colossus_aegis', 'golem_heart', 'runic_cuirass']),
-      ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'golem_heart', 'runic_cuirass', 'storm_boots']),
+      ('Hybride', ['rune_blade', 'waking_boots', 'frost_scepter', 'golem_heart', 'golden_glass', 'runic_cuirass']),
+      ('Soutien', ['dawn_censer', 'waking_boots', 'frost_scepter', 'warden_locket', 'spring_staff', 'golden_glass']),
+      ('Sauvage', ['rune_blade', 'leech_blade', 'hunter_trophy', 'glutton_boots', 'golem_heart', 'runic_cuirass']),
     ],
     [ // Umbra
-      ('Explosif', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind', 'stalker_veil']),
+      ('Explosif', ['night_fang', 'glutton_boots', 'twilight_blade', 'dawn_edge', 'second_wind', 'stalker_veil']),
       ('Traque', ['twilight_blade', 'stalker_veil', 'storm_boots', 'leech_blade', 'colossus_aegis', 'night_fang']),
-      ('Mixte', ['night_fang', 'twilight_blade', 'stalker_veil', 'storm_boots', 'second_wind', 'leech_blade']),
+      ('Mixte', ['night_fang', 'blood_axe', 'stalker_veil', 'glutton_boots', 'second_wind', 'leech_blade']),
     ],
     [ // Brann
-      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'golden_glass', 'thorn_mail']),
-      ('Anti-tireurs', ['thorn_mail', 'runic_cuirass', 'golem_heart', 'storm_boots', 'watcher_cloak', 'colossus_aegis']),
-      ('Anti-assassins', ['colossus_aegis', 'runic_cuirass', 'golem_heart', 'frost_scepter', 'storm_boots', 'second_wind']),
+      ('Brûlure', ['watcher_cloak', 'iron_greaves', 'golem_heart', 'runic_cuirass', 'warden_locket', 'thorn_mail']),
+      ('Anti-tireurs', ['thorn_mail', 'iron_greaves', 'frost_bastion', 'runic_cuirass', 'golem_heart', 'watcher_cloak']),
+      ('Anti-assassins', ['colossus_aegis', 'mystic_treads', 'spirit_veil', 'runic_cuirass', 'warden_locket', 'second_wind']),
     ],
     [ // Kael
-      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'leech_blade', 'blink_shard', 'second_wind']),
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind', 'dawn_edge']),
-      ('Rafales', ['gale_bow', 'storm_bow', 'dawn_edge', 'leech_blade', 'blink_shard', 'lynx_lens']),
+      ('Critique', ['storm_bow', 'fury_boots', 'dawn_edge', 'lynx_lens', 'leech_blade', 'second_wind']),
+      ('Anti-tank', ['ruin_bow', 'fury_boots', 'storm_bow', 'lynx_lens', 'leech_blade', 'dawn_edge']),
+      ('Rafales', ['gale_bow', 'fury_boots', 'storm_bow', 'dawn_edge', 'leech_blade', 'blink_shard']),
     ],
     [ // Vesper
-      ('Embuscade', ['night_fang', 'twilight_blade', 'dawn_edge', 'storm_boots', 'second_wind', 'stalker_veil']),
+      ('Embuscade', ['night_fang', 'glutton_boots', 'twilight_blade', 'dawn_edge', 'second_wind', 'stalker_veil']),
       ('Traque', ['twilight_blade', 'stalker_veil', 'rune_blade', 'storm_boots', 'second_wind', 'night_fang']),
-      ('Critique', ['dawn_edge', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind', 'storm_boots']),
+      ('Critique', ['dawn_edge', 'fury_boots', 'storm_bow', 'lynx_lens', 'stalker_veil', 'second_wind']),
     ],
     [ // Hakon
-      ('Critique', ['storm_bow', 'dawn_edge', 'lynx_lens', 'hunter_trophy', 'golem_heart', 'leech_blade']),
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind', 'golem_heart']),
-      ('Rafales', ['gale_bow', 'dawn_edge', 'storm_bow', 'leech_blade', 'blink_shard', 'second_wind']),
+      ('Critique', ['storm_bow', 'fury_boots', 'dawn_edge', 'lynx_lens', 'leech_blade', 'golem_heart']),
+      ('Anti-tank', ['ruin_bow', 'fury_boots', 'storm_bow', 'lynx_lens', 'leech_blade', 'second_wind']),
+      ('Rafales', ['gale_bow', 'fury_boots', 'dawn_edge', 'storm_bow', 'leech_blade', 'blink_shard']),
     ],
     [ // Morga
-      ('Brûlure', ['watcher_cloak', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind', 'colossus_aegis']),
-      ('Anti-tireurs', ['thorn_mail', 'golem_heart', 'runic_cuirass', 'storm_boots', 'second_wind', 'watcher_cloak']),
-      ('Anti-assassins', ['colossus_aegis', 'golem_heart', 'runic_cuirass', 'watcher_cloak', 'storm_boots', 'thorn_mail']),
+      ('Brûlure', ['watcher_cloak', 'iron_greaves', 'warlord_pike', 'golem_heart', 'runic_cuirass', 'colossus_aegis']),
+      ('Anti-tireurs', ['thorn_mail', 'iron_greaves', 'frost_bastion', 'golem_heart', 'runic_cuirass', 'watcher_cloak']),
+      ('Anti-assassins', ['colossus_aegis', 'mystic_treads', 'spirit_veil', 'golem_heart', 'runic_cuirass', 'thorn_mail']),
     ],
     [ // Rikko
-      ('Anti-tank', ['ruin_bow', 'storm_bow', 'lynx_lens', 'storm_boots', 'blink_shard', 'leech_blade']),
-      ('Rafales', ['gale_bow', 'storm_bow', 'leech_blade', 'storm_boots', 'second_wind', 'dawn_edge']),
-      ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'golem_heart', 'second_wind', 'storm_boots']),
+      ('Anti-tank', ['ruin_bow', 'fury_boots', 'storm_bow', 'lynx_lens', 'blink_shard', 'leech_blade']),
+      ('Rafales', ['gale_bow', 'fury_boots', 'storm_bow', 'leech_blade', 'second_wind', 'dawn_edge']),
+      ('Hybride', ['rune_blade', 'ruin_bow', 'lynx_lens', 'titan_hammer', 'second_wind', 'storm_boots']),
     ],
     [ // Vhar
-      ('Explosif', ['night_fang', 'leech_blade', 'twilight_blade', 'storm_boots', 'second_wind', 'colossus_aegis']),
-      ('Combattant', ['twilight_blade', 'leech_blade', 'colossus_aegis', 'runic_cuirass', 'storm_boots', 'golem_heart']),
-      ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'golem_heart', 'storm_boots', 'leech_blade']),
+      ('Explosif', ['night_fang', 'glutton_boots', 'blood_axe', 'twilight_blade', 'second_wind', 'colossus_aegis']),
+      ('Combattant', ['titan_hammer', 'iron_greaves', 'blood_axe', 'warlord_pike', 'colossus_aegis', 'runic_cuirass']),
+      ('Traque', ['stalker_veil', 'night_fang', 'twilight_blade', 'glutton_boots', 'golem_heart', 'leech_blade']),
     ],
     [ // Nyx
-      ('Explosif', ['arch_crown', 'grimoire', 'spring_staff', 'golden_glass', 'second_wind', 'torment_staff']),
-      ('Contrôle', ['frost_scepter', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard', 'arch_crown']),
-      ('Anti-tank', ['torment_staff', 'arch_crown', 'spring_staff', 'golden_glass', 'second_wind', 'grimoire']),
+      ('Explosif', ['arch_crown', 'arcane_boots', 'grimoire', 'cascade_staff', 'golden_glass', 'void_scepter']),
+      ('Contrôle', ['frost_scepter', 'waking_boots', 'spring_staff', 'golden_glass', 'colossus_aegis', 'blink_shard']),
+      ('Anti-tank', ['torment_staff', 'arcane_boots', 'void_scepter', 'arch_crown', 'spring_staff', 'golden_glass']),
     ],
   ];
 

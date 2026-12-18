@@ -35,6 +35,24 @@ class ShopItemArt {
     'torment_staff': _tormentStaff,
     'thorn_mail': _thornMail,
     'colossus_aegis': _colossusAegis,
+    'iron_greaves': _ironGreaves,
+    'mystic_treads': _mysticTreads,
+    'waking_boots': _wakingBoots,
+    'fury_boots': _furyBoots,
+    'arcane_boots': _arcaneBoots,
+    'glutton_boots': _gluttonBoots,
+    'void_scepter': _voidScepter,
+    'cascade_staff': _cascadeStaff,
+    'soul_lantern': _soulLantern,
+    'dawn_censer': _dawnCenser,
+    'warden_locket': _wardenLocket,
+    'titan_hammer': _titanHammer,
+    'blood_axe': _bloodAxe,
+    'warlord_pike': _warlordPike,
+    'spirit_veil': _spiritVeil,
+    'frost_bastion': _frostBastion,
+    'long_sword': _longSword,
+    'null_cloak': _nullCloak,
   };
 
   static final Map<String, ui.Picture> _pics = {};
@@ -1354,4 +1372,421 @@ void _colossusAegis(Canvas c) {
   _seg(c, 26, 66, 34, 60, 0x66F0E0C0, 0.7);
   _seg(c, 64, 28, 70, 35, 0x66F0E0C0, 0.7);
   _seg(c, 66, 70, 72, 66, 0x55F0E0C0, 0.6);
+}
+
+// ============================================================== 5v5 items
+/// Tier-2 boots: one boot shape, per-class metal, trim and emblem.
+/// [emblem] 0 plates, 1 runes, 2 hourglass, 3 flames, 4 stars, 5 fangs.
+void _boot(Canvas c, int leather, int trim, int acc, int emblem) {
+  _bg(c, acc, acc);
+  // speed streaks
+  for (final y in const [40.0, 52.0, 64.0]) {
+    _glowLine(c, Path()..moveTo(14, y)..lineTo(30, y - 2), acc, 1.4, 0.55);
+  }
+  final boot = Path()
+    ..moveTo(40, 18)
+    ..lineTo(64, 18)
+    ..quadraticBezierTo(66, 40, 64, 56)
+    ..quadraticBezierTo(78, 60, 86, 70)
+    ..quadraticBezierTo(88, 80, 80, 82)
+    ..lineTo(38, 82)
+    ..quadraticBezierTo(32, 70, 38, 56)
+    ..quadraticBezierTo(40, 36, 40, 18)
+    ..close();
+  _form(c, boot, leather, rim: acc, rimA: 0.5);
+  // cuff and sole
+  final cuff = _rr(37, 14, 67, 26, 4);
+  _metal(c, cuff, trim, rim: acc);
+  final sole = Path()
+    ..moveTo(36, 78)
+    ..lineTo(82, 78)
+    ..quadraticBezierTo(90, 80, 84, 86)
+    ..lineTo(36, 86)
+    ..close();
+  _metal(c, sole, darkC(trim, 0.3));
+  // wing at the heel
+  final wing = Path()
+    ..moveTo(40, 40)
+    ..quadraticBezierTo(22, 30, 16, 22)
+    ..quadraticBezierTo(26, 38, 20, 46)
+    ..quadraticBezierTo(30, 46, 40, 52)
+    ..close();
+  _form(c, wing, lightC(trim, 0.35), rim: acc, occ: 0.3);
+  // emblem on the shin
+  const ex = 52.0, ey = 44.0;
+  switch (emblem) {
+    case 0:
+      for (var k = 0; k < 3; k++) {
+        _metal(c, _rr(44, 32.0 + k * 9, 62, 38.0 + k * 9, 2), trim, rim: acc);
+        _rivet(c, 47, 35.0 + k * 9, 1.3, trim);
+        _rivet(c, 59, 35.0 + k * 9, 1.3, trim);
+      }
+    case 1:
+      _rune(c, ex, ey, 7, acc, 1, 1);
+      _motes(c, ArtRng(3), 6, ex, ey, 14, acc);
+    case 2:
+      final g = Bk.poly([ex - 6, ey - 9, ex + 6, ey - 9, ex, ey, ex + 6, ey + 9, ex - 6, ey + 9, ex, ey]);
+      _metal(c, g, lightC(acc, 0.2), rim: 0xFFFFFFFF);
+      _glow(c, ex, ey + 5, 6, acc, 0.7);
+    case 3:
+      for (final dx in const [-6.0, 0.0, 6.0]) {
+        final f = Path()
+          ..moveTo(ex + dx - 3, ey + 8)
+          ..quadraticBezierTo(ex + dx - 4, ey - 2, ex + dx, ey - 10)
+          ..quadraticBezierTo(ex + dx + 4, ey - 2, ex + dx + 3, ey + 8)
+          ..close();
+        _addFill(c, f, withA(acc, 0.85), 0.6);
+        _addFill(c, _sc(f, ex + dx, ey + 6, 0.5), withA(0xFFFFF0C0, 0.9));
+      }
+    case 4:
+      _addFill(c, Bk.star(ex, ey, 9, 3.5, -_pi / 2, 4), withA(acc, 0.9), 0.4);
+      _glint(c, ex + 7, ey - 8, 4, acc);
+      _glint(c, ex - 7, ey + 7, 3, acc);
+    default:
+      for (final dx in const [-4.0, 4.0]) {
+        final fang = Bk.poly([ex + dx - 3, ey - 8, ex + dx + 3, ey - 8, ex + dx, ey + 8]);
+        _form(c, fang, 0xFFF0E8D8, rim: acc, occ: 0.2);
+      }
+      _glow(c, ex, ey + 8, 5, acc, 0.8);
+  }
+  _glint(c, 70, 24, 4, acc, 0.7);
+}
+
+void _ironGreaves(Canvas c) => _boot(c, 0xFF5A6070, 0xFFA8B4C4, 0xFF9DB4CC, 0);
+void _mysticTreads(Canvas c) => _boot(c, 0xFF3A2E5A, 0xFF8C7CFF, 0xFF8C7CFF, 1);
+void _wakingBoots(Canvas c) => _boot(c, 0xFF2A4A5A, 0xFF7FD8FF, 0xFF7FD8FF, 2);
+void _furyBoots(Canvas c) => _boot(c, 0xFF6A3A1E, 0xFFE0A040, 0xFFFFB347, 3);
+void _arcaneBoots(Canvas c) => _boot(c, 0xFF40285A, 0xFFC77DFF, 0xFFC77DFF, 4);
+void _gluttonBoots(Canvas c) => _boot(c, 0xFF5A1E22, 0xFFB04040, 0xFFE0344F, 5);
+
+/// A staff (lower-left to upper-right) with a head drawn by [head].
+void _staff(Canvas c, int wood, int acc, void Function(double x, double y) head) {
+  final t = _Xf(22, 84, -_pi / 4);
+  final shaft = t.p(_rr(0, -3.2, 70, 3.2, 3));
+  _form(c, shaft, wood, rim: acc, rimA: 0.4, occ: 0.3);
+  for (final u in const [14.0, 40.0]) {
+    _metal(c, t.p(_rr(u, -4.2, u + 5, 4.2, 1.5)), 0xFFC8962E, rim: acc);
+  }
+  final top = t.o(74, 0);
+  head(top.dx, top.dy);
+}
+
+void _voidScepter(Canvas c) {
+  const acc = 0xFF7A4CFF;
+  _bg(c, acc, acc);
+  _staff(c, 0xFF2A2236, acc, (x, y) {
+    for (final a in const [0.0, 2.1, 4.2]) {
+      final p = Path()
+        ..moveTo(x + math.cos(a) * 16, y + math.sin(a) * 16)
+        ..quadraticBezierTo(x + math.cos(a + 0.9) * 22, y + math.sin(a + 0.9) * 22, x + math.cos(a + 1.6) * 13,
+            y + math.sin(a + 1.6) * 13);
+      _glowLine(c, p, acc, 1.6, 0.8);
+    }
+    _glow(c, x, y, 20, acc, 0.8);
+    _fill(c, Bk.circle(x, y, 10), 0xFF05030A);
+    Bk.edge(c, Bk.circle(x, y, 10), withA(lightC(acc, 0.5), 0.9), 1.4);
+    _glow(c, x - 3, y - 3, 4, 0xFFB8A0FF, 0.6);
+  });
+  _motes(c, ArtRng(11), 7, 70, 30, 22, acc);
+}
+
+void _cascadeStaff(Canvas c) {
+  const acc = 0xFF4FD8E8;
+  _bg(c, acc, acc);
+  // falling water arcs behind
+  for (var k = 0; k < 3; k++) {
+    final x0 = 58.0 + k * 7;
+    final p = Path()
+      ..moveTo(x0, 30)
+      ..quadraticBezierTo(x0 + 10, 50, x0 + 4, 82);
+    _glowLine(c, p, acc, 1.8 - k * 0.3, 0.7 - k * 0.15);
+  }
+  _staff(c, 0xFF3E5A6A, acc, (x, y) {
+    _gem(c, x, y, 9, acc, 0.8);
+    for (final a in const [-0.6, 0.9, 2.4, 3.9]) {
+      _metal(c, Bk.poly([x + math.cos(a) * 9, y + math.sin(a) * 9, x + math.cos(a) * 17, y + math.sin(a) * 17,
+          x + math.cos(a + 0.35) * 11, y + math.sin(a + 0.35) * 11]), 0xFFC8D8E0, rim: acc);
+    }
+  });
+}
+
+void _soulLantern(Canvas c) {
+  const acc = 0xFF5AE0A0;
+  _bg(c, acc, acc);
+  // chain and handle
+  _line(c, Path()..moveTo(50, 10)..quadraticBezierTo(50, 18, 50, 24), 0xFFA8B0B8, 2.2);
+  _metal(c, Bk.circle(50, 26, 5), 0xFF8A8E96);
+  _fill(c, Bk.circle(50, 26, 2.6), 0xFF0A0C10);
+  final cap = Bk.poly([34, 36, 66, 36, 60, 28, 40, 28]);
+  _metal(c, cap, 0xFF6A6E76, rim: acc);
+  final glass = _rr(36, 36, 64, 74, 6);
+  _rad(c, glass, 50, 56, 26, [withA(acc, 0.55), withA(darkC(acc, 0.4), 0.45), 0x55061410]);
+  // ghostly flame
+  final fl = Path()
+    ..moveTo(42, 70)
+    ..quadraticBezierTo(38, 52, 50, 40)
+    ..quadraticBezierTo(52, 52, 58, 50)
+    ..quadraticBezierTo(62, 62, 58, 70)
+    ..close();
+  _addFill(c, fl, withA(acc, 0.85), 0.8);
+  _addFill(c, _sc(fl, 50, 66, 0.55), withA(0xFFE8FFF4, 0.9), 0.4);
+  _glow(c, 50, 58, 22, acc, 0.6);
+  for (final x in const [36.0, 64.0]) {
+    _metal(c, _rr(x - 2, 34, x + 2, 76, 1.5), 0xFF6A6E76, rim: acc);
+  }
+  final base = Bk.poly([32, 74, 68, 74, 62, 82, 38, 82]);
+  _metal(c, base, 0xFF6A6E76, rim: acc);
+  _motes(c, ArtRng(5), 6, 50, 50, 30, acc);
+}
+
+void _dawnCenser(Canvas c) {
+  const acc = 0xFFFFE08A;
+  _bg(c, acc, acc);
+  // rays
+  for (var k = 0; k < 8; k++) {
+    final a = k * _pi / 4 + 0.2;
+    _glowLine(c, Path()..moveTo(50 + math.cos(a) * 26, 54 + math.sin(a) * 26)..lineTo(50 + math.cos(a) * 40, 54 + math.sin(a) * 40),
+        acc, 1.3, 0.5);
+  }
+  _line(c, Path()..moveTo(50, 8)..lineTo(50, 30), 0xFFC8A040, 2);
+  final bowl = Path()
+    ..moveTo(30, 50)
+    ..quadraticBezierTo(30, 76, 50, 78)
+    ..quadraticBezierTo(70, 76, 70, 50)
+    ..close();
+  _metal(c, bowl, 0xFFD6A23A, rim: acc);
+  final lid = Path()
+    ..moveTo(32, 50)
+    ..quadraticBezierTo(34, 32, 50, 30)
+    ..quadraticBezierTo(66, 32, 68, 50)
+    ..close();
+  _metal(c, lid, 0xFFE8C060, rim: acc);
+  for (final x in const [40.0, 50.0, 60.0]) {
+    _fill(c, Bk.oval(x, 42, 2.2, 4), 0xFF3A2208);
+    _glow(c, x, 42, 4, acc, 0.9);
+  }
+  _gem(c, 50, 64, 5, 0xFFFFF4C8, 0.7);
+  // smoke
+  final sm = Path()
+    ..moveTo(50, 30)
+    ..cubicTo(40, 22, 62, 16, 52, 6);
+  _glowLine(c, sm, 0xFFFFF4D8, 1.6, 0.45);
+}
+
+void _wardenLocket(Canvas c) {
+  const acc = 0xFFE8C860;
+  _bg(c, acc, acc);
+  _line(c, Path()..moveTo(26, 14)..quadraticBezierTo(50, 40, 74, 14), 0xFFC8A040, 2.2);
+  final shield = Path()
+    ..moveTo(50, 28)
+    ..quadraticBezierTo(70, 30, 76, 36)
+    ..quadraticBezierTo(76, 66, 50, 84)
+    ..quadraticBezierTo(24, 66, 24, 36)
+    ..quadraticBezierTo(30, 30, 50, 28)
+    ..close();
+  _metal(c, shield, 0xFFD6A23A, rim: acc);
+  final inner = _sc(shield, 50, 54, 0.72);
+  _form(c, inner, 0xFF2E4A7A, rim: 0xFF9DC8FF, occ: 0.4);
+  _gem(c, 50, 52, 8, 0xFF8FD8FF, 0.7);
+  for (final p in const [(36.0, 44.0), (64.0, 44.0), (50.0, 72.0)]) {
+    _rivet(c, p.$1, p.$2, 2, 0xFFE8C060);
+  }
+}
+
+void _titanHammer(Canvas c) {
+  const acc = 0xFFB0C8FF;
+  _bg(c, acc, acc);
+  final t = _Xf(26, 82, -_pi / 4);
+  _form(c, t.p(_rr(0, -3.6, 52, 3.6, 3)), 0xFF5A3E2A, occ: 0.3);
+  _hilt(c, t, 10, 3.8, 0xFF3A2A1E, 0xFF9AA0AA, 0);
+  final head = t.p(_rr(46, -20, 70, 20, 4));
+  _metal(c, head, 0xFF8C94A4, rim: acc);
+  final face = t.p(_rr(66, -18, 74, 18, 2));
+  _metal(c, face, 0xFFB8C0CC, rim: acc);
+  final band = t.p(_rr(54, -20, 60, 20, 1));
+  _metal(c, band, 0xFFC8962E, rim: 0xFFFFE0A0);
+  final g = t.o(57, 0);
+  _gem(c, g.dx, g.dy, 4.5, acc, 0.8);
+  // spellblade sparks
+  final s0 = t.o(80, -14), s1 = t.o(86, 8);
+  _glint(c, s0.dx, s0.dy, 6, acc);
+  _glint(c, s1.dx, s1.dy, 4, acc, 0.8);
+}
+
+void _bloodAxe(Canvas c) {
+  const acc = 0xFFE04040;
+  _bg(c, acc, acc);
+  final t = _Xf(24, 84, -_pi / 4);
+  _form(c, t.p(_rr(0, -3.2, 64, 3.2, 3)), 0xFF4A2A1E, occ: 0.3);
+  final blade = t.p(Path()
+    ..moveTo(44, -4)
+    ..quadraticBezierTo(50, -30, 70, -30)
+    ..quadraticBezierTo(62, -14, 66, 4)
+    ..quadraticBezierTo(56, 0, 44, 4)
+    ..close());
+  _metal(c, blade, 0xFF9AA0AA, rim: acc);
+  final edge = t.p(Path()
+    ..moveTo(50, -28)
+    ..quadraticBezierTo(70, -30, 68, -8));
+  _glowLine(c, edge, acc, 1.6, 0.9);
+  // dripping blood
+  for (final u in const [56.0, 63.0]) {
+    final d = t.o(u, -6);
+    final drop = Path()
+      ..moveTo(d.dx, d.dy)
+      ..quadraticBezierTo(d.dx + 3, d.dy + 8, d.dx, d.dy + 10)
+      ..quadraticBezierTo(d.dx - 3, d.dy + 8, d.dx, d.dy)
+      ..close();
+    _form(c, drop, 0xFFB01822, rim: 0xFFFF8080, occ: 0.2);
+  }
+  _metal(c, t.p(_rr(40, -5, 46, 5, 1.5)), 0xFFC8962E);
+}
+
+void _warlordPike(Canvas c) {
+  const acc = 0xFFD08A3A;
+  _bg(c, acc, acc);
+  final t = _Xf(16, 88, -_pi / 4);
+  _form(c, t.p(_rr(0, -2.8, 76, 2.8, 2.5)), 0xFF5A3E2A, occ: 0.3);
+  for (final u in const [10.0, 30.0, 50.0]) {
+    _metal(c, t.p(_rr(u, -3.6, u + 4, 3.6, 1)), 0xFF9AA0AA);
+  }
+  final tip = t.p(Path()
+    ..moveTo(72, -7)
+    ..lineTo(98, 0)
+    ..lineTo(72, 7)
+    ..lineTo(76, 0)
+    ..close());
+  final lit = t.p(Path()
+    ..moveTo(72, -7)
+    ..lineTo(98, 0)
+    ..lineTo(76, 0)
+    ..close());
+  _bladeShade(c, t, tip, lit, 98, 0xFFF4F2EA, 0xFF7C8490, 0xFF1A1C22);
+  // banner
+  final b0 = t.o(60, 3);
+  final banner = Path()
+    ..moveTo(b0.dx, b0.dy)
+    ..lineTo(b0.dx + 4, b0.dy + 24)
+    ..lineTo(b0.dx - 6, b0.dy + 18)
+    ..lineTo(b0.dx - 14, b0.dy + 22)
+    ..lineTo(b0.dx - 12, b0.dy + 2)
+    ..close();
+  _form(c, banner, 0xFF8A2A1E, rim: acc, occ: 0.3);
+}
+
+void _spiritVeil(Canvas c) {
+  const acc = 0xFF6CE0C8;
+  _bg(c, acc, acc);
+  final veil = Path()
+    ..moveTo(50, 16)
+    ..quadraticBezierTo(72, 22, 76, 46)
+    ..quadraticBezierTo(80, 70, 70, 86)
+    ..quadraticBezierTo(60, 78, 50, 86)
+    ..quadraticBezierTo(40, 78, 30, 86)
+    ..quadraticBezierTo(20, 70, 24, 46)
+    ..quadraticBezierTo(28, 22, 50, 16)
+    ..close();
+  _form(c, veil, 0xFF2A6A64, rim: acc, occ: 0.45);
+  for (final x in const [38.0, 50.0, 62.0]) {
+    _line(c, Path()..moveTo(x, 30)..quadraticBezierTo(x + 2, 58, x - 2, 82), withA(0xFF0A2A26, 0.6), 1.4);
+  }
+  // hood shadow and spirit eyes
+  _fill(c, Bk.oval(50, 38, 12, 10), 0xFF081A18);
+  _glow(c, 45, 38, 3.4, acc, 1);
+  _glow(c, 55, 38, 3.4, acc, 1);
+  _motes(c, ArtRng(17), 8, 50, 56, 34, acc);
+}
+
+void _frostBastion(Canvas c) {
+  const acc = 0xFF9FE0FF;
+  _bg(c, acc, acc);
+  final plate = Path()
+    ..moveTo(30, 20)
+    ..lineTo(70, 20)
+    ..lineTo(80, 34)
+    ..quadraticBezierTo(76, 70, 50, 86)
+    ..quadraticBezierTo(24, 70, 20, 34)
+    ..close();
+  _metal(c, plate, 0xFF6A8AA8, rim: acc);
+  // ice crystals growing on the plate
+  for (final s in const [
+    [30.0, 30.0, 10.0, -0.5],
+    [70.0, 30.0, 10.0, 0.5],
+    [50.0, 26.0, 13.0, 0.0],
+    [38.0, 60.0, 8.0, -0.3],
+    [62.0, 60.0, 8.0, 0.3],
+  ]) {
+    final x = s[0], y = s[1], l = s[2], a = s[3];
+    final cr = Bk.poly([x - 4, y, x + math.sin(a) * l, y - math.cos(a) * l, x + 4, y, x, y + 5]);
+    _form(c, cr, 0xFFBFE8FF, rim: 0xFFFFFFFF, occ: 0.2);
+  }
+  _gem(c, 50, 48, 7, acc, 0.8);
+  _glint(c, 72, 22, 5, acc);
+}
+
+/// Plain straight steel sword, diagonal, leather grip and brass guard.
+void _longSword(Canvas c) {
+  const acc = 0xFFE8D7B0;
+  _bg(c, _common, acc);
+  final t = _Xf(34, 66, -_pi / 4);
+  final blade = Path()
+    ..moveTo(0, -4.4)
+    ..lineTo(44, -3.6)
+    ..lineTo(52, 0)
+    ..lineTo(44, 3.6)
+    ..lineTo(0, 4.4)
+    ..close();
+  final lit = Path()
+    ..moveTo(0, -4.4)
+    ..lineTo(44, -3.6)
+    ..lineTo(52, 0)
+    ..lineTo(0, 0)
+    ..close();
+  _bladeShade(c, t, t.p(blade), t.p(lit), 52, 0xFFE6E8EC, 0xFF6E7682, 0xFF16181C);
+  final r0 = t.o(2, 0), r1 = t.o(46, 0);
+  _seg(c, r0.dx, r0.dy, r1.dx, r1.dy, 0x77FFFFFF, 0.9);
+  _hilt(c, t, 14, 3.0, 0xFF4A3222, 0xFFB08A4A, 0);
+  final guard = t.p(_rr(-2.6, -12, 2.6, 12, 2));
+  _metal(c, guard, 0xFFB08A4A, rim: acc);
+  final tip = t.o(50, 0);
+  _glint(c, tip.dx, tip.dy, 8, acc, 0.8);
+}
+
+/// Folded violet cape with a silver clasp and a faint ward rune.
+void _nullCloak(Canvas c) {
+  const acc = 0xFF9C8CFF;
+  _bg(c, _common, acc);
+  final cape = Path()
+    ..moveTo(36, 22)
+    ..quadraticBezierTo(50, 28, 64, 22)
+    ..quadraticBezierTo(72, 50, 82, 84)
+    ..quadraticBezierTo(66, 90, 50, 84)
+    ..quadraticBezierTo(34, 90, 18, 84)
+    ..quadraticBezierTo(28, 50, 36, 22)
+    ..close();
+  _form(c, cape, 0xFF4A3A8A, rim: acc, occ: 0.5);
+  c.save();
+  c.clipPath(cape);
+  for (final f in const [
+    [42.0, 30.0, 36.0, 60.0, 30.0, 86.0],
+    [58.0, 30.0, 64.0, 60.0, 70.0, 86.0],
+    [50.0, 34.0, 50.0, 60.0, 50.0, 86.0],
+  ]) {
+    final fp = Path()
+      ..moveTo(f[0], f[1])
+      ..quadraticBezierTo(f[2], f[3], f[4], f[5]);
+    _line(c, fp, 0x55050410, 3.2, 1.4);
+    _line(c, fp.shift(const Offset(-2, 0)), 0x229C8CFF, 1.1, 0.6);
+  }
+  c.restore();
+  final collar = Path()
+    ..moveTo(32, 20)
+    ..quadraticBezierTo(50, 30, 68, 20)
+    ..lineTo(66, 15)
+    ..quadraticBezierTo(50, 23, 34, 15)
+    ..close();
+  _form(c, collar, 0xFF5E4CA8, rim: acc, occ: 0.3);
+  _rune(c, 50, 58, 9, acc, 0.6, 1);
+  _metal(c, Bk.circle(50, 25, 5), 0xFFC4CAD6, rim: acc);
+  _gem(c, 50, 25, 2.6, acc, 0.5);
 }
