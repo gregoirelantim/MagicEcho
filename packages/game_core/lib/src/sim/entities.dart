@@ -173,8 +173,23 @@ class Player {
   double reviveProgress = 0;
   int kills = 0;
 
-  /// 5v5: minions last-hit (creep score).
+  /// 5v5: minions last-hit (creep score), deaths and assists.
   int cs = 0;
+  int deaths = 0;
+  int assists = 0;
+
+  /// 5v5 team drakes: 2 bits per element (ember, stone, abyss) and the
+  /// soul (bits 6-7: 0 none, 1 + element). Shared by the whole team.
+  int mobaDrakes = 0;
+  int drakeStacks(int element) => (mobaDrakes >> (element * 2)) & 3;
+  int get drakeSoul => (mobaDrakes >> 6) & 3;
+
+  /// 5v5: elder burn on this hero (time left, source), drake soul cooldown,
+  /// abyss soul heal left.
+  double elderBurn = 0;
+  int elderBurnSrc = -1;
+  double soulCd = 0;
+  double soulHeal = 0;
 
   /// 5v5 position (see [MobaPosition]): 0 solo (colossus lane), 1 jungle,
   /// 2 mid, 3 duo (drake lane), 4 support; -1 none.
@@ -208,6 +223,15 @@ class Player {
 
   /// Ranks of spell 1, spell 2 and the ultimate (index 0..2).
   final List<int> ranks = [1, 1, 0, 1];
+
+  /// Level rules of the mode (battle royale or 5v5).
+  LevelRules rules = Levels.br;
+
+  /// Switches to [r]'s rules and starting ranks.
+  void useRules(LevelRules r) {
+    rules = r;
+    ranks.setAll(0, r.initialRanks);
+  }
 
   /// Spare lives (one respawn), seconds before coming back (0 = none),
   /// and the bonus given when the spare life could not be used.
@@ -345,13 +369,13 @@ class Player {
   int get augmentCount => augLevels.fold(0, (s, v) => s + v);
 
   double get maxHp =>
-      hero.maxHp * (1 + Levels.hpPerLevel * (level - 1)) * (lastStand ? 1 + GameConfig.spareLifeHp : 1) +
+      hero.maxHp * (1 + rules.hpPerLevel * (level - 1)) * (lastStand ? 1 + GameConfig.spareLifeHp : 1) +
       augValue(Items.augVitality) +
       items.hp +
       HeroMech.bonusHp(this);
 
   /// Unspent skill points.
-  int get skillPoints => level - 1 + Levels.startRanks - (ranks[0] + ranks[1] + ranks[2] + ranks[3]);
+  int get skillPoints => level - 1 + rules.startRanks - (ranks[0] + ranks[1] + ranks[2] + ranks[3]);
 
   /// Index in [ranks] of a cast slot (1, 2, 5 spells; 3 ultimate), or -1.
   static int rankIndex(int slot) => switch (slot) { 1 => 0, 2 => 1, 3 => 2, 5 => 3, _ => -1 };
@@ -374,7 +398,7 @@ class Player {
   /// Can [slot] (1, 2, 5 or 3 = ultimate) be ranked up now?
   bool canRankUp(int slot) {
     if (skillPoints <= 0 || !_rankOpen(slot)) return false;
-    if (slot == lastRankSlot && rankStreak >= Levels.maxStreak) {
+    if (slot == lastRankSlot && rankStreak >= rules.maxStreak) {
       // Not three times in a row, unless nothing else can be taken.
       for (final o in const [1, 2, 5, 3]) {
         if (o != slot && _rankOpen(o)) return false;
@@ -387,8 +411,8 @@ class Player {
     final i = rankIndex(slot);
     if (i < 0) return false;
     final r = ranks[i];
-    if (slot == 3) return r < Levels.maxUltRank && level >= Levels.ultRankLevel(r + 1);
-    return r < Levels.maxSpellRank;
+    if (slot == 3) return r < rules.maxUltRank && level >= rules.ultRankLevel(r + 1);
+    return r < rules.maxSpellRank && level >= rules.spellRankLevel(r + 1);
   }
 
   /// Spends a skill point on [slot] (call after [canRankUp]).
@@ -406,8 +430,8 @@ class Player {
 
   /// Damage multiplier of the spell cast from [slot] (ranks).
   double rankMul(int slot) {
-    if (isSpell(slot)) return 1 + Levels.spellDamagePerRank * math.max(0, rankOf(slot) - 1);
-    if (slot == 3) return 1 + Levels.ultDamagePerRank * math.max(0, ranks[2] - 1);
+    if (isSpell(slot)) return 1 + rules.spellDamagePerRank * math.max(0, rankOf(slot) - 1);
+    if (slot == 3) return 1 + rules.ultDamagePerRank * math.max(0, ranks[2] - 1);
     return 1;
   }
 
@@ -418,7 +442,9 @@ class Player {
       hero.manaRegen * (1 + aug(Items.augMana) * 0.3 + items.manaRegen) * (combatTimer > 0 ? 1 : 2);
 
   /// Damage taken reduction: hero + items, capped.
-  double get damageReduction => math.min(GameConfig.maxDamageReduction, hero.damageReduction);
+  double get damageReduction =>
+      math.min(GameConfig.maxDamageReduction,
+          hero.damageReduction + rules.resistPerLevel * (level - 1) + 0.03 * drakeStacks(1));
 
   /// Lifesteal from augments and items.
   /// Life steal heals from basic attacks; omnivamp from all damage.
@@ -467,9 +493,10 @@ class Player {
   /// hero mechanics, hunter trophies). Additive: no runaway snowball.
   double get _genericMul =>
       1 +
-      Levels.damagePerLevel * (level - 1) +
+      rules.damagePerLevel * (level - 1) +
       (epicBuff[0] > 0 ? 0.12 : 0) +
       _drakeSum(GameConfig.drakeDamageBonus) +
+      0.04 * drakeStacks(0) +
       (lastStand ? GameConfig.spareLifeDamage : 0) +
       HeroMech.bonusDamage(this) +
       trophyPower;
@@ -521,7 +548,7 @@ class Player {
   double cooldownFor(int slot, SpellDef spell) {
     if (slot == 0) return 1 / attacksPerSecond(spell);
     if (!isSpell(slot)) return spell.cooldown;
-    var base = spell.cooldown * (1 - Levels.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
+    var base = spell.cooldown * (1 - rules.spellCooldownPerRank * math.max(0, rankOf(slot) - 1));
     if (spell == Spells.transposition && has(Items.sigNyx)) base = math.max(1, base - 4);
     return base * 100 / (100 + abilityHaste);
   }
@@ -531,7 +558,7 @@ class Player {
       100 /
       math.max(30,
           GameConfig.ultCooldown - augValue(Items.augUlt) - items.ultCooldown -
-              Levels.ultCooldownPerRank * math.max(0, ranks[2] - 1));
+              rules.ultCooldownPerRank * math.max(0, ranks[2] - 1));
 
   /// Estimated seconds before the ultimate is ready (without dealing damage).
   double get ultSecondsLeft => ult >= 100 ? 0 : (100 - ult) / ultRate;
@@ -642,6 +669,16 @@ class Player {
     spotted = o.spotted;
     xp = o.xp;
     level = o.level;
+    rules = o.rules;
+    cs = o.cs;
+    deaths = o.deaths;
+    assists = o.assists;
+    mobaDrakes = o.mobaDrakes;
+    elderBurn = o.elderBurn;
+    elderBurnSrc = o.elderBurnSrc;
+    soulCd = o.soulCd;
+    soulHeal = o.soulHeal;
+    position = o.position;
     ranks.setAll(0, o.ranks);
     lastRankSlot = o.lastRankSlot;
     spareLives = o.spareLives;

@@ -12,8 +12,23 @@ class _Bolt {
 
 /// Jungle (camps, epic monsters), experience, levels and augment offers.
 extension _Jungle on World {
-  double get _monsterScale =>
-      math.min(2.2, 1 + GameConfig.monsterScalePerMinute * math.max(0, time) / 60);
+  double get _monsterScale => moba
+      // 5v5 (Wild Rift): monsters follow the average hero level.
+      ? math.min(2.4, 1 + 0.1 * (_averageLevel - 1))
+      : math.min(2.2, 1 + GameConfig.monsterScalePerMinute * math.max(0, time) / 60);
+
+  double get _averageLevel {
+    if (players.isEmpty) return 1;
+    var s = 0;
+    for (final p in players) {
+      s += p.level;
+    }
+    return s / players.length;
+  }
+
+  /// 5v5: the jungler (Smite) takes half damage from camps.
+  double _campDamageTo(Player t, Monster? m) =>
+      moba && t.position == MobaPosition.jungle.index && m != null && !m.def.epic ? 0.5 : 1.0;
 
   /// (hp/damage multiplier, reward multiplier, respawn seconds) of a camp:
   /// by jungle ring, richer and tougher toward the centre.
@@ -44,7 +59,7 @@ extension _Jungle on World {
         final l = map.lairs[i];
         events.add(GameEvent(EventType.drakeSoon, x: l.x, y: l.y, value: drakeSpawns + 1.0, extra: i));
       }
-      if (epicTimers[i] <= 0) _spawnEpic(i);
+      if (epicTimers[i] <= 0) moba ? this._mobaSpawnEpic(i) : _spawnEpic(i);
     }
     for (final m in List.of(monsters)) {
       if (m.team >= 0) continue; // 5v5 minions and structures: world_moba
@@ -56,7 +71,7 @@ extension _Jungle on World {
       if (b.time > 0) continue;
       _bolts.removeAt(i);
       final t = _byId[b.target];
-      if (t != null && t.active) _damage(null, t, b.damage, -3);
+      if (t != null && t.active) _damage(null, t, b.damage * _campDamageTo(t, this._monById(b.monster)), -3);
     }
   }
 
@@ -170,7 +185,7 @@ extension _Jungle on World {
         if (def.attack == MonsterAttack.melee) {
           if (d <= def.range + t.radius + 35) {
             if (_isDrake(m)) _drakeJoin(t);
-            _damage(null, t, m.damage, -3);
+            _damage(null, t, m.damage * _campDamageTo(t, m), -3);
           }
         } else {
           // The drake attacks from range and its bolts always land: shot at
@@ -342,7 +357,8 @@ extension _Jungle on World {
     if (_isDrake(m)) _drakeJoin(src);
     // Monsters keep the gentler level curve (jungle pacing is tuned on it).
     final dm = src.damageMul;
-    final levelFix = (dm - (Levels.damagePerLevel - Levels.monsterDamagePerLevel) * (src.level - 1)) / dm;
+    final levelFix =
+        moba ? 1.0 : (dm - (src.rules.damagePerLevel - src.rules.monsterDamagePerLevel) * (src.level - 1)) / dm;
     var amt = amount *
         levelFix *
         GameConfig.damageScale *
@@ -399,10 +415,17 @@ extension _Jungle on World {
         a: m.id & 0x7FFF, b: killer.id, x: m.x, y: m.y, extra: def.index));
     final tier = def.epic ? _drakeReward(math.max(1, m.tier)) : campTier(m.camp).$2;
     final reward = 1 + killer.items.monsterReward;
-    _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * tier * reward, share: true);
+    if (moba) {
+      // Camps: the killer only; laners get 50 % rising to 80 % at 12:00.
+      final laner = killer.position != MobaPosition.jungle.index;
+      final k = laner && !def.epic ? 0.5 + 0.3 * (time / 720).clamp(0.0, 1.0) : 1.0;
+      _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * reward * k, share: def.epic);
+    } else {
+      _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * tier * reward, share: true);
+    }
     // Gold: the killer; an epic also pays the nearby team.
     final gold = (def.gold * tier * reward).roundToDouble();
-    _grantGold(killer, gold, share: def.epic ? GameConfig.assistGoldShare : 0);
+    _grantGold(killer, gold, share: def.epic && !moba ? GameConfig.assistGoldShare : 0);
     events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: gold, extra: def.epic ? 2 : 0));
     this._heroMonsterKill(killer, def);
     if (killer.items.trophyStacks > 0) {
@@ -418,7 +441,9 @@ extension _Jungle on World {
       loot.add(LootDrop(nextId(), LootDrop.item, drops[k], x, y));
     }
 
-    if (def.epic) {
+    if (def.epic && moba) {
+      this._mobaEpicKilled(m, killer);
+    } else if (def.epic) {
       final lair = -1 - m.camp;
       final type = map.lairs[lair].type;
       if (isDrakeLair(lair)) {
@@ -458,8 +483,18 @@ extension _Jungle on World {
       return;
     }
     // shared with every teammate still in the match, anywhere on the map
-    final team = [for (final o in players) if (o == p || (o.team == p.team && o.active)) o];
-    final k = GameConfig.teamXpShare[math.min(team.length, GameConfig.teamXpShare.length - 1)];
+    // (5v5: with the allies around, as on Wild Rift)
+    final team = [
+      for (final o in players)
+        if (o == p ||
+            (o.team == p.team &&
+                o.active &&
+                (!moba || dist2(o.x, o.y, p.x, p.y) < sqr(GameConfig.assistRange))))
+          o
+    ];
+    final k = moba
+        ? MobaConfig.xpShare(team.length) / team.length
+        : GameConfig.teamXpShare[math.min(team.length, GameConfig.teamXpShare.length - 1)];
     for (final o in team) {
       o.xp += amount * k * (1 + 0.15 * o.aug(Items.augHunter));
     }
@@ -472,9 +507,14 @@ extension _Jungle on World {
         if (p.epicBuff[i] > 0) p.epicBuff[i] = math.max(0, p.epicBuff[i] - World.dt);
       }
       if (!p.active) continue;
-      p.xp += GameConfig.passiveXpPerSecond * World.dt;
-      if (started) p.gold += GameConfig.passiveGoldPerSecond * World.dt;
-      final lvl = Levels.levelFor(p.xp);
+      if (moba) {
+        // Wild Rift: passive gold from 0:20, no passive experience.
+        if (time >= MobaConfig.passiveGoldStart) p.gold += MobaConfig.passiveGold * World.dt;
+      } else {
+        p.xp += GameConfig.passiveXpPerSecond * World.dt;
+        if (started) p.gold += GameConfig.passiveGoldPerSecond * World.dt;
+      }
+      final lvl = p.rules.levelFor(p.xp);
       while (p.level < lvl) {
         final before = p.maxHp;
         p.level++;

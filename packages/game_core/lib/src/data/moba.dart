@@ -15,16 +15,28 @@ enum MobaPosition {
   const MobaPosition(this.label);
 }
 
-/// 5v5 arena tuning (layout fractions of the map side, timings, structures).
-/// Wild Rift's rules and pacing, scaled to Magic Echo's units (heroes walk
-/// ~200 u/s, marksmen reach ~330 u: about 0.6 x Wild Rift's).
+/// 5v5 arena tuning: Wild Rift's rules, timings and ratios (patch 7.3),
+/// converted to Magic Echo's units.
+///
+/// - Distances: x 0.6 (heroes walk ~200 u/s, Wild Rift ~345).
+/// - Health and damage: x [k] (our heroes have ~1.6 x Wild Rift's HP and
+///   basic attack damage).
+/// - Gold: x [goldScale] (a finished item costs ~540 here, ~2900 there).
 class MobaConfig {
   static const double mapSize = 9000;
+
+  /// Health / damage scale from Wild Rift numbers to ours.
+  static const double k = 1.6;
+
+  /// Gold scale from Wild Rift numbers to ours.
+  static const double goldScale = 0.18;
+
+  /// Distance scale from Wild Rift numbers to ours.
+  static const double distScale = 0.6;
 
   // ---- layout (fractions of the map side)
   static const double fountainU = 0.05;
   static const double nexusU = 0.11;
-  static const double nexusTurretGap = 0.035;
   static const double laneEdge = 0.085;
   static const double laneHalfWidth = 0.026;
   static const double riverHalfWidth = 0.028;
@@ -34,10 +46,11 @@ class MobaConfig {
   static const double colossusPit = 0.29;
   static const double wallGrid = 0.024;
 
-  /// Structures along each lane from the team's nexus (fraction of the lane).
+  /// Turrets along each lane from the team's nexus (fraction of the lane).
+  /// Wild Rift: 3 per lane (outer, inner, base), no inhibitor buildings and
+  /// no nexus turrets (the nexus shoots).
   static const List<(TowerKind, double)> towerSteps = [
-    (TowerKind.inhibitor, 0.08),
-    (TowerKind.inhibTurret, 0.12),
+    (TowerKind.inhibTurret, 0.11),
     (TowerKind.inner, 0.22),
     (TowerKind.outer, 0.35),
   ];
@@ -57,16 +70,25 @@ class MobaConfig {
   static const int structureCamp = -1001;
 
   // ---- timings (seconds of game time)
-  static const double firstWave = 25;
-  static const double waveInterval = 25;
+  /// First wave leaves the nexus (they meet ~0:38).
+  static const double firstWave = 20;
 
-  /// Every n-th wave brings a siege minion.
+  /// 30 s between waves, 25 s from 4:00 to 10:00.
+  static double waveInterval(double t) => t >= 240 && t < 600 ? 25 : 30;
+
+  /// Every 3rd wave brings a cannon; from 11:15 it is a siege minion
+  /// (two of them every other wave after 12:15).
   static const int siegeEvery = 3;
-  static const double campFirstSpawn = 60;
-  static const double crabFirstSpawn = 150;
-  static const double drakeFirstSpawn = 240;
-  static const double colossusFirstSpawn = 600;
-  static const double inhibitorRespawn = 240;
+  static const double siegeTime = 675;
+  static const double doubleSiegeTime = 735;
+
+  static const double campFirstSpawn = 20;
+  static const double crabFirstSpawn = 90;
+  static const double drakeFirstSpawn = 360;
+  static const double colossusFirstSpawn = 660;
+
+  /// Base turrets come back (unable to shoot) after 4 / 5 / 6 min.
+  static double baseTurretRespawn(double t) => t < 780 ? 240 : (t < 1080 ? 300 : 360);
 
   static double campRespawn(int type) => switch (type) {
         campBlue || campRed => 150,
@@ -74,37 +96,143 @@ class MobaConfig {
         _ => 105,
       };
 
+  // ---- economy (Wild Rift: 500 start, 3 g/s from 0:20)
+  static const double startGold = 500 * goldScale;
+  static const double passiveGold = 3 * goldScale;
+  static const double passiveGoldStart = 20;
+  static const double firstBloodGold = 150 * goldScale;
+
+  /// Kill gold by the victim's kill streak (0, 1, 2 ... kills without dying)
+  /// and by its death streak (dies again and again: worth less).
+  static const List<double> killGoldStreak = [300, 350, 475, 600, 725, 850, 975, 1100, 1200];
+  static const List<double> killGoldDeaths = [300, 300, 250, 200, 150, 125, 100];
+  static double killGold(int streak, int deaths) =>
+      (deaths > 0
+          ? killGoldDeaths[deaths.clamp(0, killGoldDeaths.length - 1)]
+          : killGoldStreak[streak.clamp(0, killGoldStreak.length - 1)]) *
+      goldScale;
+
+  /// Assisters share half the kill value (35 % for a lone assister).
+  static double assistPool(int assisters) => assisters <= 1 ? 0.35 : 0.5;
+
+  /// Kill experience by the victim's level (Wild Rift takedown brackets,
+  /// in our minion experience units: cannon 1800 -> [Monsters.minionSiege]).
+  static double killXp(int victimLevel) {
+    const brackets = [1300.0, 1800, 2300, 2800, 3550];
+    final b = brackets[((victimLevel - 1) ~/ 3).clamp(0, 4)];
+    return b / 1800 * Monsters.minionSiege.xp;
+  }
+
+  /// Allies near a minion that someone else killed get this share of its
+  /// gold (Wild Rift pays a little for being there).
+  static const double nearbyMinionGold = 0.45;
+
   // ---- minions
   static const double waveStartOffset = 160;
-  static const double minionGrowthPerMinute = 0.035;
+
+  /// Health / damage growth per minute (Wild Rift upgrades every 90 s).
+  static const double minionGrowthPerMinute = 0.04;
+
+  /// Minion move speed boost from 5:30: +15 every 150 s, 6 times.
+  static double minionSpeedBonus(double t) => t < 330 ? 0 : 15.0 * math.min(6, 1 + ((t - 330) ~/ 150));
+
+  /// Minions deal 60 % damage to heroes.
+  static const double minionToHero = 0.6;
   static const double minionAggro = 420;
   static const double minionShotSpeed = 900;
   static const double minionVision = 420;
   static const double structureVision = 560;
-  static const double minionGoldPerMinute = 0.6;
 
-  /// Experience range around a dying minion, and the total share when
-  /// several heroes split it (Wild Rift-like: two share more than one).
-  static const double xpRange = 840;
+  /// Experience range around a dying minion (Wild Rift 1000), and the total
+  /// share when several heroes split it (two share more than one).
+  static const double xpRange = 1000 * distScale;
   static double xpShare(int n) => n <= 1 ? 1.0 : (n == 2 ? 1.3 : 1.45);
 
   // ---- structures
   static const double turretShotSpeed = 1100;
 
-  /// Hero damage multipliers on minions and on structures.
-  static const double heroToUnit = 1.0;
-  static const double heroToStructure = 0.55;
+  /// Turret range (Wild Rift 750).
+  static const double turretRange = 750 * distScale;
 
-  /// Minion damage on structures.
-  static const double minionToStructure = 0.4;
+  /// Turret armor (60) as a damage multiplier for heroes and minions; the
+  /// outer turrets lose it from 5:00 (15 every 30 s, 4 times).
+  static double turretArmor(TowerKind kind, double t) {
+    var a = 60.0;
+    if (kind == TowerKind.outer && t >= 300) a = math.max(0, 60 - 15.0 * (1 + (t - 300) ~/ 30));
+    return a;
+  }
 
-  /// Turret shots on the same hero ramp up by this much each, up to the cap.
-  static const double turretRamp = 0.4;
-  static const double turretRampMax = 1.2;
+  static double armorMul(double armor) => 100 / (100 + armor);
 
-  /// Share of a minion's max HP a turret shot takes.
-  static double turretMinionShare(MonsterDef d) =>
-      d == Monsters.minionSiege ? 0.14 : (d == Monsters.minionSuper ? 0.07 : (d == Monsters.minionCaster ? 0.7 : 0.45));
+  /// Turrets take +20 % from melee heroes.
+  static const double meleeVsTurret = 1.2;
+
+  /// Without enemy minions in range a turret takes 75 % less (nexus 80 %).
+  static const double backdoor = 0.25;
+  static const double backdoorNexus = 0.2;
+
+  /// Cannon / siege minions deal a fixed 84 % to structures.
+  static const double siegeToStructure = 0.84;
+
+  /// Turret damage: 200, +5 every 30 s from 7:30 up to +130 (19:00).
+  static double turretDamage(double t) =>
+      (200 + (t < 450 ? 0 : math.min(130.0, 5.0 * (1 + (t - 450) ~/ 30)))) * k;
+
+  /// Shots on the same hero: 100 / 150 / 210 / 270 %.
+  static const List<double> turretRamp = [1.0, 1.5, 2.1, 2.7];
+  static const double turretRampKeep = 3.5;
+
+  /// 0.83 shots/s, +20 % against heroes.
+  static const double turretCooldown = 1 / 0.83;
+  static const double turretCooldownHero = 1 / (0.83 * 1.2);
+
+  /// Nexus: shoots like a fast turret, damage grows until 18:30.
+  static double nexusDamage(double t) => (180 + 100 * math.min(1.0, t / 1110)) * k;
+  static const double nexusCooldown = 0.6;
+
+  /// The nexus carries a shield of its max HP that fades from 11:00 over 4 min.
+  static double nexusShield(double t) => (1 - ((t - 660) / 240)).clamp(0.0, 1.0);
+
+  /// Plates: one falls at each of these HP fractions; local gold each.
+  static const List<double> plateAt = [0.9, 0.75, 0.55, 0.3];
+  static double plateGold(TowerKind kind, double t) {
+    if (kind != TowerKind.outer) return 120 * goldScale;
+    final decay = t < 300 ? 0 : math.min(4, 1 + (t - 300) ~/ 30);
+    return (140 - 10.0 * decay) * goldScale;
+  }
+
+  /// A falling plate: +20 armor for 10 s, +5 per enemy hero nearby.
+  static const double plateArmor = 20;
+  static const double plateArmorPerHero = 5;
+  static const double plateArmorTime = 10;
+  static const double plateHeroRange = 850 * distScale;
+
+  /// Gold for every hero of the team that destroys a turret, and the first
+  /// turret of the game's bonus (shared by those nearby).
+  static double turretGlobalGold(TowerKind k) => (k == TowerKind.outer ? 50 : 25) * goldScale;
+  static const double firstTurretGold = 150 * goldScale;
+
+  /// From 25:00 the outermost turret of each lane burns: -25 armor and 3 %
+  /// max HP every 3 s (base turrets stop at 25 %).
+  static const double burnStart = 1500;
+  static const double burnInterval = 3;
+  static const double burnShare = 0.03;
+  static const double burnArmor = 25;
+
+  /// Turret shots on minions: share of the minion's max HP.
+  static double turretMinionShare(MonsterDef d) => d == Monsters.minionSiege
+      ? 0.14
+      : (d == Monsters.minionSuper || d == Monsters.allyRam ? 0.07 : (d == Monsters.minionCaster ? 0.7 : 0.45));
+
+  /// Colossus blessing: minions near a blessed hero hit harder (melee,
+  /// caster, siege) and take less (from heroes: 55 % less at 11:00 up to
+  /// 75 % at 25:00, siege 35 %; from minions; from turrets).
+  static double empoweredDamage(MonsterDef d) =>
+      d == Monsters.minionSiege ? 3.0 : (d == Monsters.minionCaster ? 2.2 : 1.8);
+  static double empoweredFromHeroes(MonsterDef d, double t) =>
+      d == Monsters.minionSiege ? 0.65 : 1 - (0.55 + 0.2 * ((t - 660) / 840).clamp(0.0, 1.0));
+  static double empoweredFromMinions(MonsterDef d) => d == Monsters.minionMelee ? 0.1 : 0.75;
+  static const double empoweredFromTurrets = 0.7;
 
   static MonsterDef towerDef(TowerKind k) => switch (k) {
         TowerKind.outer => Monsters.turretOuter,
@@ -115,19 +243,14 @@ class MobaConfig {
         TowerKind.nexus => Monsters.nexus,
       };
 
-  /// Gold to every hero of the team that destroys a structure (on top of
-  /// the local gold shared by those nearby).
-  static double structureGlobalGold(TowerKind k) => switch (k) {
-        TowerKind.outer => 100,
-        TowerKind.inner => 100,
-        TowerKind.inhibTurret => 75,
-        TowerKind.inhibitor => 50,
-        _ => 0,
-      };
-
-  /// Death timer from the hero's level and the game minute.
+  /// Death timer by level (Wild Rift 4.2 bands: 4-15 s before 3:00 ...
+  /// 46-52 s at 15-17 min), a little longer after 17:00, capped at 55 s.
+  static const List<double> deathByLevel = [4, 7, 11, 15, 17.5, 20, 22, 24, 27, 30, 33, 37, 41, 45, 49];
   static double deathTime(int level, double minute) {
-    final base = 4.0 + level * 2.0;
-    return base * (1 + math.max(0.0, minute - 15) * 0.04);
+    final base = deathByLevel[(level - 1).clamp(0, deathByLevel.length - 1)];
+    return math.min(55.0, base * (1 + math.max(0.0, minute - 17) * 0.02));
   }
+
+  /// Recall channel (Wild Rift ~6 s) and the shop: only at the fountain.
+  static const double recallTime = 6;
 }

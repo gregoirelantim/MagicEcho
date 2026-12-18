@@ -3,8 +3,8 @@ import 'package:game_core/game_core.dart';
 /// Dev: runs the 5v5 arena with no heroes (or N idle heroes) and prints the
 /// minion counts and fallen structures over time.
 void main(List<String> args) {
-  final map = MobaMapGenerator.generate(1);
-  final w = World(map: map, mode: GameMode.moba, seed: 1);
+  final map = MobaMapGenerator.generate(3);
+  final w = World(map: map, mode: GameMode.moba, seed: 3);
   final minutes = args.isEmpty ? 6.0 : double.parse(args[0]);
   var nextPrint = 0.0;
   while (w.time < minutes * 60 && !w.ended) {

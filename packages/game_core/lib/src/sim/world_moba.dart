@@ -21,8 +21,27 @@ class _MobaState {
   /// Destroyed structures by spot id.
   final List<bool> down = [];
 
-  /// Inhibitor respawn countdown per spot id (0 = standing or not one).
-  final List<double> inhibTimer = [];
+  /// Base turret respawn countdown per spot id (0 = standing or not one).
+  final List<double> respawn = [];
+
+  /// Respawned base turrets cannot shoot (Wild Rift).
+  final List<bool> disarmed = [];
+
+  /// Plates still on each turret (5, the last one falls with it).
+  final List<int> plates = [];
+
+  /// Armor bonus after a plate fell, and its time left.
+  final List<double> plateArmor = [];
+  final List<double> plateArmorTimer = [];
+
+  /// Last shot of each structure on a hero (damage ramp resets after 3.5 s).
+  final List<double> lastHeroShot = [];
+  final List<int> rampTarget = [];
+
+  /// Damage the nexus shield of each team has absorbed.
+  final List<double> shieldUsed = [0, 0];
+  bool firstTurret = false;
+  double burnTimer = 0;
   double waveTimer = 0;
   int waves = 0;
   final List<_MobaShot> shots = [];
@@ -39,25 +58,34 @@ extension _Moba on World {
     zoneEnabled = false;
     final st = _moba;
     for (final t in map.towers) {
-      final m = Monster(
-          id: nextId(), def: MobaConfig.towerDef(t.kind), camp: MobaConfig.structureCamp, homeX: t.x, homeY: t.y, scale: 1)
-        ..team = t.team
-        ..lane = t.lane
-        ..tower = t.id
-        ..aim = t.team == 0 ? -math.pi / 4 : math.pi * 3 / 4;
-      monsters.add(m);
+      final m = _spawnStructure(t);
       st.towers.add(m);
       st.down.add(false);
-      st.inhibTimer.add(0);
+      st.respawn.add(0);
+      st.disarmed.add(false);
+      st.plates.add(t.isTurret ? 5 : 0);
+      st.plateArmor.add(0);
+      st.plateArmorTimer.add(0);
+      st.lastHeroShot.add(-99);
+      st.rampTarget.add(-1);
     }
     st.waveTimer = MobaConfig.firstWave;
     for (var i = 0; i < campTimers.length; i++) {
       final type = map.camps[i].type;
       campTimers[i] = type == MobaConfig.campCrab ? MobaConfig.crabFirstSpawn : MobaConfig.campFirstSpawn;
     }
-    for (var i = 0; i < epicTimers.length; i++) {
-      epicTimers[i] = map.lairs[i].type == 1 ? MobaConfig.drakeFirstSpawn : MobaConfig.colossusFirstSpawn;
-    }
+    this._mobaEpicInit();
+  }
+
+  Monster _spawnStructure(TowerSpot t) {
+    final m = Monster(
+        id: nextId(), def: MobaConfig.towerDef(t.kind), camp: MobaConfig.structureCamp, homeX: t.x, homeY: t.y, scale: 1)
+      ..team = t.team
+      ..lane = t.lane
+      ..tower = t.id
+      ..aim = t.team == 0 ? -math.pi / 4 : math.pi * 3 / 4;
+    monsters.add(m);
+    return m;
   }
 
   // ================================================================ tick
@@ -67,34 +95,41 @@ extension _Moba on World {
     // Waves.
     st.waveTimer -= World.dt;
     if (st.waveTimer <= 0) {
-      st.waveTimer += MobaConfig.waveInterval;
+      st.waveTimer += MobaConfig.waveInterval(time);
       st.waves++;
       _spawnWave(st.waves);
     }
-    // Inhibitors come back.
-    for (var i = 0; i < st.inhibTimer.length; i++) {
-      if (st.inhibTimer[i] <= 0) continue;
-      st.inhibTimer[i] -= World.dt;
-      if (st.inhibTimer[i] <= 0) {
-        st.inhibTimer[i] = 0;
-        final t = map.towers[i];
-        final m = Monster(
-            id: nextId(), def: Monsters.inhibitor, camp: MobaConfig.structureCamp, homeX: t.x, homeY: t.y, scale: 1)
-          ..team = t.team
-          ..lane = t.lane
-          ..tower = t.id;
-        monsters.add(m);
-        st.towers[i] = m;
-        st.down[i] = false;
-        events.add(GameEvent(EventType.structureDown, a: t.id, x: t.x, y: t.y, extra: t.team, value: -1));
+    for (var i = 0; i < st.respawn.length; i++) {
+      // Base turrets come back, unable to shoot.
+      if (st.respawn[i] > 0) {
+        st.respawn[i] -= World.dt;
+        if (st.respawn[i] <= 0) {
+          st.respawn[i] = 0;
+          final t = map.towers[i];
+          st.towers[i] = _spawnStructure(t);
+          st.down[i] = false;
+          st.disarmed[i] = true;
+          st.plates[i] = 0;
+          events.add(GameEvent(EventType.structureDown, a: t.id, x: t.x, y: t.y, extra: t.team, value: -1));
+        }
+      }
+      if (st.plateArmorTimer[i] > 0) {
+        st.plateArmorTimer[i] -= World.dt;
+        if (st.plateArmorTimer[i] <= 0) st.plateArmor[i] = 0;
       }
     }
-    for (final m in List.of(monsters)) {
+    _burnTurrets();
+    this._mobaEpicTick();
+    // Alternate the order every tick: no side strikes first all the time.
+    final list = List.of(monsters);
+    final flip = (time * 30).round().isOdd;
+    for (var i = 0; i < list.length; i++) {
+      final m = list[flip ? list.length - 1 - i : i];
       if (m.team < 0 || m.hp <= 0) continue;
       if (m.hitFlash > 0) m.hitFlash = math.max(0, m.hitFlash - World.dt * 5);
       if (m.def.isMinion) {
         _minionThink(m);
-      } else if (m.def.attacks) {
+      } else if (m.def.attacks && !(m.tower >= 0 && st.disarmed[m.tower])) {
         _turretThink(m);
       }
     }
@@ -102,15 +137,59 @@ extension _Moba on World {
     _updateShots();
   }
 
+  /// From 25:00 the outermost standing turret of each lane burns (Wild Rift's
+  /// anti-stall): 3 % max HP every 3 s, base turrets stop at 25 %.
+  void _burnTurrets() {
+    if (time < MobaConfig.burnStart) return;
+    final st = _moba;
+    st.burnTimer -= World.dt;
+    if (st.burnTimer > 0) return;
+    st.burnTimer = MobaConfig.burnInterval;
+    for (var team = 0; team < 2; team++) {
+      for (var lane = 0; lane < map.lanes.length; lane++) {
+        final m = _outermostTurret(team, lane);
+        if (m == null) continue;
+        final floor = map.towers[m.tower].kind == TowerKind.inhibTurret ? m.maxHp * 0.25 : 0.0;
+        final cut = math.min(m.maxHp * MobaConfig.burnShare, m.hp - floor);
+        if (cut <= 0) continue;
+        m
+          ..hp -= cut
+          ..hitFlash = 1;
+        if (m.hp <= 0) _mobaKill(m, null);
+      }
+    }
+  }
+
+  Monster? _outermostTurret(int team, int lane) {
+    Monster? best;
+    var bestKind = -1;
+    for (final t in map.towers) {
+      if (t.team != team || t.lane != lane || !t.isTurret) continue;
+      final m = _moba.towers[t.id];
+      if (m == null) continue;
+      final rank = switch (t.kind) { TowerKind.outer => 3, TowerKind.inner => 2, _ => 1 };
+      if (rank > bestKind) {
+        bestKind = rank;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  bool _burning(Monster m) => time >= MobaConfig.burnStart && m.tower >= 0 && _outermostTurret(m.team, m.lane) == m;
+
   // ================================================================ waves
 
   void _spawnWave(int n) {
     final minute = math.max(0.0, time) / 60;
-    final siege = n % MobaConfig.siegeEvery == 0;
+    // Cannon every 3rd wave, every 2nd once siege minions come (11:15),
+    // every wave after 25:00.
+    final every = time < MobaConfig.siegeTime ? MobaConfig.siegeEvery : (time < MobaConfig.burnStart ? 2 : 1);
+    final siege = n % every == 0;
     for (var team = 0; team < 2; team++) {
       for (var lane = 0; lane < map.lanes.length; lane++) {
         final defs = <MonsterDef>[
-          if (_enemyInhibDown(team, lane)) Monsters.minionSuper,
+          if (_enemyBaseTurretDown(team, lane)) Monsters.minionSuper,
           Monsters.minionMelee, Monsters.minionMelee, Monsters.minionMelee,
           if (siege) Monsters.minionSiege,
           Monsters.minionCaster, Monsters.minionCaster, Monsters.minionCaster,
@@ -139,9 +218,10 @@ extension _Moba on World {
     }
   }
 
-  bool _enemyInhibDown(int team, int lane) {
+  /// Super minions march in a lane while the enemy base turret there is down.
+  bool _enemyBaseTurretDown(int team, int lane) {
     for (final t in map.towers) {
-      if (t.team != team && t.lane == lane && t.kind == TowerKind.inhibitor && _moba.down[t.id]) return true;
+      if (t.team != team && t.lane == lane && t.kind == TowerKind.inhibTurret && _moba.down[t.id]) return true;
     }
     return false;
   }
@@ -157,6 +237,10 @@ extension _Moba on World {
 
   void _minionThink(Monster m) {
     const dt = World.dt;
+    if (m.def == Monsters.allyRam) {
+      this._ramThink(m);
+      return;
+    }
     final def = m.def;
     if (m.attackTimer > 0) m.attackTimer -= dt;
     if (m.windup > 0) {
@@ -176,7 +260,7 @@ extension _Moba on World {
         }
         return;
       }
-      _monsterStep(m, tx, ty, def.speed);
+      _monsterStep(m, tx, ty, def.speed + MobaConfig.minionSpeedBonus(time));
       return;
     }
     // Walk the lane.
@@ -186,7 +270,7 @@ extension _Moba on World {
       m.waypoint = (m.waypoint + (m.team == 0 ? 1 : -1)).clamp(0, last);
     }
     final (gx, gy) = _laneTarget(m);
-    _monsterStep(m, gx, gy, def.speed);
+    _monsterStep(m, gx, gy, def.speed + MobaConfig.minionSpeedBonus(time));
   }
 
   void _monsterStep(Monster m, double tx, double ty, double speed) {
@@ -344,38 +428,29 @@ extension _Moba on World {
 
   // ================================================================ turrets
 
-  /// Structures are protected until the one before them in the lane falls:
-  /// outer -> inner -> inhibitor turret -> inhibitor; the nexus turrets need
-  /// an inhibitor down, the nexus both nexus turrets.
+  /// Structures are protected until the one before them in the lane falls
+  /// (outer -> inner -> base turret); the nexus while no base turret is down.
   bool _structureVulnerable(Monster m) {
     if (!m.def.isStructure || m.tower < 0) return true;
     final spot = map.towers[m.tower];
     final down = _moba.down;
-    bool fallen(TowerKind k, {int lane = -2}) {
+    bool fallen(TowerKind k) {
       for (final t in map.towers) {
-        if (t.team != spot.team || t.kind != k) continue;
-        if (lane != -2 && t.lane != lane) continue;
-        if (!down[t.id]) return false;
+        if (t.team == spot.team && t.kind == k && t.lane == spot.lane && !down[t.id]) return false;
       }
       return true;
     }
 
-    bool anyInhibDown() {
-      for (final t in map.towers) {
-        if (t.team == spot.team && t.kind == TowerKind.inhibitor && down[t.id]) return true;
-      }
-      return false;
-    }
-
     return switch (spot.kind) {
       TowerKind.outer => true,
-      TowerKind.inner => fallen(TowerKind.outer, lane: spot.lane),
-      TowerKind.inhibTurret => fallen(TowerKind.inner, lane: spot.lane),
-      TowerKind.inhibitor => fallen(TowerKind.inhibTurret, lane: spot.lane),
-      TowerKind.nexusTurret => anyInhibDown(),
-      TowerKind.nexus => fallen(TowerKind.nexusTurret),
+      TowerKind.inner => fallen(TowerKind.outer),
+      TowerKind.inhibTurret => fallen(TowerKind.inner),
+      TowerKind.nexus => map.towers.any((t) => t.team == spot.team && t.kind == TowerKind.inhibTurret && down[t.id]),
+      _ => true,
     };
   }
+
+  bool _isNexus(Monster m) => m.def == Monsters.nexus;
 
   void _turretThink(Monster m) {
     const dt = World.dt;
@@ -386,11 +461,7 @@ extension _Moba on World {
     if (m.target >= 0) {
       final p = _byId[m.target];
       keep = p != null && p.active && !inOwnBase(p) && dist(m.x, m.y, p.x, p.y) <= range + p.radius;
-      if (!keep) {
-        m
-          ..target = -1
-          ..streak = 0;
-      }
+      if (!keep) m.target = -1;
     } else if (m.targetMon >= 0) {
       final o = _monById(m.targetMon);
       keep = o != null && o.hp > 0 && dist(m.x, m.y, o.x, o.y) <= range + o.radius;
@@ -401,18 +472,21 @@ extension _Moba on World {
     if (caller != null && caller.id != m.target) {
       m
         ..target = caller.id
-        ..targetMon = -1
-        ..streak = 0;
+        ..targetMon = -1;
       keep = true;
     }
     if (!keep) {
+      // Minions first (siege, then melee, then casters), heroes only when
+      // no minion is in range.
       Monster? best;
       var bd = double.infinity;
       for (final o in monsters) {
         if (!o.def.isMinion || o.team == m.team || o.hp <= 0) continue;
         final d = dist(m.x, m.y, o.x, o.y);
-        if (d <= range + o.radius && d < bd) {
-          bd = d;
+        if (d > range + o.radius) continue;
+        final pri = d - (o.def == Monsters.minionSiege ? 600 : (o.def.attack == MonsterAttack.melee ? 300 : 0));
+        if (pri < bd) {
+          bd = pri;
           best = o;
         }
       }
@@ -430,26 +504,32 @@ extension _Moba on World {
             hero = p;
           }
         }
-        if (hero != null) {
-          m
-            ..target = hero.id
-            ..streak = 0;
-        }
+        if (hero != null) m.target = hero.id;
       }
     }
     if (m.attackTimer > 0) return;
     final (tx, ty, _) = _mobaTargetPos(m);
     if (tx == null) return;
-    m.attackTimer = m.def.attackCooldown;
+    final nexus = _isNexus(m);
     m.aim = math.atan2(ty! - m.y, tx - m.x);
     double dmg;
     if (m.target >= 0) {
-      // Heroes: each consecutive shot hits harder.
-      dmg = m.damage * (1 + math.min(MobaConfig.turretRampMax, MobaConfig.turretRamp * m.streak));
+      // Heroes: consecutive shots ramp up (100 / 150 / 210 / 270 %).
+      final st = _moba;
+      if (st.rampTarget[m.tower] != m.target || time - st.lastHeroShot[m.tower] > MobaConfig.turretRampKeep) {
+        m.streak = 0;
+      }
+      final ramp = MobaConfig.turretRamp[m.streak.clamp(0, MobaConfig.turretRamp.length - 1)];
       m.streak++;
+      st
+        ..rampTarget[m.tower] = m.target
+        ..lastHeroShot[m.tower] = time;
+      dmg = (nexus ? MobaConfig.nexusDamage(time) : MobaConfig.turretDamage(time)) * ramp;
+      m.attackTimer = nexus ? MobaConfig.nexusCooldown : MobaConfig.turretCooldownHero;
     } else {
       final o = _monById(m.targetMon)!;
       dmg = o.maxHp * MobaConfig.turretMinionShare(o.def);
+      m.attackTimer = nexus ? MobaConfig.nexusCooldown : MobaConfig.turretCooldown;
     }
     final d = dist(m.x, m.y, tx, ty);
     final travel = d / MobaConfig.turretShotSpeed;
@@ -472,26 +552,103 @@ extension _Moba on World {
 
   /// A minion / turret hit lands on a hero or a monster.
   void _mobaHit(Monster? src, int player, int mon, double damage, {bool turret = false, int team = -1}) {
+    final boosted = !turret && src != null && this._empowered(src);
     if (player >= 0) {
       final t = _byId[player];
       if (t == null || !t.active) return;
-      _damage(null, t, damage, turret ? -8 : -7);
+      final dmg = turret ? damage : damage * MobaConfig.minionToHero * (boosted ? MobaConfig.empoweredDamage(src.def) : 1);
+      _damage(null, t, dmg, turret ? -8 : -7);
       return;
     }
     if (mon < 0) return;
     final o = _monById(mon);
     if (o == null || o.hp <= 0) return;
-    _damageStructureOrMinion(o, damage * (o.def.isStructure ? MobaConfig.minionToStructure : 1), null);
+    var amt = damage;
+    if (boosted) amt *= MobaConfig.empoweredDamage(src.def);
+    if (o.def.isMinion && this._empowered(o)) {
+      amt *= turret ? MobaConfig.empoweredFromTurrets : MobaConfig.empoweredFromMinions(o.def);
+    }
+    if (o.def.isStructure && src != null) {
+      // Cannons deal a fixed 84 %; the others go through the turret armor.
+      amt *= src.def == Monsters.minionSiege ? MobaConfig.siegeToStructure : MobaConfig.armorMul(_structureArmor(o));
+    }
+    _damageStructureOrMinion(o, amt, null);
+  }
+
+  /// Turret armor now (outer turrets lose it from 5:00; a falling plate
+  /// adds some for a while; burning turrets lose 25).
+  double _structureArmor(Monster o) {
+    if (o.tower < 0) return 0;
+    final kind = map.towers[o.tower].kind;
+    var a = kind == TowerKind.nexus ? 0.0 : MobaConfig.turretArmor(kind, time) + _moba.plateArmor[o.tower];
+    if (_burning(o)) a -= MobaConfig.burnArmor;
+    return math.max(0, a);
+  }
+
+  /// No enemy minion around: the structure takes 75 % less (nexus 80 %).
+  bool _backdoor(Monster o) {
+    final r2 = sqr(o.def.range + 60);
+    for (final m in monsters) {
+      if (m.def.isMinion && m.team >= 0 && m.team != o.team && m.hp > 0 && dist2(m.x, m.y, o.x, o.y) < r2) return false;
+    }
+    return true;
   }
 
   /// Damage from a non-hero source (or a hero, see [_hitMonster]) to a
-  /// minion or a structure; kills it at 0.
+  /// minion or a structure; plates fall, the nexus shield soaks first;
+  /// kills it at 0.
   void _damageStructureOrMinion(Monster o, double amount, Player? killer) {
     if (o.def.isStructure && !_structureVulnerable(o)) return;
+    var amt = amount;
+    if (_isNexus(o)) {
+      final st = _moba;
+      final shield = math.max(0.0, o.maxHp * MobaConfig.nexusShield(time) - st.shieldUsed[o.team]);
+      final soak = math.min(shield, amt);
+      st.shieldUsed[o.team] += soak;
+      amt -= soak;
+    }
+    final before = o.hp;
     o
-      ..hp -= amount
+      ..hp -= amt
       ..hitFlash = 1;
+    if (o.def.isStructure && o.tower >= 0 && _moba.plates[o.tower] > 1) _platesFall(o, before);
     if (o.hp <= 0) _mobaKill(o, killer);
+  }
+
+  /// Plates fall at 90 / 75 / 55 / 30 % HP: local gold to the heroes
+  /// around and a short armor boost.
+  void _platesFall(Monster o, double before) {
+    final st = _moba;
+    final spot = map.towers[o.tower];
+    for (final f in MobaConfig.plateAt) {
+      final at = o.maxHp * f;
+      if (before > at && o.hp <= at && st.plates[spot.id] > 1) {
+        st.plates[spot.id]--;
+        _shareLocalGold(o, MobaConfig.plateGold(spot.kind, time));
+        var near = 0;
+        for (final p in players) {
+          if (p.alive && p.team != o.team && dist2(p.x, p.y, o.x, o.y) < sqr(MobaConfig.plateHeroRange)) near++;
+        }
+        st
+          ..plateArmor[spot.id] = MobaConfig.plateArmor + MobaConfig.plateArmorPerHero * near
+          ..plateArmorTimer[spot.id] = MobaConfig.plateArmorTime;
+        events.add(GameEvent(EventType.structureDown,
+            a: spot.id, x: o.x, y: o.y, extra: spot.team, value: -2 - st.plates[spot.id].toDouble()));
+      }
+    }
+  }
+
+  /// Splits [gold] between the enemy heroes near a structure.
+  void _shareLocalGold(Monster o, double gold, {double range = MobaConfig.xpRange}) {
+    final near = [
+      for (final p in players)
+        if (p.alive && p.team != o.team && dist2(p.x, p.y, o.x, o.y) < sqr(range)) p
+    ];
+    for (final p in near) {
+      final g = (gold / near.length).roundToDouble();
+      p.gold += g;
+      events.add(GameEvent(EventType.goldGain, a: p.id, x: o.x, y: o.y, value: g, extra: 0));
+    }
   }
 
   // ================================================================ vision
@@ -513,12 +670,17 @@ extension _Moba on World {
   void _heroHitsMobaUnit(Player src, Monster m, double amount, SpellDef spell, {bool basic = false}) {
     if (m.team == src.team) return;
     if (m.def.isStructure && (!basic || !_structureVulnerable(m))) return;
-    var amt = amount * MobaConfig.heroToUnit;
+    var amt = amount;
     if (basic && rng.nextDouble() < src.critChance) {
       amt *= 1 + GameConfig.critBonus + src.items.critDamage;
     }
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
-    if (m.def.isStructure) amt *= (1 - m.def.toughness) * MobaConfig.heroToStructure;
+    if (m.def.isMinion && this._empowered(m)) amt *= MobaConfig.empoweredFromHeroes(m.def, time);
+    if (m.def.isStructure) {
+      amt *= MobaConfig.armorMul(_structureArmor(m));
+      if (src.hero.basic.range < 200) amt *= MobaConfig.meleeVsTurret;
+      if (_backdoor(m)) amt *= _isNexus(m) ? MobaConfig.backdoorNexus : MobaConfig.backdoor;
+    }
     src.combatTimer = GameConfig.outOfCombatDelay;
     final steal = (basic ? src.lifesteal : 0) + src.omnivamp * 0.33;
     if (steal > 0 && src.active && m.def.isMinion) src.hp = math.min(src.maxHp, src.hp + amt * steal);
@@ -532,53 +694,72 @@ extension _Moba on World {
 
   // ================================================================ rewards
 
+  /// Lane experience share of a hero: junglers get 30 % rising to 100 % at
+  /// 15:00 (Wild Rift's Smite rule).
+  double _laneXpShare(Player p) =>
+      p.position == MobaPosition.jungle.index ? (0.3 + 0.7 * (time / 900)).clamp(0.3, 1.0) : 1.0;
+
   /// A minion or a structure dies ([killer] = the hero who landed the last
   /// hit, if any).
   void _mobaKill(Monster m, Player? killer) {
     monsters.remove(m);
-    final minute = math.max(0.0, time) / 60;
     if (m.def.isMinion) {
       events.add(GameEvent(EventType.monsterKilled, a: m.id & 0x7FFF, b: killer?.id ?? -1, x: m.x, y: m.y, extra: m.def.index));
-      if (killer != null) {
-        final gold = (m.def.gold + MobaConfig.minionGoldPerMinute * minute * (m.def == Monsters.minionSiege ? 3 : 1))
-            .roundToDouble();
-        killer
-          ..gold += gold
-          ..cs += 1;
-        events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: gold, extra: 0));
-      }
-      // Experience to the nearby enemy heroes, split.
       final near = [
         for (final p in players)
           if (p.active && p.team != m.team && dist2(p.x, p.y, m.x, m.y) < sqr(MobaConfig.xpRange)) p
       ];
+      // Gold: the last hitter takes it all, the others around a share.
+      for (final p in near) {
+        final share = p == killer ? 1.0 : MobaConfig.nearbyMinionGold * _laneXpShare(p);
+        final gold = (m.def.gold * share).roundToDouble();
+        if (gold <= 0) continue;
+        p.gold += gold;
+        if (p == killer) {
+          events.add(GameEvent(EventType.goldGain, a: p.id, x: m.x, y: m.y, value: gold, extra: 0));
+        }
+      }
+      if (killer != null) {
+        killer.cs++;
+        if (!near.contains(killer)) {
+          killer.gold += m.def.gold;
+          events.add(GameEvent(EventType.goldGain, a: killer.id, x: m.x, y: m.y, value: m.def.gold, extra: 0));
+        }
+      }
+      // Experience to the nearby enemy heroes, split; a lone solo laner
+      // gets more until 7:00.
       if (near.isNotEmpty) {
-        final each = m.def.xp * MobaConfig.xpShare(near.length) / near.length;
+        var each = m.def.xp * MobaConfig.xpShare(near.length) / near.length;
+        if (near.length == 1 && m.lane == 0 && time < 420) each *= 1.3;
         for (final p in near) {
-          p.xp += each;
+          p.xp += each * _laneXpShare(p);
         }
       }
       return;
     }
     // Structure.
+    final st = _moba;
     final spot = map.towers[m.tower];
-    _moba.down[spot.id] = true;
-    _moba.towers[spot.id] = null;
+    st.down[spot.id] = true;
+    st.towers[spot.id] = null;
     events.add(GameEvent(EventType.structureDown,
         a: spot.id, b: killer?.id ?? -1, x: m.x, y: m.y, extra: spot.team, value: spot.kind.index.toDouble()));
-    if (spot.kind == TowerKind.inhibitor) _moba.inhibTimer[spot.id] = MobaConfig.inhibitorRespawn;
-    // Gold: the heroes around share the local gold, the whole team gets the
-    // global part.
-    final local = m.def.gold;
-    final near = [
-      for (final p in players)
-        if (p.alive && p.team != spot.team && dist2(p.x, p.y, m.x, m.y) < sqr(MobaConfig.xpRange)) p
-    ];
-    for (final p in near) {
-      p.gold += (local / near.length).roundToDouble();
+    if (spot.kind == TowerKind.inhibTurret) {
+      st
+        ..respawn[spot.id] = MobaConfig.baseTurretRespawn(time)
+        ..disarmed[spot.id] = false;
     }
-    for (final p in players) {
-      if (p.team != spot.team) p.gold += MobaConfig.structureGlobalGold(spot.kind);
+    if (spot.isTurret) {
+      // The last plate, the first turret bonus, then a little for everyone.
+      if (st.plates[spot.id] > 0) _shareLocalGold(m, MobaConfig.plateGold(spot.kind, time));
+      st.plates[spot.id] = 0;
+      if (!st.firstTurret) {
+        st.firstTurret = true;
+        _shareLocalGold(m, MobaConfig.firstTurretGold);
+      }
+      for (final p in players) {
+        if (p.team != spot.team) p.gold += MobaConfig.turretGlobalGold(spot.kind);
+      }
     }
     if (spot.kind == TowerKind.nexus) {
       ended = true;

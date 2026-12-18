@@ -23,6 +23,7 @@ part 'world_bases.dart';
 part 'world_heroes.dart';
 part 'world_jungle.dart';
 part 'world_moba.dart';
+part 'world_moba_epic.dart';
 part 'world_props.dart';
 
 /// Authoritative simulation of a match. Deterministic for a given seed and
@@ -152,10 +153,17 @@ class World implements CastSink {
   /// 5v5 arena (lanes, minions, structures) instead of a battle royale.
   bool get moba => map.isMoba;
   final _MobaState _moba = _MobaState();
+  final _MobaEpics _epics = _MobaEpics();
 
-  /// 5v5: is this structure spot destroyed? / its inhibitor respawn timer.
+  /// 5v5: is this structure spot destroyed? / base turret respawn timer /
+  /// plates left / waves sent / nexus shield left (0..1).
   bool towerDown(int spot) => _moba.down.length > spot && _moba.down[spot];
-  double inhibitorTimer(int spot) => _moba.inhibTimer.length > spot ? _moba.inhibTimer[spot] : 0;
+  double baseTurretRespawn(int spot) => _moba.respawn.length > spot ? _moba.respawn[spot] : 0;
+  bool towerDisarmed(Monster m) => m.tower >= 0 && _moba.disarmed.length > m.tower && _moba.disarmed[m.tower];
+  int platesLeft(int spot) => _moba.plates.length > spot ? _moba.plates[spot] : 0;
+  int get wavesSent => _moba.waves;
+  double nexusShieldLeft(int team, double maxHp) =>
+      math.max(0.0, maxHp * MobaConfig.nexusShield(time) - _moba.shieldUsed[team]) / maxHp;
 
   /// 5v5: what a team's minions and structures see (x, y, radius triples).
   List<double> mobaEyes(int team) => this._mobaEyes(team);
@@ -200,6 +208,11 @@ class World implements CastSink {
         x: px,
         y: py,
         isBot: isBot);
+    if (moba) {
+      p
+        ..useRules(Levels.moba)
+        ..gold = MobaConfig.startGold;
+    }
     p.aim = math.atan2(map.centerY - py, map.centerX - px);
     players.add(p);
     _byId[id] = p;
@@ -237,6 +250,7 @@ class World implements CastSink {
     if (code < 0) {
       final slot = -code - 1;
       if (slot >= ShopItems.slots || p.inv[slot] < 0) return;
+      if (moba && p.alive && !inOwnBase(p)) return;
       final d = ShopItems.byIndex(p.inv[slot]);
       p.inv[slot] = -1;
       p.gold += (d.total * ShopItems.sellRefund).roundToDouble();
@@ -247,6 +261,8 @@ class World implements CastSink {
       return;
     }
     if (p.alive && p.combatTimer > 0 && !inOwnBase(p)) return;
+    // 5v5: the shop is at the fountain (or while dead), as on Wild Rift.
+    if (moba && p.alive && !inOwnBase(p)) return;
     // No consumables in the shop any more.
     if (code == ShopItems.buyHeal || code == ShopItems.buyShield) return;
     final i = code - 1;
@@ -2075,7 +2091,12 @@ class World implements CastSink {
     if (src == null) {
       // No source: the zone (pure), a monster (-3, physical), or a burn
       // whose caster left (magic).
-      return spellIdx == -1 ? DamageType.pure : (spellIdx == -3 ? DamageType.physical : DamageType.magic);
+      // 5v5 minions (-7) and turrets (-8) hit physical; -9 elder burn: pure.
+      return switch (spellIdx) {
+        -1 || -9 => DamageType.pure,
+        -3 || -7 || -8 => DamageType.physical,
+        _ => DamageType.magic,
+      };
     }
     if (basicHit) return DamageType.physical;
     if (spellIdx >= 0) return Heroes.typeOf(Spells.byIndex(spellIdx));
@@ -2092,7 +2113,10 @@ class World implements CastSink {
     // Inside its own base (MOBA phase) a hero is out of the enemies' reach.
     if (src != null && src != t && inOwnBase(t)) return 0;
     // 5v5: minions and turrets around answer the call for help.
-    if (moba && src != null && src.team != t.team) _moba.heroAggro[src.id] = time;
+    if (moba && src != null && src.team != t.team) {
+      _moba.heroAggro[src.id] = time;
+      if (!passive) this._mobaOnHeroHit(src, t);
+    }
     if (t.channel == Channel.recall) t.channel = Channel.none;
     var amt = src != null ? amount * GameConfig.heroDamageScale : amount;
     if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
@@ -2208,6 +2232,8 @@ class World implements CastSink {
         var r = type == DamageType.physical ? t.armor : t.mr;
         if (src == null) {
           if (spellIdx == -3) amt *= GameConfig.monsterDamageVsArmor;
+          // 5v5 turrets ignore half the armor (Wild Rift).
+          if (spellIdx == -8) r *= 0.5;
         } else if (type == DamageType.physical) {
           r = r * (1 - src.items.armorPen) - src.items.lethality;
         } else {
@@ -2402,6 +2428,7 @@ class World implements CastSink {
     final comesBack = respawnAllowed && !ended;
     t.streak = 0;
     t.deathStreak++;
+    t.deaths++;
     var firstBlood = false;
     t.alive = false;
     t.downed = false;
@@ -2442,14 +2469,21 @@ class World implements CastSink {
       }
       xp *= form;
       gold *= form;
+      if (moba) {
+        // Wild Rift: 300 g (more for a rampaging victim, less for one who
+        // keeps dying), experience by the victim's level.
+        gold = MobaConfig.killGold(victimStreak, victimDeaths);
+        xp = MobaConfig.killXp(t.level);
+        if (t.lastKillerId == killer.id && time - t.lastKilledAt < GameConfig.repeatKillWindow) gold *= 0.5;
+      }
       t.lastKillerId = killer.id;
       t.lastKilledAt = time;
       // First blood pays extra (pushes early fights).
       if (!firstBloodDone) {
         firstBloodDone = true;
         firstBlood = true;
-        xp += GameConfig.firstBloodXp;
-        gold += GameConfig.firstBloodGold;
+        xp += moba ? 0 : GameConfig.firstBloodXp;
+        gold += moba ? MobaConfig.firstBloodGold : GameConfig.firstBloodGold;
       }
       // Final death: part of the victim's unspent gold.
       if (!comesBack) {
@@ -2462,7 +2496,20 @@ class World implements CastSink {
         killer.trophyPower = math.min(killer.items.trophyStacks, killer.trophyPower + 0.03);
       }
       gold = gold.roundToDouble();
-      _grantGold(killer, gold, share: GameConfig.assistGoldShare);
+      if (moba) {
+        // Assisters split half the value (35 % for a lone one).
+        final helpers = [
+          for (final o in players)
+            if (o != killer && o.team == killer.team && o.active && dist2(o.x, o.y, t.x, t.y) < sqr(GameConfig.assistRange)) o
+        ];
+        killer.gold += gold;
+        for (final o in helpers) {
+          o.gold += (gold * MobaConfig.assistPool(helpers.length) / helpers.length).roundToDouble();
+          o.assists++;
+        }
+      } else {
+        _grantGold(killer, gold, share: GameConfig.assistGoldShare);
+      }
       events.add(GameEvent(EventType.goldGain, a: killer.id, x: t.x, y: t.y, value: gold, extra: 1));
       if (!comesBack) _heal(killer, killer.maxHp * GameConfig.killHeal);
       // "Écho de mort": the killer is revealed to every other team.

@@ -1,8 +1,10 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../data/heroes.dart';
 import '../data/monsters.dart';
 import '../data/props.dart';
+import '../data/shop.dart';
 import '../data/spells.dart';
 import '../sim/entities.dart';
 import '../sim/events.dart';
@@ -170,6 +172,24 @@ class PlayerView {
   }
 }
 
+/// 5v5 scoreboard line.
+class MobaScore {
+  final int id, kills, deaths, assists, cs, level, position, respawn, drakes;
+  final List<int> inv;
+  const MobaScore({
+    required this.id,
+    required this.kills,
+    required this.deaths,
+    required this.assists,
+    required this.cs,
+    required this.level,
+    required this.position,
+    required this.respawn,
+    required this.drakes,
+    required this.inv,
+  });
+}
+
 class ProjectileView {
   int id = 0;
   int spell = 0;
@@ -228,8 +248,10 @@ class MonsterView {
   /// Bit 0 returning, 1 attack wind-up, 2 special wind-up.
   int flags = 0;
 
-  /// 5v5: owning team of a minion / structure (-1 neutral).
+  /// 5v5: owning team of a minion / structure (-1 neutral); a respawned
+  /// base turret that cannot shoot.
   int team = -1;
+  bool disarmed = false;
   double windup = 0;
   double specialWindup = 0;
   double specialX = 0;
@@ -248,6 +270,7 @@ class MonsterView {
     id = o.id;
     type = o.type;
     team = o.team;
+    disarmed = o.disarmed;
     x = o.x;
     y = o.y;
     aim = o.aim;
@@ -343,6 +366,18 @@ class Snapshot {
   final List<DecoyView> decoys = [];
   final List<MonsterView> monsters = [];
 
+  /// 5v5: lane units (minions, structures). On partial ticks
+  /// ([unitsFull] false) only those near the recipient are sent: keep the
+  /// far ones from the last full tick. Scoreboard, plates left and base
+  /// turret respawns per tower spot, nexus shields: full ticks only.
+  bool moba = false;
+  bool unitsFull = true;
+  final List<MonsterView> units = [];
+  List<MobaScore>? scores;
+  List<int> plates = const [];
+  List<int> baseRespawn = const [];
+  List<double> nexusShield = const [0, 0];
+
   /// Seconds before each camp respawns (0 = alive).
   List<int> campTimers = const [];
 
@@ -372,6 +407,11 @@ class Snapshot {
 
 /// Builds and parses snapshots.
 class SnapshotCodec {
+  /// 5v5: lane units farther than [unitNear] from the recipient are sent
+  /// one tick in [unitFullEvery].
+  static const int unitFullEvery = 6;
+  static const double unitNear = 1900;
+
   /// Encodes what [perspective]'s team sees of [w].
   static Uint8List encode(World w, Player perspective, int ackSeq,
       {required int recipientId}) {
@@ -481,12 +521,21 @@ class SnapshotCodec {
         ..f32(d.remaining);
     }
 
-    // monsters (epics always known: they are global objectives)
-    final mons = [
-      for (final m in w.monsters)
-        if (m.def.epic || m.def.isStructure || Vision.pointVisibleE(viewers, eyes, m.x, m.y, m.def.radius)) m
-    ];
-    out.u8(mons.length);
+    // monsters (epics always known: they are global objectives). 5v5 lane
+    // units (minions, structures) go compact; the far ones only on full
+    // ticks (5 a second: enough for the minimap).
+    final fullUnits = !w.moba || w.tick % unitFullEvery == 0;
+    final mons = <Monster>[];
+    final units = <Monster>[];
+    for (final m in w.monsters) {
+      if (!(m.def.epic || m.def.isStructure || Vision.pointVisibleE(viewers, eyes, m.x, m.y, m.def.radius))) continue;
+      if (!w.moba || !(m.def.isMinion || m.def.isStructure)) {
+        mons.add(m);
+      } else if (fullUnits || dist2(m.x, m.y, perspective.x, perspective.y) < unitNear * unitNear) {
+        units.add(m);
+      }
+    }
+    out.u16(mons.length);
     for (final m in mons) {
       final f = (m.returning ? 1 : 0) | (m.windup > 0 ? 2 : 0) | (m.specialWindup > 0 ? 4 : 0) | (m.tier.clamp(0, 3) << 3);
       out
@@ -507,6 +556,52 @@ class SnapshotCodec {
           ..f32(m.specialWindup)
           ..f32(m.specialX)
           ..f32(m.specialY);
+      }
+    }
+    out.boolean(w.moba);
+    if (w.moba) {
+      out
+        ..boolean(fullUnits)
+        ..u16(units.length);
+      for (final m in units) {
+        out
+          ..u32(m.id)
+          ..u8(Monsters.all.indexOf(m.def))
+          ..u16((m.x * 4).round().clamp(0, 65535))
+          ..u16((m.y * 4).round().clamp(0, 65535))
+          ..u8(((m.aim % tau) / tau * 256).floor() & 255)
+          ..u16(math.max(0, m.hp).round().clamp(0, 65535))
+          ..u16(m.maxHp.round().clamp(1, 65535))
+          ..u8((m.team & 1) | (m.windup > 0 ? 2 : 0) | (m.hitFlash > 0.4 ? 4 : 0) | (w.towerDisarmed(m) ? 8 : 0))
+          ..i8(m.target.clamp(-1, 127));
+      }
+      // Scoreboard and plates, 5 a second.
+      if (fullUnits) {
+        out.u8(w.players.length);
+        for (final p in w.players) {
+          out
+            ..u8(p.id)
+            ..u8(p.kills.clamp(0, 255))
+            ..u8(p.deaths.clamp(0, 255))
+            ..u8(p.assists.clamp(0, 255))
+            ..u16(p.cs.clamp(0, 65535))
+            ..u8(p.level)
+            ..i8(p.position)
+            ..u8(p.alive ? 0 : p.respawnTimer.ceil().clamp(0, 255))
+            ..u8(p.mobaDrakes);
+          for (final i in p.inv) {
+            out.i8(i);
+          }
+        }
+        out.u8(w.map.towers.length);
+        for (final t in w.map.towers) {
+          out
+            ..u8(w.platesLeft(t.id))
+            ..u16(w.baseTurretRespawn(t.id).ceil().clamp(0, 65535));
+        }
+        out
+          ..f32(w.nexusShieldLeft(0, Monsters.nexus.hp))
+          ..f32(w.nexusShieldLeft(1, Monsters.nexus.hp));
       }
     }
     out.u8(w.campTimers.length);
@@ -891,7 +986,14 @@ class SnapshotCodec {
     for (final i in p.inv) {
       o.i8(i);
     }
-    o.u8(p.drakeTier);
+    o
+      ..u8(p.drakeTier)
+      ..u16(p.cs.clamp(0, 65535))
+      ..i8(p.position)
+      ..u8(p.mobaDrakes)
+      ..u8(p.rules == Levels.moba ? 1 : 0)
+      ..u16(p.deaths.clamp(0, 65535))
+      ..u16(p.assists.clamp(0, 65535));
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -1021,6 +1123,15 @@ class SnapshotCodec {
     }
     p.refreshItems();
     p.drakeTier = r.u8();
+    p
+      ..cs = r.u16()
+      ..position = r.i8()
+      ..mobaDrakes = r.u8();
+    final rules = r.u8() == 1 ? Levels.moba : Levels.br;
+    if (p.rules != rules) p.rules = rules;
+    p
+      ..deaths = r.u16()
+      ..assists = r.u16();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the
@@ -1100,7 +1211,7 @@ class SnapshotCodec {
         ..aug = r.u8()
         ..remaining = r.f32());
     }
-    final nm = r.u8();
+    final nm = r.u16();
     for (var i = 0; i < nm; i++) {
       final m = MonsterView()
         ..id = r.u32()
@@ -1122,6 +1233,56 @@ class SnapshotCodec {
           ..specialY = r.f32();
       }
       s.monsters.add(m);
+    }
+    if (r.boolean()) {
+      s
+        ..moba = true
+        ..unitsFull = r.boolean();
+      final nu = r.u16();
+      for (var i = 0; i < nu; i++) {
+        final u = MonsterView()
+          ..id = r.u32()
+          ..type = r.u8()
+          ..x = r.u16() / 4
+          ..y = r.u16() / 4
+          ..aim = r.u8() / 256 * tau
+          ..hp = r.u16().toDouble()
+          ..maxHp = r.u16().toDouble();
+        final f = r.u8();
+        u
+          ..team = f & 1
+          ..flags = f & 2
+          ..hitFlash = f & 4 != 0 ? 1 : 0
+          ..disarmed = f & 8 != 0
+          ..target = r.i8();
+        s.units.add(u);
+      }
+      if (s.unitsFull) {
+        final n = r.u8();
+        s.scores = [
+          for (var i = 0; i < n; i++)
+            MobaScore(
+              id: r.u8(),
+              kills: r.u8(),
+              deaths: r.u8(),
+              assists: r.u8(),
+              cs: r.u16(),
+              level: r.u8(),
+              position: r.i8(),
+              respawn: r.u8(),
+              drakes: r.u8(),
+              inv: [for (var k = 0; k < ShopItems.slots; k++) r.i8()],
+            )
+        ];
+        final nt = r.u8();
+        s.plates = [];
+        s.baseRespawn = [];
+        for (var i = 0; i < nt; i++) {
+          s.plates.add(r.u8());
+          s.baseRespawn.add(r.u16());
+        }
+        s.nexusShield = [r.f32(), r.f32()];
+      }
     }
     final ncamp = r.u8();
     s.campTimers = [for (var i = 0; i < ncamp; i++) r.u8()];

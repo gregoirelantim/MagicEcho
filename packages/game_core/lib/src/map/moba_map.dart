@@ -163,14 +163,6 @@ class MobaMapGenerator {
     _towers
       ..add(TowerSpot(_towers.length, 0, -1, TowerKind.nexus, nx, ny))
       ..add(TowerSpot(_towers.length, 1, -1, TowerKind.nexus, ny, nx));
-    for (final a in const [-0.55, 0.55]) {
-      final d = _s(MobaConfig.nexusTurretGap);
-      final ang = math.atan2(-1, 1) + a; // toward the enemy, spread
-      final x = nx + math.cos(ang) * d, y = ny + math.sin(ang) * d;
-      _towers
-        ..add(TowerSpot(_towers.length, 0, -1, TowerKind.nexusTurret, x, y))
-        ..add(TowerSpot(_towers.length, 1, -1, TowerKind.nexusTurret, y, x));
-    }
 
     // ---- brushes: along the lanes and in the river (mirrored)
     const bushSpots = <(double, double)>[

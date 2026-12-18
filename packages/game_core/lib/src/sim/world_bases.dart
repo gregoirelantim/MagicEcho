@@ -98,7 +98,9 @@ extension _Bases on World {
     p
       ..channel = Channel.recall
       ..channelTime = 0
-      ..channelTotal = GameConfig.recallTime
+      ..channelTotal = moba
+          ? MobaConfig.recallTime * (p.epicBuff[0] > 0 ? 0.5 : 1) // colossus: empowered recall
+          : GameConfig.recallTime
       ..channelRef = p.team;
   }
 
