@@ -53,6 +53,13 @@ class MatchController extends ChangeNotifier {
   final ValueNotifier<MatchEndMsg?> end = ValueNotifier(null);
   final ValueNotifier<bool> disconnected = ValueNotifier(false);
 
+  /// 5v5 basic attack target filter (Wild Rift buttons): 0 all (heroes
+  /// first), 1 minions and monsters (lowest health first), 2 structures.
+  int attackFilter = 0;
+
+  /// 5v5: the scoreboard is open.
+  final ValueNotifier<bool> scoreboard = ValueNotifier(false);
+
   double time = 0;
 
   /// When the current unspent skill point appeared (-1: none).
@@ -444,7 +451,7 @@ class MatchController extends ChangeNotifier {
       _lockLost = 0;
     }
     final attackOnTop = att != null && identical(top, att);
-    autoTargetId = attackOnTop && !att.dragging && sel == null ? (_target(_reachFor(0) + 30)?.id ?? -1) : -1;
+    autoTargetId = attackOnTop && !att.dragging && sel == null ? (_target(_reachFor(0) + 30, filter: attackFilter)?.id ?? -1) : -1;
 
     // The newest held button owns the aim (manual when dragged).
     if (top != null && top.dragging && !top.cancelHover && !(attackOnTop && sel != null)) {
@@ -478,7 +485,7 @@ class MatchController extends ChangeNotifier {
     var walking = false;
     if (attackOnTop && !picking && !att.dragging && !basic.chargeable && stickIdle && me.windupSlot != 0) {
       final acq = spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100);
-      final t = sel ?? _target(acq);
+      final t = sel ?? _target(acq, filter: attackFilter);
       if (t != null) {
         final dx = t.x - session.selfX, dy = t.y - session.selfY;
         final d = math.sqrt(dx * dx + dy * dy);
@@ -539,7 +546,7 @@ class MatchController extends ChangeNotifier {
         // Quick tap: hit what is in reach, else walk to the target.
         final a = _basicAim(basic, null);
         if (a == null) {
-          final t = _target(spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100));
+          final t = _target(spellRange(basic) + (basic.kind == SpellKind.melee ? 180 : 100), filter: attackFilter);
           if (t != null) {
             _chaseId = t.id;
             _chaseUntil = time + 2.5;
@@ -832,11 +839,11 @@ class MatchController extends ChangeNotifier {
     bool inReach(_Target t) => dist(mx, my, t.x, t.y) <= range + t.radius + pad;
     if (sel != null) return inReach(sel) ? _aimAt(0, sel) : null;
     _Target? foe;
-    final best = _target(_reachFor(0) + 30);
+    final best = _target(_reachFor(0) + 30, filter: attackFilter);
     if (best != null && inReach(best)) {
       foe = best;
     } else {
-      final near = _target(range + pad + 30);
+      final near = _target(range + pad + 30, filter: attackFilter);
       if (near != null && inReach(near)) foe = near;
     }
     // Heroes first; between a monster and a map prop, the closer one.
@@ -900,18 +907,29 @@ class MatchController extends ChangeNotifier {
   }
 
   /// Best target within [reach] (see [_autoAim]).
-  _Target? _target(double reach, {bool heroesOnly = false}) {
+  _Target? _target(double reach, {bool heroesOnly = false, int filter = 0}) {
     final mx = session.selfX, my = session.selfY;
-    final locked = _byId(lockedId);
+    final locked = filter == 0 ? _byId(lockedId) : null;
     if (locked != null && dist(mx, my, locked.x, locked.y) <= reach * 1.25) return locked;
     _Target? best;
     var bestScore = double.infinity;
     for (final t in _enemies(heroesOnly: heroesOnly)) {
+      if (filter == 1 && (!t.monster || t.structure)) continue;
+      if (filter == 2 && !t.structure) continue;
       final d = dist(mx, my, t.x, t.y);
-      if (d > reach) continue;
-      // Heroes first, then downed heroes, then monsters; within a tier,
-      // one in clear line of fire before one behind a wall.
-      final tier = t.monster ? 2e6 : (t.downed ? 1e6 : 0.0);
+      if (d > reach + (t.structure ? t.radius : 0)) continue;
+      if (filter == 1) {
+        // Last hits: the weakest minion in reach.
+        final score = t.hp + (_lineBlocked(mx, my, t.x, t.y, t.radius) ? 1e5 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = t;
+        }
+        continue;
+      }
+      // Heroes first, then downed heroes, then monsters, then structures;
+      // within a tier, one in clear line of fire before one behind a wall.
+      final tier = t.structure ? 3e6 : (t.monster ? 2e6 : (t.downed ? 1e6 : 0.0));
       final score = tier +
           (_lineBlocked(mx, my, t.x, t.y, t.radius) ? 600 : 0) +
           switch (Settings.targetPriority) {
@@ -967,7 +985,9 @@ class MatchController extends ChangeNotifier {
     final all = [
       ...heroes,
       for (final m in session.monsters)
-        _Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0, monster: true, radius: m.def.radius),
+        if (m.team != myTeam)
+          _Target(m.id + monsterTag, m.x, m.y, m.hp, m.maxHp, 0, 0, 0,
+              monster: true, radius: m.def.radius, structure: m.def.isStructure),
     ];
     _heroCache = heroes;
     _enemyCache = all;
@@ -1025,7 +1045,9 @@ class MatchController extends ChangeNotifier {
     if (top == null || top.dragging) return null;
     final s = spellFor(top.slot);
     if (s.kind == SpellKind.heal || s.kind == SpellKind.dash || s.aim == AimShape.self) return null;
-    final t = top.slot == 0 && selectingId >= 0 ? _byId(selectingId) : _target(_aimReach(top.slot));
+    final t = top.slot == 0 && selectingId >= 0
+        ? _byId(selectingId)
+        : _target(_aimReach(top.slot), filter: top.slot == 0 ? attackFilter : 0);
     if (t == null) return null;
     final (ax, ay) = _aimAt(top.slot, t);
     return (t.x, t.y, session.selfX + ax, session.selfY + ay);
@@ -1543,7 +1565,7 @@ String damageSourceName(int spell) => switch (spell) {
 class _Target {
   final int id;
   final double x, y, hp, maxHp, moveX, moveY, speed, radius;
-  final bool monster, downed;
+  final bool monster, downed, structure;
   _Target(this.id, this.x, this.y, this.hp, this.maxHp, this.moveX, this.moveY, this.speed,
-      {required this.monster, this.downed = false, this.radius = 26});
+      {required this.monster, this.downed = false, this.radius = 26, this.structure = false});
 }

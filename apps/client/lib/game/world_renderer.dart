@@ -13,6 +13,7 @@ import 'art/base_art.dart';
 import 'art/env_art.dart';
 import 'art/hero_art.dart';
 import 'art/hero_looks.dart';
+import 'art/moba_art.dart';
 import 'art/monster_art.dart';
 import 'art/prop_art.dart';
 import 'art/vfx.dart';
@@ -289,6 +290,7 @@ class WorldRenderer implements EventListener, CastSink {
 
   /// Base effects: fountain bolts, barrier ripples, recall flashes.
   final List<_BaseFx> _baseFx = [];
+  final List<_UnitShot> _unitShots = [];
 
   /// Tests: fountain bolts on screen.
   int get debugBaseFx => _baseFx.where((f) => f.kind == 0).length;
@@ -341,6 +343,11 @@ class WorldRenderer implements EventListener, CastSink {
       f.age += rdt;
       if (f.age >= f.dur) _baseFx.removeAt(i);
     }
+    for (var i = _unitShots.length - 1; i >= 0; i--) {
+      final f = _unitShots[i];
+      f.age += rdt;
+      if (f.age >= f.dur) _unitShots.removeAt(i);
+    }
     if (_hurt > 0) _hurt = math.max(0, _hurt - dt * 1.8);
     for (var i = _texts.length - 1; i >= 0; i--) {
       final t = _texts[i];
@@ -367,7 +374,7 @@ class WorldRenderer implements EventListener, CastSink {
         ..y = m.y;
       if (tr.flash > 0) tr.flash = math.max(0, tr.flash - dt * 5);
     }
-    if (_monTracks.length > 80) {
+    if (_monTracks.length > 220) {
       final live = {for (final m in s.monsters) m.id};
       _monTracks.removeWhere((k, _) => !live.contains(k));
     }
@@ -678,6 +685,7 @@ class WorldRenderer implements EventListener, CastSink {
       BaseArt.drakePit(canvas, lr.x, lr.y, time, up: dk != null, tier: dk?.tier ?? 1);
     }
     vfx.renderGround(canvas);
+    if (s.latest?.moba ?? false) _drawTurretRanges(canvas);
 
     // Ground areas (telegraphs, trails, heals).
     for (final a in snap.areas) {
@@ -808,15 +816,23 @@ class WorldRenderer implements EventListener, CastSink {
     for (final m in s.monsters) {
       if (m.charging) _drawMonsterTelegraph(canvas, m);
     }
-    // Jungle monsters.
+    // 5v5: fallen turrets.
+    final snapNow = s.latest;
+    if (snapNow != null && snapNow.moba) _drawRubble(canvas, cull);
+    // Jungle monsters, lane units and structures.
     for (final m in s.monsters) {
-      if (!cull.inflate(m.def.radius * 2).contains(Offset(m.x, m.y))) continue;
+      if (!cull.inflate(m.def.radius * 2 + (m.def.isStructure ? 180 : 0)).contains(Offset(m.x, m.y))) continue;
       final tr = _monTracks[m.id];
       final atk = m.attacking ? clampD(1 - m.windup / 0.5, 0, 1) : (m.charging ? 0.8 : 0.0);
+      if (m.team >= 0 || m.def.isStructure || m.def.isMinion || m.def == Monsters.ruinRam) {
+        _drawUnit(canvas, m, tr, atk);
+        continue;
+      }
+      final (artType, artK) = _monsterArt(m.def);
       canvas.save();
       canvas.translate(m.x, m.y);
-      canvas.scale(kMonsterArtScale);
-      MonsterArt.paint(canvas, m.type, 0, 0, m.aim, time,
+      canvas.scale(kMonsterArtScale * artK);
+      MonsterArt.paint(canvas, artType, 0, 0, m.aim, time,
           walk: tr?.walk ?? 0,
           move: tr?.move ?? 0,
           attack: atk,
@@ -892,6 +908,14 @@ class WorldRenderer implements EventListener, CastSink {
         if (o != null) HeroVfx.hookChain(canvas, o.x, o.y, p.x, p.y, time);
       }
       VfxArt.drawProjectile(canvas, p.spell, p.x, p.y, math.atan2(p.dirY, p.dirX), time);
+    }
+    for (final f in _unitShots) {
+      final t = clampD(f.age / f.dur, 0, 1);
+      if (f.turret) {
+        MobaArt.turretShot(canvas, f.x1, f.y1, f.x2, f.y2, f.rgb, t);
+      } else {
+        MobaArt.minionShot(canvas, f.x1, f.y1, f.x2, f.y2, f.rgb, t);
+      }
     }
     _lastShots
       ..clear()
@@ -1012,7 +1036,7 @@ class WorldRenderer implements EventListener, CastSink {
     }
 
     _mk(13);
-    _drawZone(canvas, view);
+    if (!(s.latest?.moba ?? false)) _drawZone(canvas, view);
     _drawFog(canvas, view);
     _mk(14);
     if (Settings.captures && _rangeRing) {
@@ -1501,6 +1525,10 @@ class WorldRenderer implements EventListener, CastSink {
   /// when targeted or fighting me.
   void _drawMonsterBar(Canvas canvas, MonsterView m) {
     final def = m.def;
+    if (m.team >= 0 || def.isStructure || def.isMinion) {
+      _drawUnitBar(canvas, m);
+      return;
+    }
     final epic = def.epic;
     final tagged = m.id + MatchController.monsterTag;
     final focus = m.target == c.myId || c.lockedId == tagged || c.autoTargetId == tagged;
@@ -2242,6 +2270,163 @@ class WorldRenderer implements EventListener, CastSink {
     }
   }
 
+
+  // ---------------------------------------------------------------- 5v5
+
+  /// Jungle art per monster kind: (MonsterArt type, scale).
+  static final Map<int, (int, double)> _artOf = {};
+  static (int, double) _monsterArt(MonsterDef d) {
+    final i = Monsters.all.indexOf(d);
+    if (i >= 0 && i <= 5) return (i, 1);
+    return _artOf[i] ??= () {
+      final t = d == Monsters.tideSpirit || d == Monsters.shardling
+          ? 3
+          : d == Monsters.stilt || d == Monsters.duskWolf
+              ? 0
+              : d == Monsters.stiltMother || d == Monsters.duskAlpha
+                  ? 1
+                  : d == Monsters.riftColossus
+                      ? 4
+                      : d.epic
+                          ? 5
+                          : 2;
+      return (t, d.radius / MonsterArt.radius[t]);
+    }();
+  }
+
+  int _teamRgb(int team) => team < 0 ? 0xB08CFF : (team == c.myTeam ? BaseArt.ownRgb : _enemyRgb);
+
+  /// A lane minion, a structure or a ram.
+  void _drawUnit(Canvas canvas, MonsterView m, _Track? tr, double atk) {
+    final def = m.def;
+    final rgb = _teamRgb(m.team);
+    final hit = math.max(m.hitFlash, tr?.flash ?? 0);
+    final frac = clampD(m.hp / m.maxHp, 0, 1);
+    if (def == Monsters.nexus) {
+      final snap = s.latest;
+      final sh = snap == null || m.team < 0 || m.team >= snap.nexusShield.length ? 0.0 : snap.nexusShield[m.team];
+      MobaArt.nexus(canvas, m.x, m.y, rgb, time, hp: frac, shield: clampD(sh / (def.hp * 0.5), 0, 1), hit: hit);
+      return;
+    }
+    if (def.isStructure) {
+      MobaArt.turret(canvas, m.x, m.y, rgb, time, hp: frac, disarmed: m.disarmed, hit: hit, shooting: m.target >= 0);
+      return;
+    }
+    final kind = def == Monsters.minionCaster
+        ? 1
+        : def == Monsters.minionSiege
+            ? 2
+            : def == Monsters.minionSuper
+                ? 3
+                : def == Monsters.allyRam || def == Monsters.ruinRam
+                    ? 4
+                    : 0;
+    MobaArt.minion(canvas, kind, m.x, m.y, m.aim, time, rgb,
+        walk: tr?.walk ?? 0, move: tr?.move ?? 0, attack: atk, hit: hit);
+  }
+
+  /// Rubble where a turret stood (no structure on its spot any more).
+  void _drawRubble(Canvas canvas, Rect cull) {
+    for (final t in s.map.towers) {
+      if (!cull.inflate(120).contains(Offset(t.x, t.y))) continue;
+      var standing = false;
+      for (final m in s.monsters) {
+        if (m.def.isStructure && (m.x - t.x).abs() < 8 && (m.y - t.y).abs() < 8) {
+          standing = true;
+          break;
+        }
+      }
+      if (!standing && t.kind != TowerKind.nexus) MobaArt.rubble(canvas, t.x, t.y, _teamRgb(t.team));
+    }
+  }
+
+  /// Enemy turret reach when I come close (red when it aims at me).
+  void _drawTurretRanges(Canvas canvas) {
+    if (!s.alive) return;
+    for (final m in s.monsters) {
+      if (!m.def.isStructure || m.team < 0 || m.team == c.myTeam || !m.def.attacks || m.disarmed) continue;
+      final r = m.def.range;
+      final d = dist(s.selfX, s.selfY, m.x, m.y);
+      final a = clampD((r + 320 - d) / 240, 0, 1);
+      MobaArt.range(canvas, m.x, m.y, r, _enemyRgb, a, time, onMe: m.target == c.myId);
+    }
+  }
+
+  /// Unit bars: slim team-coloured bars over minions; turrets get a wide one
+  /// split by the plates left, the nexus its shield.
+  void _drawUnitBar(Canvas canvas, MonsterView m) {
+    final def = m.def;
+    final ally = m.team == c.myTeam;
+    final col = m.team < 0 ? const Color(0xFFE0603A) : (ally ? const Color(0xFF5FB8FF) : const Color(0xFFFF5A4E));
+    final frac = clampD(m.hp / m.maxHp, 0, 1);
+    final structure = def.isStructure;
+    final nexus = def == Monsters.nexus;
+    final big = structure || def == Monsters.allyRam || def == Monsters.ruinRam;
+    final w = nexus ? 150.0 : (structure ? 120.0 : (big ? 90.0 : (def == Monsters.minionSuper || def == Monsters.minionSiege ? 50.0 : 40.0)));
+    final h = structure ? 10.0 : 5.0;
+    final x = m.x - w / 2;
+    final y = nexus
+        ? m.y - 230
+        : structure
+            ? m.y - MobaArt.turretTop - 46
+            : m.y - def.radius * 1.2 - 16;
+    _paint.color = const Color(0xCC0B0F14);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), const Radius.circular(3)), _paint);
+    _paint.color = col;
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w * frac, h), const Radius.circular(2)), _paint);
+    final snap = s.latest;
+    if (snap == null || !structure) return;
+    if (nexus) {
+      final sh = m.team >= 0 && m.team < snap.nexusShield.length ? snap.nexusShield[m.team] : 0.0;
+      if (sh > 0) {
+        _paint.color = const Color(0xDDE8F4FF);
+        canvas.drawRect(Rect.fromLTWH(x, y - 4, w * clampD(sh / m.maxHp, 0, 1), 3), _paint);
+      }
+      return;
+    }
+    // plates: 4 segments while they last (outer turrets, first minutes)
+    var spot = -1;
+    for (final t in s.map.towers) {
+      if ((t.x - m.x).abs() < 8 && (t.y - m.y).abs() < 8) spot = t.id;
+    }
+    final plates = spot >= 0 && spot < snap.plates.length ? snap.plates[spot] : 0;
+    if (plates > 0) {
+      _paint.color = const Color(0xCC0B0F14);
+      for (final k in MobaConfig.plateAt) {
+        canvas.drawRect(Rect.fromLTWH(x + w * k - 1, y, 2, h), _paint);
+      }
+      final tp = _label('$plates', 11, const Color(0xFFFFD45C));
+      tp.paint(canvas, Offset(x - tp.width - 4, y + h / 2 - tp.height / 2));
+    }
+    if (m.disarmed) {
+      final left = spot >= 0 && spot < snap.baseRespawn.length ? snap.baseRespawn[spot] : 0;
+      final tp = _label('${left}s', 12, const Color(0xCCF0D7A8));
+      tp.paint(canvas, Offset(m.x - tp.width / 2, y - tp.height - 2));
+    }
+  }
+
+  void _onStructureDown(GameEvent e, MatchController c) {
+    if (e.value <= -2) {
+      // a plate fell
+      vfx.onDeath(e.x, e.y - 40, 0);
+      return;
+    }
+    if (e.value < 0) {
+      vfx.onRevive(e.x, e.y);
+      return;
+    }
+    vfx.onDeath(e.x, e.y - 60, 0);
+    vfx.onScan(e.x, e.y, 260);
+    final near = c.session.alive && dist(c.session.selfX, c.session.selfY, e.x, e.y) < 1400;
+    if (near) vfx.shake = math.max(vfx.shake, 9);
+    final ours = e.extra == c.myTeam;
+    final nexus = e.value.round() == TowerKind.nexus.index;
+    _float(nexus ? 'NEXUS DÉTRUIT' : 'TOURELLE DÉTRUITE', e.x, e.y - 150,
+        ours ? const Color(0xFFFF7A6A) : const Color(0xFF8FD8FF),
+        size: 20, life: 2.2);
+  }
+
   // ---------------------------------------------------------------- zone/fog
 
   /// Nearest and farthest distances from (cx, cy) to [r].
@@ -2325,6 +2510,12 @@ class WorldRenderer implements EventListener, CastSink {
     if (snap != null) {
       for (final r in snap.reveals) {
         srcs.add((r.x, r.y, r.r, false));
+      }
+      if (snap.moba) {
+        for (final m in s.monsters) {
+          if (m.team != c.myTeam) continue;
+          srcs.add((m.x, m.y, m.def.isStructure ? MobaConfig.structureVision : MobaConfig.minionVision, false));
+        }
       }
     }
     final area = view.inflate(60);
@@ -2930,6 +3121,17 @@ class WorldRenderer implements EventListener, CastSink {
         vfx.onCast(Spells.thorn.index, e.x, e.y, math.atan2(e.y2 - e.y, e.x2 - e.x), e.x2, e.y2);
       case EventType.monsterSpecial:
         break;
+      case EventType.mobaShot:
+        var rgb = 0xFFFFFF;
+        for (final m in c.session.monsters) {
+          if ((m.id & 0x7FFF) == e.a) {
+            rgb = m.team == c.myTeam ? BaseArt.ownRgb : _enemyRgb;
+            break;
+          }
+        }
+        _unitShots.add(_UnitShot(e.x, e.y, e.x2, e.y2, math.max(0.05, e.value), rgb, e.extra == 1));
+      case EventType.structureDown:
+        _onStructureDown(e, c);
       case EventType.monsterKilled:
         vfx.onDeath(e.x, e.y, 0);
         if (e.b == my) _float('+XP', e.x, e.y - 24, const Color(0xFFB98CFF), size: 15, life: 1.0);
@@ -3250,6 +3452,14 @@ class WorldRenderer implements EventListener, CastSink {
   void onInteract(Player p) {}
 }
 
+
+class _UnitShot {
+  final double x1, y1, x2, y2, dur;
+  final int rgb;
+  final bool turret;
+  double age = 0;
+  _UnitShot(this.x1, this.y1, this.x2, this.y2, this.dur, this.rgb, this.turret);
+}
 
 class _BaseFx {
   /// 0 fountain bolt, 1 barrier ripple, 2 recall flash.

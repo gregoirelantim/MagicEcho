@@ -6,6 +6,7 @@ import '../data/config.dart';
 import '../data/heroes.dart';
 import '../map/game_map.dart';
 import '../map/map_generator.dart';
+import '../data/moba.dart';
 import '../map/moba_map.dart';
 import '../net/protocol.dart';
 import '../net/snapshot.dart';
@@ -107,6 +108,23 @@ class GameRoom {
   void fillWithBots() {
     while (!full) {
       addBot();
+    }
+    if (mode == GameMode.moba) assignMobaPositions();
+  }
+
+  /// 5v5 without a champion select (offline): each player without a
+  /// position takes a free one, humans first, the hero's best fit first.
+  void assignMobaPositions() {
+    for (var team = 0; team < mode.teamCount; team++) {
+      final squad = world.players.where((p) => p.team == team).toList()
+        ..sort((a, b) => (a.isBot ? 1 : 0).compareTo(b.isBot ? 1 : 0));
+      final free = {for (final p in MobaPosition.values) p.index}..removeAll(squad.map((p) => p.position));
+      for (final p in squad) {
+        if (p.position >= 0 || free.isEmpty) continue;
+        final fit = p.hero.positions.map((x) => x.index).where(free.contains).firstOrNull;
+        p.position = fit ?? free.first;
+        free.remove(p.position);
+      }
     }
   }
 
@@ -262,8 +280,8 @@ class LocalHost {
       final me = w.byId(humanId);
       if (me != null) {
         me
-          ..xp = Levels.thresholds.last
-          ..level = Levels.levelFor(Levels.thresholds.last);
+          ..xp = me.rules.thresholds.last
+          ..level = me.rules.levelFor(me.rules.thresholds.last);
         for (var guard = 0; guard < 40; guard++) {
           var any = false;
           for (final slot in const [3, 1, 2, 5]) {

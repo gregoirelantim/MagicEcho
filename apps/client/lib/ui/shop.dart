@@ -290,6 +290,8 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
 
   bool get _canShop {
     final me = c.me;
+    // 5v5 (Wild Rift): only in the fountain, or while dead.
+    if (c.mode == GameMode.moba) return _respawning(c) || (c.session.alive && c.session.inOwnBase);
     return _respawning(c) || (c.session.alive && !me.downed && (me.combatTimer <= 0 || c.session.inOwnBase));
   }
 
@@ -374,7 +376,8 @@ class _ShopHudState extends State<ShopHud> with SingleTickerProviderStateMixin {
             if (!_canShop && alive)
               Padding(
                 padding: EdgeInsets.only(top: 3 * u),
-                child: Text('EN COMBAT', style: capsStyle(7 * u, color: MagicColors.danger, spacing: 1)),
+                child: Text(c.mode == GameMode.moba ? 'À LA BASE' : 'EN COMBAT',
+                    style: capsStyle(7 * u, color: MagicColors.danger, spacing: 1)),
               ),
           ]),
         ),
@@ -438,7 +441,9 @@ class _ShopPanelState extends State<ShopPanel> {
     final u = (size.height / 400).clamp(0.75, 1.5);
     final me = c.me;
     final build = Settings.buildFor(me.hero.index);
-    final canShop = _respawning(c) || (!me.downed && (me.combatTimer <= 0 || c.session.inOwnBase));
+    final moba = c.mode == GameMode.moba;
+    final canShop = _respawning(c) ||
+        (moba ? c.session.inOwnBase : (!me.downed && (me.combatTimer <= 0 || c.session.inOwnBase)));
     final t = 34 * u;
 
     Widget section(String title, List<Widget> tiles) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -491,7 +496,7 @@ class _ShopPanelState extends State<ShopPanel> {
               Text(goldText(me.gold), style: uiStyle(15 * u, weight: FontWeight.w700, color: MagicColors.goldLight)),
               SizedBox(width: 12 * u),
               if (!canShop)
-                Text('En combat : achat impossible (4 s sans dégâts)',
+                Text(moba ? 'Achat possible à la base ou en attendant la réapparition' : 'En combat : achat impossible (4 s sans dégâts)',
                     style: uiStyle(10.5 * u, color: MagicColors.danger, weight: FontWeight.w600)),
               const Spacer(),
               GestureDetector(

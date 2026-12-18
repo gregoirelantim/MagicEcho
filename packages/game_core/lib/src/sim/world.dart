@@ -382,6 +382,7 @@ class World implements CastSink {
       if (moba) this._updateMoba();
       if (jungleEnabled) this._updateJungle();
       if (map.props.isNotEmpty) this._updateProps();
+      this._updateReveals();
       _updateAreas();
       _updateWalls();
       _updateStatuses();

@@ -696,7 +696,7 @@ class SnapshotCodec {
         ..u16(i)
         ..u8((255 * w.propFuse[i] / Props.crystalFuse).round().clamp(0, 255));
     }
-    final rv = [for (final z in w.reveals) if (z.team == team) z];
+    final rv = [for (final z in w.reveals) if (z.team == team) z].take(255).toList();
     out.u8(rv.length);
     for (final z in rv) {
       out
@@ -993,7 +993,11 @@ class SnapshotCodec {
       ..u8(p.mobaDrakes)
       ..u8(p.rules == Levels.moba ? 1 : 0)
       ..u16(p.deaths.clamp(0, 65535))
-      ..u16(p.assists.clamp(0, 65535));
+      ..u16(p.assists.clamp(0, 65535))
+      ..u8(p.smiteCharges.clamp(0, 255))
+      ..f32(p.smiteRecharge)
+      ..f32(p.smiteCd)
+      ..u8(p.smiteStacks.clamp(0, 255));
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -1131,7 +1135,11 @@ class SnapshotCodec {
     if (p.rules != rules) p.rules = rules;
     p
       ..deaths = r.u16()
-      ..assists = r.u16();
+      ..assists = r.u16()
+      ..smiteCharges = r.u8()
+      ..smiteRecharge = r.f32()
+      ..smiteCd = r.f32()
+      ..smiteStacks = r.u8();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the

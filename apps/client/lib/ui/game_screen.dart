@@ -7,6 +7,7 @@ import '../game/match_controller.dart';
 import '../game/portrait_cache.dart';
 import 'controls.dart';
 import 'hud.dart';
+import 'moba_scoreboard.dart';
 import 'match_stats.dart';
 import 'shop.dart';
 import 'tutorial_overlay.dart';
@@ -190,6 +191,7 @@ class _GameScreenState extends State<GameScreen> {
             ),
           // shop: quick buy, gold, full shop
           RepaintBoundary(child: ShopHud(controller: c)),
+          if (c.mode == GameMode.moba) MobaScoreboard(controller: c),
           // end of match
           ValueListenableBuilder<MatchEndMsg?>(
             valueListenable: c.end,

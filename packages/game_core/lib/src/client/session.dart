@@ -71,7 +71,9 @@ class ClientSession {
   /// MOBA phase: bases (barrier, fountain, recall) work until the cutoff.
   bool get basesOn =>
       basesEnabled &&
-      map.bases.isNotEmpty && (latest?.time ?? 0) < GameConfig.respawnCutoff * start.mode.pace && !ended;
+      map.bases.isNotEmpty &&
+      (start.mode == GameMode.moba || (latest?.time ?? 0) < GameConfig.respawnCutoff * start.mode.pace) &&
+      !ended;
 
   /// Base of team [team] if it is in play, else null.
   BaseSpot? baseOf(int team) =>
@@ -104,6 +106,7 @@ class ClientSession {
   void onSnapshot(Snapshot s) {
     final prev = latest;
     if (prev != null && s.tick <= prev.tick) return;
+    if (s.moba) _mergeUnits(s, prev);
     _buffer.add(s);
     while (_buffer.length > 90) {
       _buffer.removeAt(0);
@@ -168,6 +171,29 @@ class ClientSession {
     }
   }
 
+  /// 5v5: partial ticks carry only the lane units near the recipient; the
+  /// far ones (and the scoreboard) are kept from the previous snapshot. The
+  /// units then join [Snapshot.monsters] for drawing and targeting.
+  void _mergeUnits(Snapshot s, Snapshot? prev) {
+    if (!s.unitsFull && prev != null && prev.moba) {
+      final me = s.player(s.perspective);
+      final px = me?.x ?? predicted.x, py = me?.y ?? predicted.y;
+      final have = {for (final u in s.units) u.id};
+      const near = (SnapshotCodec.unitNear - 60) * (SnapshotCodec.unitNear - 60);
+      for (final u in prev.units) {
+        // A near unit missing from this tick is gone (dead or out of sight).
+        if (have.contains(u.id) || dist2(u.x, u.y, px, py) < near) continue;
+        s.units.add(u);
+      }
+      s
+        ..scores ??= prev.scores
+        ..plates = prev.plates
+        ..baseRespawn = prev.baseRespawn
+        ..nexusShield = prev.nexusShield;
+    }
+    s.monsters.addAll(s.units);
+  }
+
   // ---------------------------------------------------------------- send
 
   /// Stamps, quantises and predicts a new input. Returns it (to be sent).
@@ -221,14 +247,10 @@ class ClientSession {
         ..x += sx * over
         ..y += sy * over;
     }
+    final byId0 = {for (final m in prev.monsters) m.id: m};
+    final byId1 = {for (final m in last.monsters) m.id: m};
     for (final v in monsters) {
-      MonsterView? m0, m1;
-      for (final m in prev.monsters) {
-        if (m.id == v.id) m0 = m;
-      }
-      for (final m in last.monsters) {
-        if (m.id == v.id) m1 = m;
-      }
+      final m0 = byId0[v.id], m1 = byId1[v.id];
       if (m0 == null || m1 == null) continue;
       final sx = (m1.x - m0.x) / span, sy = (m1.y - m0.y) / span;
       if (sx * sx + sy * sy > maxStep * maxStep) continue;
@@ -339,12 +361,17 @@ class ClientSession {
       decoys.add(v);
     }
 
+    final mon0 = s0.monsters.length > 8 ? {for (final m in s0.monsters) m.id: m} : null;
     for (final m1 in s1.monsters) {
       MonsterView? m0;
-      for (final m in s0.monsters) {
-        if (m.id == m1.id) {
-          m0 = m;
-          break;
+      if (mon0 != null) {
+        m0 = mon0[m1.id];
+      } else {
+        for (final m in s0.monsters) {
+          if (m.id == m1.id) {
+            m0 = m;
+            break;
+          }
         }
       }
       final v = MonsterView()..copyFrom(m1);

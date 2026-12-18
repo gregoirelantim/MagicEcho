@@ -82,7 +82,8 @@ class _HudPainter extends CustomPainter {
     final u = (size.height / 400).clamp(0.75, 1.5);
 
     // Training ground: no zone and no survivors count (kills only).
-    final plates = c.training ? 1 : 2;
+    final moba = snap.moba;
+    final plates = moba ? 0 : (c.training ? 1 : 2);
     if (_panels == null || _panelsSize != size || _panelsPlates != plates) {
       _panels?.dispose();
       _panels = _recordPanels(size, u, plates);
@@ -90,13 +91,17 @@ class _HudPainter extends CustomPainter {
       _panelsPlates = plates;
     }
     canvas.drawPicture(_panels!);
-    _counters(canvas, u, snap);
+    if (moba) {
+      _mobaTop(canvas, size, u, snap);
+    } else {
+      _counters(canvas, u, snap);
+    }
     // The elimination / end screen covers the match: no zone or respawn
     // banners showing through it.
     final covered = c.endOverlay;
-    if (!covered && !c.training) _zoneTimer(canvas, size, u);
+    if (!covered && !c.training && !moba) _zoneTimer(canvas, size, u);
     _minimap(canvas, size, u);
-    if (s.alive && !covered && !c.training) _zoneArrow(canvas, size, u);
+    if (s.alive && !covered && !c.training && !moba) _zoneArrow(canvas, size, u);
     if (Settings.showFps && c.measuredFps > 0) {
       final f = c.measuredFps;
       final col = f >= 100
@@ -111,8 +116,10 @@ class _HudPainter extends CustomPainter {
     }
     if (s.alive) {
       _health(canvas, size, u);
-      _lives(canvas, u, c.me);
-      _drakeBadges(canvas, u, c.me);
+      if (!moba) {
+        _lives(canvas, u, c.me);
+        _drakeBadges(canvas, u, c.me);
+      }
     } else if (covered) {
       // nothing under the end screen
     } else if ((snap.self?.respawnTimer ?? 0) > 0 && !s.spectating) {
@@ -406,6 +413,13 @@ class _HudPainter extends CustomPainter {
         for (final r in snap.reveals) {
           srcs.add((r.x, r.y, r.r));
         }
+        if (snap.moba) {
+          for (final m in snap.monsters) {
+            if (m.team == c.myTeam) {
+              srcs.add((m.x, m.y, m.def.isStructure ? MobaConfig.structureVision : MobaConfig.minionVision));
+            }
+          }
+        }
       }
       const res = 96.0;
       final fk = res / map.width;
@@ -430,6 +444,9 @@ class _HudPainter extends CustomPainter {
 
     // Zone: outside tinted, border, next circle dashed.
     final z = s.zone;
+    if (snap != null && snap.moba) {
+      _miniLanes(canvas, rect, k, u, snap);
+    } else {
     final outside = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(rect)
@@ -443,6 +460,7 @@ class _HudPainter extends CustomPainter {
       for (var i = 0; i < seg; i++) {
         canvas.drawArc(zr, i * math.pi * 2 / seg, math.pi / seg, false, dash);
       }
+    }
     }
 
     if (snap != null) {
@@ -607,6 +625,125 @@ class _HudPainter extends CustomPainter {
     // frame
     canvas.drawRRect(rr, _line(const Color(0xFFC9A24A), 1.6 * u));
     canvas.drawRRect(rr.deflate(2 * u), _line(const Color(0x55FFE9A8), 0.8 * u));
+  }
+
+
+  // ---------------------------------------------------------------- 5v5
+
+  static const List<int> _drakeRgb = [0xFFFF7A3A, 0xFFD2B48A, 0xFF4FA8FF];
+
+  /// 5v5 top bar: team kills around the clock (tap: scoreboard), my
+  /// K / D / A and creep score, the drakes of each team.
+  void _mobaTop(Canvas canvas, Size size, double u, Snapshot snap) {
+    var ally = 0, enemy = 0;
+    MobaScore? mine;
+    var allyDrakes = 0, enemyDrakes = 0;
+    for (final sc in snap.scores ?? const <MobaScore>[]) {
+      final e = c.session.entry(sc.id);
+      if (e == null) continue;
+      if (e.team == c.myTeam) {
+        ally += sc.kills;
+        allyDrakes |= sc.drakes;
+      } else {
+        enemy += sc.kills;
+        enemyDrakes |= sc.drakes;
+      }
+      if (sc.id == c.myId) mine = sc;
+    }
+    final cx = size.width / 2;
+    final h = 26 * u, w = 150 * u;
+    final r = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(cx, 8 * u + h / 2), width: w, height: h),
+        Radius.circular(h / 2));
+    canvas.drawRRect(r, _fill(const Color(0xC00B1118)));
+    canvas.drawRRect(r, _line(const Color(0x66C9A24A), 1.2 * u));
+    final t = math.max(0.0, snap.time);
+    final clock = _t.get(GameConfig.clock(t), 11 * u, const Color(0xFFECE6D6), weight: FontWeight.w800);
+    clock.paint(canvas, Offset(cx - clock.width / 2, r.center.dy - clock.height / 2));
+    final a = _t.get('$ally', 15 * u, const Color(0xFF6CC8FF));
+    a.paint(canvas, Offset(r.left + 16 * u, r.center.dy - a.height / 2));
+    final b = _t.get('$enemy', 15 * u, const Color(0xFFFF6B5E));
+    b.paint(canvas, Offset(r.right - 16 * u - b.width, r.center.dy - b.height / 2));
+    // drakes under the bar: mine left, theirs right
+    void drakes(int bits, double x0, double dir) {
+      var x = x0;
+      for (var e = 0; e < 3; e++) {
+        final n = (bits >> (e * 2)) & 3;
+        for (var i = 0; i < n; i++) {
+          final p = Offset(x, r.bottom + 7 * u);
+          final d = Path()
+            ..moveTo(p.dx, p.dy - 4 * u)
+            ..lineTo(p.dx + 3.2 * u, p.dy)
+            ..lineTo(p.dx, p.dy + 4 * u)
+            ..lineTo(p.dx - 3.2 * u, p.dy)
+            ..close();
+          canvas.drawPath(d, _fill(Color(_drakeRgb[e])));
+          canvas.drawPath(d, _line(const Color(0xCC000000), 0.8 * u));
+          x += dir * 8 * u;
+        }
+      }
+      final soul = (bits >> 6) & 3;
+      if (soul > 0) {
+        final p = Offset(x + dir * 2 * u, r.bottom + 7 * u);
+        canvas.drawCircle(p, 4.6 * u, _fill(Color(_drakeRgb[soul - 1])));
+        canvas.drawCircle(p, 4.6 * u, _line(const Color(0xFFFFFFFF), 1 * u));
+      }
+    }
+
+    drakes(allyDrakes, r.left + 18 * u, 1);
+    drakes(enemyDrakes, r.right - 18 * u, -1);
+    // my line, top left
+    if (mine != null) {
+      final x = 14 * u, y = 12 * u;
+      final pr = RRect.fromRectAndRadius(Rect.fromLTWH(x - 4 * u, y - 3 * u, 112 * u, 24 * u), Radius.circular(8 * u));
+      canvas.drawRRect(pr, _fill(const Color(0xB30B1118)));
+      final kda = _t.get('${mine.kills} / ${mine.deaths} / ${mine.assists}', 11 * u, const Color(0xFFFFFFFF));
+      kda.paint(canvas, Offset(x + 2 * u, pr.center.dy - kda.height / 2));
+      // creep score: a small sword glyph and the count
+      final gx = x + 66 * u, gy = pr.center.dy;
+      final sw = _line(const Color(0xFFE8D8A8), 1.8 * u)..strokeCap = StrokeCap.round;
+      canvas.drawLine(Offset(gx - 4 * u, gy + 4 * u), Offset(gx + 4 * u, gy - 4 * u), sw);
+      canvas.drawLine(Offset(gx - 4.5 * u, gy + 1 * u), Offset(gx - 1 * u, gy + 4.5 * u), sw);
+      sw.strokeCap = StrokeCap.butt;
+      final cs = _t.get('${mine.cs}', 11 * u, const Color(0xFFE8D8A8));
+      cs.paint(canvas, Offset(gx + 8 * u, gy - cs.height / 2));
+    }
+    if (!c.connection.isLocal) {
+      final tp = _t.get('${c.pingMs} ms', 9 * u,
+          c.pingMs < 90 ? const Color(0xFF8CFFB0) : const Color(0xFFFFC46B),
+          weight: FontWeight.w600);
+      tp.paint(canvas, Offset(14 * u, 40 * u));
+    }
+  }
+
+  /// 5v5 minimap layer: structures (squares, the nexus a diamond) and the
+  /// minions (dots) in team colours.
+  void _miniLanes(Canvas canvas, Rect rect, double k, double u, Snapshot snap) {
+    Offset m(double x, double y) => Offset(rect.left + x * k, rect.top + y * k);
+    final dark = _fill(const Color(0xE6070A0E));
+    for (final mo in c.session.monsters) {
+      if (mo.team < 0 || !mo.def.isMinion) continue;
+      final col = mo.team == c.myTeam ? const Color(0xFF6CC8FF) : const Color(0xFFFF6B5E);
+      canvas.drawCircle(m(mo.x, mo.y), 1.3 * u, _fill(col));
+    }
+    for (final mo in c.session.monsters) {
+      if (!mo.def.isStructure || mo.team < 0) continue;
+      final col = mo.team == c.myTeam ? const Color(0xFF6CC8FF) : const Color(0xFFFF6B5E);
+      final p = m(mo.x, mo.y);
+      if (mo.def == Monsters.nexus) {
+        final d = Path()
+          ..moveTo(p.dx, p.dy - 5 * u)
+          ..lineTo(p.dx + 5 * u, p.dy)
+          ..lineTo(p.dx, p.dy + 5 * u)
+          ..lineTo(p.dx - 5 * u, p.dy)
+          ..close();
+        canvas.drawPath(d, dark);
+        canvas.drawPath(d.shift(Offset.zero), _fill(col));
+        continue;
+      }
+      final sq = Rect.fromCenter(center: p, width: 5.2 * u, height: 5.2 * u);
+      canvas.drawRect(sq.inflate(1.1 * u), dark);
+      canvas.drawRect(sq, _fill(mo.disarmed ? const Color(0xFF7A7F88) : col));
+    }
   }
 
   /// Outside the next safe zone: an arrow toward it at the screen edge

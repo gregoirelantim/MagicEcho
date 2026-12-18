@@ -55,6 +55,11 @@ class ControlsLayout {
   late final Offset lockChip;
   late final double lockChipR;
 
+  /// 5v5 (Wild Rift): minion (last hit) and turret attack buttons.
+  late final Offset minionBtn;
+  late final Offset turretBtn;
+  late final double unitBtnR;
+
   /// Team ping button (left of the minimap) and its wheel of 4 options.
   late final Offset pingBtn;
   late final double pingR;
@@ -98,6 +103,9 @@ class ControlsLayout {
     pickR = 13 * b;
     pickRing = attackR + 29 * b;
     pickSlots = [for (final a in const [190.0, 211.0, 232.0, 253.0, 274.0]) m(polar(atk, a, pickRing))];
+    unitBtnR = 17 * b;
+    minionBtn = m(atk + Offset(-64 * b, 42 * b));
+    turretBtn = m(atk + Offset(-60 * b, -50 * b));
     lockChipR = 15 * b;
     lockChip = m(polar(atk, -52, attackR + 31 * b));
     pingR = 15 * u;
@@ -250,7 +258,17 @@ class _ControlsOverlayState extends State<ControlsOverlay> {
       return;
     }
     // Buttons first.
+    if (c.mode == GameMode.moba) {
+      for (final (btn, filter) in [(l.minionBtn, 1), (l.turretBtn, 2)]) {
+        if ((p - btn).distance <= l.unitBtnR + 6 * l.bu) {
+          c.attackFilter = filter;
+          _start(e.pointer, 0, p);
+          return;
+        }
+      }
+    }
     if ((p - l.attack).distance <= l.attackR + 14 * l.bu) {
+      c.attackFilter = 0;
       _start(e.pointer, 0, p);
       return;
     }
@@ -628,6 +646,7 @@ class _ControlsPainter extends CustomPainter {
       }
     }
     button(l.attack, l.attackR, 0);
+    if (c.mode == GameMode.moba) _unitButtons(canvas);
     for (var i = 0; i < l.spells.length; i++) {
       final slot = i + 1;
       if (slot == 4 && me.echoSpell < 0) continue;
@@ -992,11 +1011,97 @@ class _ControlsPainter extends CustomPainter {
 
   static final Paint _ring = Paint()..style = PaintingStyle.stroke;
 
+  /// 5v5 minion and turret attack buttons (lit while in use).
+  void _unitButtons(Canvas canvas) {
+    final u = l.bu;
+    final attacking = c.input.attack != null;
+    for (var k = 1; k <= 2; k++) {
+      final p = k == 1 ? l.minionBtn : l.turretBtn;
+      final r = l.unitBtnR;
+      final on = attacking && c.attackFilter == k;
+      canvas.drawCircle(p + Offset(0, 2 * u), r + 2 * u, _solid(const Color(0x55000000)));
+      canvas.drawCircle(p, r, _solid(on ? const Color(0xE63A2A10) : const Color(0xCC14181F)));
+      _ring
+        ..strokeWidth = 1.8 * u
+        ..color = on ? const Color(0xFFFFD36A) : const Color(0x99C9A24A);
+      canvas.drawCircle(p, r, _ring);
+      final ink = _solid(on ? const Color(0xFFFFE9A8) : const Color(0xFFD8CCB0));
+      if (k == 1) {
+        // minion: helmet with a crest
+        canvas.drawArc(Rect.fromCircle(center: p + Offset(0, 2 * u), radius: 7.5 * u), math.pi, math.pi, true, ink);
+        canvas.drawRect(Rect.fromLTWH(p.dx - 7.5 * u, p.dy + 2 * u, 15 * u, 3 * u), ink);
+        canvas.drawRect(Rect.fromLTWH(p.dx - 1.2 * u, p.dy - 9 * u, 2.4 * u, 6 * u), ink);
+      } else {
+        // turret: a tower with battlements
+        canvas.drawRect(Rect.fromLTWH(p.dx - 5 * u, p.dy - 4 * u, 10 * u, 12 * u), ink);
+        canvas.drawRect(Rect.fromLTWH(p.dx - 7.5 * u, p.dy - 8 * u, 15 * u, 4 * u), ink);
+        for (final dx in const [-6.0, -1.5, 3.0]) {
+          canvas.drawRect(Rect.fromLTWH(p.dx + dx * u, p.dy - 11 * u, 3 * u, 3 * u), ink);
+        }
+      }
+    }
+  }
+
+  /// 5v5 jungler's Smite (echo slot): golden claws, charges, recharge sweep.
+  void _smiteButton(Canvas canvas, Offset p, double r, Player me) {
+    final u = l.bu;
+    final held = c.input.held.any((h) => h.slot == 4);
+    final rr = r * (held ? 1.06 : 1);
+    canvas.drawCircle(p + Offset(0, 3 * u), rr + 3 * u, _solid(const Color(0x66000000)));
+    _fill.shader = const RadialGradient(colors: [Color(0xFF5A3A12), Color(0xFF1A0F06)])
+        .createShader(Rect.fromCircle(center: p, radius: rr));
+    canvas.drawCircle(p, rr, _fill);
+    _fill.shader = null;
+    // three claw slashes
+    final claw = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.2 * u
+      ..color = const Color(0xFFFFD36A);
+    for (var i = -1; i <= 1; i++) {
+      final o = Offset(i * 6.5 * u, 0);
+      final path = Path()
+        ..moveTo(p.dx + o.dx - 6 * u, p.dy - 10 * u)
+        ..quadraticBezierTo(p.dx + o.dx + 3 * u, p.dy, p.dx + o.dx + 4 * u, p.dy + 11 * u);
+      canvas.drawPath(path, claw);
+    }
+    claw
+      ..strokeWidth = 1.2 * u
+      ..color = const Color(0xFFFFF4C8);
+    canvas.drawCircle(p + Offset(-rr * 0.45, -rr * 0.45), 2 * u, claw..style = PaintingStyle.fill);
+    final ready = me.smiteCharges > 0 && me.smiteCd <= 0;
+    if (!ready) {
+      canvas.drawCircle(p, rr, _solid(const Color(0xA0000000)));
+      final left = me.smiteCharges > 0 ? me.smiteCd : 45 - me.smiteRecharge;
+      if (me.smiteCharges == 0) {
+        canvas.drawArc(Rect.fromCircle(center: p, radius: rr), -math.pi / 2,
+            math.pi * 2 * (me.smiteRecharge / 45).clamp(0.0, 1.0), true, _solid(const Color(0x33FFD36A)));
+      }
+      _text.paintCentered(canvas, '${left.ceil()}', p, 13 * u, const Color(0xFFFFFFFF));
+    }
+    _ring
+      ..strokeWidth = 2.2 * u
+      ..color = ready ? const Color(0xFFFFD36A) : const Color(0x88C9A24A);
+    canvas.drawCircle(p, rr, _ring);
+    // charges badge
+    final bp = p + Offset(rr * 0.72, -rr * 0.72);
+    canvas.drawCircle(bp, 7.5 * u, _solid(const Color(0xFF1A0F06)));
+    _ring
+      ..strokeWidth = 1.4 * u
+      ..color = const Color(0xFFFFD36A);
+    canvas.drawCircle(bp, 7.5 * u, _ring);
+    _text.paintCentered(canvas, '${me.smiteCharges}', bp, 9.5 * u, const Color(0xFFFFE9A8));
+  }
+
   Paint _solid(Color c) => _fill
     ..shader = null
     ..color = c;
 
   void _button(Canvas canvas, Offset p, double r, int slot, Player me) {
+    if (slot == 4 && me.hasSmite) {
+      _smiteButton(canvas, p, r, me);
+      return;
+    }
     final spell = me.spellFor(slot);
     final u = l.bu;
     final held = c.input.held.any((h) => h.slot == slot);

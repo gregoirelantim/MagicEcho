@@ -120,7 +120,10 @@ extension WorldProps on World {
         this._knock(p, math.cos(pr.angle), math.sin(pr.angle), Props.runeLaunch, Props.runeTime, air: true);
       }
     }
-    // Seer bloom reveals.
+  }
+
+  /// Seer bloom and echo probe reveals (every map, props or not).
+  void _updateReveals() {
     for (var i = reveals.length - 1; i >= 0; i--) {
       final z = reveals[i];
       z.remaining -= World.dt;
