@@ -1,7 +1,8 @@
-// 5v5 terrain (Wild Rift readability): wide paved lanes with curbs, a water
-// river with banks, packed-earth jungle trails and clearings, paved base
-// plazas, and the walls as raised rock-and-forest masses (union of the
-// obstacles) whose trees never spill over the walkable ground.
+// 5v5 terrain (Wild Rift readability): wide cobbled lanes with natural,
+// grass-bitten edges, a water river with banks, packed-earth jungle trails
+// and clearings, paved base plazas, and the walls as raised rock-and-forest
+// masses (organic union of the obstacles) with soft ambient occlusion on the
+// ground; their trees never spill over the walkable ground.
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
@@ -22,8 +23,15 @@ class RiftArt {
   /// Base plaza centres.
   late final List<Offset> _plazas;
 
-  /// Grass tufts along the lane curbs: (position, variant).
+  /// Grass tufts along the lane edges: (position, variant).
   final List<(Offset, int)> _tufts = [];
+
+  /// Loose stones in the grass along the lane edges: (position, variant).
+  final List<(Offset, int)> _pebbles = [];
+
+  /// Organic lane outline (all lanes, one union) cut per cell (with a margin;
+  /// drawn clipped to the cell so the cuts never show).
+  final Map<int, Path> _laneCells = {};
 
   /// Wall masses per cell (obstacles touching the cell, inflated).
   static const double _cell = 1024;
@@ -51,24 +59,7 @@ class RiftArt {
       for (final b in map.bases)
         Offset(b.x + (b.x < size / 2 ? 1 : -1) * size * 0.035, b.y + (b.y < map.height / 2 ? 1 : -1) * map.height * 0.035)
     ];
-    // grass tufts spilling over both curbs (not inside the base plazas)
-    final rng = math.Random(11);
-    for (final l in map.lanes) {
-      for (var i = 0; i + 3 < l.length; i += 2) {
-        final ax = l[i], ay = l[i + 1], bx = l[i + 2], by = l[i + 3];
-        final len = math.sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
-        if (len < 1) continue;
-        final dx = (bx - ax) / len, dy = (by - ay) / len;
-        for (var d = 20.0; d < len; d += 34 + rng.nextDouble() * 40) {
-          final side = rng.nextBool() ? 1.0 : -1.0;
-          final off = laneW / 2 + (rng.nextDouble() * 22 - 8);
-          final cx = ax + dx * d - dy * off * side, cy = ay + dy * d + dx * off * side;
-          final o = Offset(cx, cy);
-          if (_plazas.any((pz) => (pz - o).distance < plazaR + 20)) continue;
-          _tufts.add((o, rng.nextInt(_tuftVariants)));
-        }
-      }
-    }
+    _buildLanes(size);
     final paths = map.paths;
     if (paths.isNotEmpty && paths[0].length >= 4) {
       final r = paths[0];
@@ -102,19 +93,198 @@ class RiftArt {
         }
       }
     }
+    final blobs = <Obstacle, Path>{};
     for (final e in _cellObs.entries) {
       final p = Path();
-      for (final o in e.value) {
-        p.addOval(Rect.fromCircle(center: Offset(o.x, o.y), radius: o.r * 1.12));
+      final list = e.value;
+      for (final o in list) {
+        p.addPath(blobs[o] ??= _wallBlob(o), Offset.zero);
+      }
+      // bridges between close neighbours: a wall line reads as one mass
+      // instead of a row of discs (only gaps nobody can walk through)
+      for (var i = 0; i < list.length; i++) {
+        for (var j = i + 1; j < list.length; j++) {
+          final a = list[i], b = list[j];
+          final d = math.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y));
+          if (d < 1 || d > a.r + b.r + 30) continue;
+          final nx = -(b.y - a.y) / d, ny = (b.x - a.x) / d;
+          final wa = a.r * 0.92, wb = b.r * 0.92;
+          final q = [
+            Offset(a.x + nx * wa, a.y + ny * wa),
+            Offset(b.x + nx * wb, b.y + ny * wb),
+            Offset(b.x - nx * wb, b.y - ny * wb),
+            Offset(a.x - nx * wa, a.y - ny * wa),
+          ];
+          var area = 0.0;
+          for (var k = 0; k < 4; k++) {
+            final u = q[k], v = q[(k + 1) % 4];
+            area += u.dx * v.dy - v.dx * u.dy;
+          }
+          final pts = area > 0 ? q : q.reversed.toList();
+          p.addPolygon(pts, true);
+        }
       }
       _wallCells[e.key] = p;
     }
   }
 
+  /// Flagstones of a base plaza: annular sectors ring by ring.
+  final Map<Offset, List<(Path, Rect, int)>> _plazaSlabs = {};
+
+  List<(Path, Rect, int)> _buildSlabs(Offset ctr) {
+    final r = math.Random(ctr.dx.round() * 31 + ctr.dy.round());
+    final out = <(Path, Rect, int)>[];
+    const ring = 84.0;
+    final outer = plazaR - 70;
+    for (var r0 = 0.0; r0 < outer; r0 += ring) {
+      final r1 = math.min(outer, r0 + ring);
+      final mid = (r0 + r1) / 2;
+      final n = r0 == 0 ? 1 : math.max(6, (2 * math.pi * mid / 150).round());
+      final off = r.nextDouble() * math.pi * 2;
+      for (var k = 0; k < n; k++) {
+        final a0 = off + k / n * math.pi * 2, a1 = off + (k + 1) / n * math.pi * 2;
+        final path = Path();
+        if (r0 == 0) {
+          path.addOval(Rect.fromCircle(center: ctr, radius: r1));
+        } else {
+          path
+            ..arcTo(Rect.fromCircle(center: ctr, radius: r1), a0, a1 - a0, true)
+            ..arcTo(Rect.fromCircle(center: ctr, radius: r0), a1, a0 - a1, false)
+            ..close();
+        }
+        final t = r.nextDouble();
+        var col = Color.lerp(const Color(0xFFB9AE92), const Color(0xFFCDC2A4), t)!;
+        if (r.nextDouble() < 0.12) col = Color.lerp(col, const Color(0xFFA09680), 0.5)!;
+        // rings get slightly warmer toward the rim
+        col = Color.lerp(col, const Color(0xFFBFA888), mid / outer * 0.25)!;
+        out.add((path, path.getBounds(), col.value));
+      }
+    }
+    return out;
+  }
+
+  /// One obstacle's wall mass: a wobbly blob with a couple of outcrops, so
+  /// a line of equal obstacles never reads as regular scallops.
+  static Path _wallBlob(Obstacle o) {
+    final r = math.Random(o.x.round() * 7919 + o.y.round());
+    final p = Path();
+    void blob(double cx, double cy, double rad, int n) {
+      final a1 = r.nextDouble() * 6.283, a2 = r.nextDouble() * 6.283, a3 = r.nextDouble() * 6.283;
+      for (var i = 0; i < n; i++) {
+        final t = i / n * math.pi * 2;
+        final k = 1 + 0.08 * math.sin(2 * t + a1) + 0.06 * math.sin(3 * t + a2) + 0.035 * math.sin(7 * t + a3);
+        final x = cx + math.cos(t) * rad * k, y = cy + math.sin(t) * rad * k;
+        if (i == 0) {
+          p.moveTo(x, y);
+        } else {
+          p.lineTo(x, y);
+        }
+      }
+      p.close();
+    }
+
+    blob(o.x, o.y, o.r * 1.08, 28);
+    final n = 1 + r.nextInt(3);
+    for (var i = 0; i < n; i++) {
+      final a = r.nextDouble() * math.pi * 2, d = o.r * (0.55 + r.nextDouble() * 0.25);
+      blob(o.x + math.cos(a) * d, o.y + math.sin(a) * d, o.r * (0.38 + r.nextDouble() * 0.2), 16);
+    }
+    return p;
+  }
+
+  /// Lanes: an organic outline around each centreline (noisy edges, rounded
+  /// corners), all unioned, cut per cell; tufts and loose stones on the edges.
+  void _buildLanes(double size) {
+    final rng = math.Random(11);
+    var outline = Path();
+    final hw = laneW / 2;
+    for (final l in map.lanes) {
+      // resample the centreline every 14 units
+      final pts = <Offset>[];
+      final dist = <double>[];
+      var acc = 0.0;
+      for (var i = 0; i + 3 < l.length; i += 2) {
+        final a = Offset(l[i], l[i + 1]), b = Offset(l[i + 2], l[i + 3]);
+        final len = (b - a).distance;
+        final n = math.max(1, (len / 14).ceil());
+        for (var k = (i == 0 ? 0 : 1); k <= n; k++) {
+          pts.add(Offset.lerp(a, b, k / n)!);
+          dist.add(acc + len * k / n);
+        }
+        acc += len;
+      }
+      if (pts.length < 3) continue;
+      final ph = [for (var i = 0; i < 6; i++) rng.nextDouble() * 6.283];
+      double noise(double s, int side) =>
+          10 * math.sin(s / 47 + ph[side * 3]) + 6 * math.sin(s / 21 + ph[side * 3 + 1]) + 3.5 * math.sin(s / 8.7 + ph[side * 3 + 2]);
+      final left = <Offset>[], right = <Offset>[];
+      for (var i = 0; i < pts.length; i++) {
+        final a = pts[math.max(0, i - 4)], b = pts[math.min(pts.length - 1, i + 4)];
+        final t = b - a;
+        final tl = t.distance;
+        if (tl < 1e-6) continue;
+        final nrm = Offset(-t.dy / tl, t.dx / tl);
+        left.add(pts[i] + nrm * (hw + noise(dist[i], 0)));
+        right.add(pts[i] - nrm * (hw + noise(dist[i], 1)));
+      }
+      final strip = Path()..moveTo(left.first.dx, left.first.dy);
+      for (final q in left.skip(1)) {
+        strip.lineTo(q.dx, q.dy);
+      }
+      for (final q in right.reversed) {
+        strip.lineTo(q.dx, q.dy);
+      }
+      strip.close();
+      outline = Path.combine(PathOperation.union, outline, strip);
+      // rounded corners: a wobbly disc on every inner vertex
+      for (var i = 2; i + 3 < l.length; i += 2) {
+        final disc = Path();
+        const n = 36;
+        final a1 = rng.nextDouble() * 6.283;
+        for (var k = 0; k < n; k++) {
+          final t = k / n * math.pi * 2;
+          final rr = hw + 8 * math.sin(3 * t + a1) + 4 * math.sin(7 * t);
+          final x = l[i] + math.cos(t) * rr, y = l[i + 1] + math.sin(t) * rr;
+          if (k == 0) {
+            disc.moveTo(x, y);
+          } else {
+            disc.lineTo(x, y);
+          }
+        }
+        disc.close();
+        outline = Path.combine(PathOperation.union, outline, disc);
+      }
+      // edge dressing: grass tufts on the edge, loose stones just outside
+      for (final side in [left, right]) {
+        for (var i = 0; i < side.length; i++) {
+          final q = side[i];
+          if (_plazas.any((pz) => (pz - q).distance < plazaR + 30)) continue;
+          if (rng.nextDouble() < 0.42) _tufts.add((q + Offset(rng.nextDouble() * 10 - 5, rng.nextDouble() * 10 - 5), rng.nextInt(_tuftVariants)));
+          if (rng.nextDouble() < 0.08) {
+            final c = pts[(i * pts.length / side.length).floor().clamp(0, pts.length - 1)];
+            final out = (q - c) / (q - c).distance;
+            _pebbles.add((q + out * (8 + rng.nextDouble() * 34), rng.nextInt(_pebbleVariants)));
+          }
+        }
+      }
+    }
+    final cols = (size / _cell).ceil();
+    for (var cy = 0; cy < cols; cy++) {
+      for (var cx = 0; cx < cols; cx++) {
+        final rect = Rect.fromLTWH(cx * _cell, cy * _cell, _cell, _cell).inflate(120);
+        if (!outline.getBounds().overlaps(rect)) continue;
+        final cut = Path.combine(PathOperation.intersect, outline, Path()..addRect(rect));
+        if (cut.getBounds().isEmpty) continue;
+        _laneCells[cy * cols + cx] = cut;
+      }
+    }
+  }
+
   final Paint _f = Paint()..isAntiAlias = true;
   final Paint _sp = Paint()..filterQuality = FilterQuality.low;
-  late final Paint _paveStroke = _texPaint(_paveImg ??= _bake(_paving, 3));
-  late final Paint _paveFill = _texPaint(_paveImg ??= _bake(_paving, 3), stroke: false);
+  late final Paint _cobbleFill = _texPaint(_cobbleImg ??= _bake(_cobbles, 3), stroke: false);
+  late final Paint _grainFill = _texPaint(_dirtImg ??= _bake(_dirt, 5), stroke: false)..color = const Color(0x22000000);
+  late final Paint _foliageFill = _texPaint(_foliageImg ??= _bake(_foliage, 9), stroke: false);
   late final Paint _dirtStroke = _texPaint(_dirtImg ??= _bake(_dirt, 5));
   late final Paint _dirtFill = _texPaint(_dirtImg ??= _bake(_dirt, 5), stroke: false);
 
@@ -123,7 +293,7 @@ class RiftArt {
 
   static const double _tu = 256; // tile size, world units
   static const double _tr = 2; // texture pixels per world unit
-  static Image? _paveImg, _dirtImg;
+  static Image? _cobbleImg, _dirtImg, _foliageImg;
 
   static Image _bake(void Function(Canvas c, math.Random r) f, int seed) {
     final rec = PictureRecorder();
@@ -153,82 +323,164 @@ class RiftArt {
     }
   }
 
-  /// Sandstone flagstones: staggered rows, bevelled slabs, cracks, moss.
-  static void _paving(Canvas c, math.Random r) {
-    const u = _tu, rows = 4, rh = u / rows;
+  /// Clips the convex polygon [poly] to the half-plane (x - m) . d <= 0.
+  static List<Offset> _clipHalf(List<Offset> poly, Offset m, Offset d) {
+    final out = <Offset>[];
+    for (var i = 0; i < poly.length; i++) {
+      final a = poly[i], b = poly[(i + 1) % poly.length];
+      final da = (a - m).dx * d.dx + (a - m).dy * d.dy, db = (b - m).dx * d.dx + (b - m).dy * d.dy;
+      if (da <= 0) out.add(a);
+      if ((da <= 0) != (db <= 0)) {
+        final t = da / (da - db);
+        out.add(Offset.lerp(a, b, t)!);
+      }
+    }
+    return out;
+  }
+
+  /// Cobblestones: a seamless Voronoi of rounded, cel-lit stones in warm
+  /// greys and tans over dark joints, with moss, cracks and wear.
+  static void _cobbles(Canvas c, math.Random r) {
+    const u = _tu, g = 5, cell = u / g;
     final p = Paint()..isAntiAlias = true;
-    final st = Paint()
-      ..isAntiAlias = true
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    p.color = const Color(0xFF8F8166);
+    p.color = const Color(0xFF7C705E);
     c.drawRect(const Rect.fromLTWH(0, 0, u, u), p);
-    for (var row = 0; row < rows; row++) {
-      final n = 4 + r.nextInt(2);
-      final ws = [for (var i = 0; i < n; i++) 0.7 + r.nextDouble() * 0.6];
-      final sum = ws.fold<double>(0, (a, b) => a + b);
-      var x = r.nextDouble() * u;
-      final y = row * rh;
-      for (final w0 in ws) {
-        final w = w0 / sum * u;
-        var col = Color.lerp(const Color(0xFFB4A584), const Color(0xFFC2B391), r.nextDouble())!;
-        if (r.nextDouble() < 0.15) col = Color.lerp(col, const Color(0xFFA49576), 0.5)!;
-        final j = [for (var i = 0; i < 8; i++) r.nextDouble() * 3 - 1.5];
-        for (final ox in const [0.0, -u, u]) {
-          final x0 = x + ox;
-          if (x0 > u || x0 + w < 0) continue;
-          final tl = Offset(x0 + 1.3 + j[0] * 0.6, y + 1.3 + j[1] * 0.6), tr = Offset(x0 + w - 1.3 + j[2] * 0.6, y + 1.3 + j[3] * 0.6);
-          final br = Offset(x0 + w - 1.3 + j[4] * 0.6, y + rh - 1.3 + j[5] * 0.6), bl = Offset(x0 + 1.3 + j[6] * 0.6, y + rh - 1.3 + j[7] * 0.6);
-          final slab = Path()
-            ..moveTo(tl.dx, tl.dy)
-            ..lineTo(tr.dx, tr.dy)
-            ..lineTo(br.dx, br.dy)
-            ..lineTo(bl.dx, bl.dy)
-            ..close();
-          p.color = col;
-          c.drawPath(slab, p);
-          // soft centre light, bevel edges
-          p.color = const Color(0x0EFFFFFF);
-          c.drawOval(Rect.fromLTRB(tl.dx + w * 0.15, tl.dy + rh * 0.12, br.dx - w * 0.2, br.dy - rh * 0.25), p);
-          st
-            ..strokeWidth = 1.2
-            ..color = const Color(0x28FFF6E2);
-          c.drawLine(bl, tl, st);
-          c.drawLine(tl, tr, st);
-          st.color = const Color(0x221A1208);
-          c.drawLine(tr, br, st);
-          c.drawLine(br, bl, st);
+    // jittered seeds, periodic
+    final seeds = <Offset>[
+      for (var j = 0; j < g; j++)
+        for (var i = 0; i < g; i++) Offset((i + 0.15 + r.nextDouble() * 0.7) * cell, (j + 0.15 + r.nextDouble() * 0.7) * cell)
+    ];
+    final all = <Offset>[
+      for (final s in seeds)
+        for (var oy = -1; oy <= 1; oy++)
+          for (var ox = -1; ox <= 1; ox++) s + Offset(ox * u, oy * u)
+    ];
+    for (final s in seeds) {
+      var poly = <Offset>[s + const Offset(-2 * cell, -2 * cell), s + const Offset(2 * cell, -2 * cell), s + const Offset(2 * cell, 2 * cell), s + const Offset(-2 * cell, 2 * cell)];
+      for (final q in all) {
+        if (q == s || (q - s).distance > cell * 2.6) continue;
+        poly = _clipHalf(poly, (s + q) / 2, q - s);
+      }
+      if (poly.length < 3) continue;
+      // inset toward the centroid (joints), then round the corners
+      var cx = 0.0, cy = 0.0;
+      for (final v in poly) {
+        cx += v.dx;
+        cy += v.dy;
+      }
+      final ctr = Offset(cx / poly.length, cy / poly.length);
+      final ins = [
+        for (final v in poly)
+          () {
+            final d = v - ctr;
+            final l = d.distance;
+            return l < 3 ? v : ctr + d * ((l - 1.8) / l);
+          }()
+      ];
+      Path stone(Offset o) {
+        final path = Path();
+        for (var i = 0; i < ins.length; i++) {
+          final a = ins[i] + o, b = ins[(i + 1) % ins.length] + o;
+          final m = (a + b) / 2;
+          if (i == 0) {
+            final prev = ins[ins.length - 1] + o;
+            final m0 = (prev + a) / 2;
+            path.moveTo(m0.dx, m0.dy);
+          }
+          path.quadraticBezierTo(a.dx, a.dy, m.dx, m.dy);
         }
-        x += w;
+        path.close();
+        return path;
+      }
+
+      final roll = r.nextDouble();
+      var base = Color.lerp(const Color(0xFFB2A68A), const Color(0xFFC8BC9C), r.nextDouble())!;
+      if (roll < 0.12) base = Color.lerp(base, const Color(0xFF948C78), 0.5)!;
+      if (roll > 0.9) base = Color.lerp(base, const Color(0xFFC4A586), 0.35)!;
+      final bb = Rect.fromPoints(ins.reduce((a, b) => Offset(math.min(a.dx, b.dx), math.min(a.dy, b.dy))),
+          ins.reduce((a, b) => Offset(math.max(a.dx, b.dx), math.max(a.dy, b.dy))));
+      final hasCrack = r.nextDouble() < 0.18;
+      final crackA = r.nextDouble() * math.pi;
+      final mossy = r.nextDouble() < 0.22;
+      final mossA = r.nextDouble() * math.pi * 2;
+      for (final ox in const [0.0, -u, u]) {
+        for (final oy in const [0.0, -u, u]) {
+          final o = Offset(ox, oy);
+          if (!bb.shift(o).overlaps(const Rect.fromLTWH(-2, -2, u + 4, u + 4))) continue;
+          final st = stone(o);
+          // contact shadow, stone body lit from the top-left, rim
+          p.shader = null;
+          p.color = const Color(0x40000000);
+          c.drawPath(st.shift(const Offset(0.8, 1.3)), p);
+          final b2 = bb.shift(o);
+          p.color = const Color(0xFFFFFFFF);
+          p.shader = Gradient.linear(b2.topLeft, b2.bottomRight, [
+            Color.lerp(base, const Color(0xFFFFF6E0), 0.18)!,
+            base,
+            Color.lerp(base, const Color(0xFF2A2218), 0.18)!,
+          ], const [0, 0.5, 1]);
+          c.drawPath(st, p);
+          p.shader = null;
+          if (mossy) {
+            final mc = ctr + o + Offset(math.cos(mossA), math.sin(mossA)) * (b2.shortestSide * 0.32);
+            p.color = const Color(0x405E7A34);
+            c.drawCircle(mc, b2.shortestSide * 0.22, p);
+          }
+          if (hasCrack) {
+            final cc = ctr + o;
+            final d = Offset(math.cos(crackA), math.sin(crackA)) * (b2.shortestSide * 0.3);
+            final cp = Paint()
+              ..isAntiAlias = true
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.8
+              ..color = const Color(0x50201810);
+            c.drawPath(Path()
+              ..moveTo(cc.dx - d.dx, cc.dy - d.dy)
+              ..lineTo(cc.dx + d.dy * 0.2, cc.dy - d.dx * 0.2)
+              ..lineTo(cc.dx + d.dx, cc.dy + d.dy), cp);
+          }
+        }
       }
     }
-    // cracks
-    st
-      ..strokeWidth = 0.9
-      ..color = const Color(0x44201810);
-    for (var i = 0; i < 9; i++) {
-      var x = r.nextDouble() * u, y = r.nextDouble() * u;
-      var a = r.nextDouble() * math.pi * 2;
-      final path = Path()..moveTo(x, y);
-      for (var k = 0; k < 3; k++) {
-        a += r.nextDouble() * 1.2 - 0.6;
-        final l = 4 + r.nextDouble() * 8;
-        x += math.cos(a) * l;
-        y += math.sin(a) * l;
-        path.lineTo(x, y);
-      }
-      c.drawPath(path, st);
-    }
-    // speckles and moss in the joints
-    for (var i = 0; i < 420; i++) {
-      final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 0.4 + r.nextDouble() * 1.1;
-      p.color = r.nextBool() ? const Color(0x18000000) : const Color(0x16FFFFFF);
-      _wrap(x, y, rad, (x, y) => c.drawCircle(Offset(x, y), rad, p));
-    }
+    // grit and soft wear
     for (var i = 0; i < 26; i++) {
-      final x = r.nextDouble() * u, y = (r.nextInt(rows) * rh) + r.nextDouble() * 2 - 1, rad = 1 + r.nextDouble() * 1.8;
-      p.color = const Color(0x505C7A38);
+      final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 10 + r.nextDouble() * 26;
+      p.color = r.nextBool() ? const Color(0x0CFFF4DC) : const Color(0x0C000000);
       _wrap(x, y, rad, (x, y) => c.drawCircle(Offset(x, y), rad, p));
+    }
+    for (var i = 0; i < 380; i++) {
+      final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 0.4 + r.nextDouble() * 0.9;
+      p.color = r.nextBool() ? const Color(0x1C000000) : const Color(0x14FFFFFF);
+      _wrap(x, y, rad, (x, y) => c.drawCircle(Offset(x, y), rad, p));
+    }
+  }
+
+  /// Forest canopy seen from above: layered leaf clusters, shadowed below
+  /// and lit from the top-left.
+  static void _foliage(Canvas c, math.Random r) {
+    const u = _tu;
+    final p = Paint()..isAntiAlias = true;
+    p.color = const Color(0xFF1E3419);
+    c.drawRect(const Rect.fromLTWH(0, 0, u, u), p);
+    for (var i = 0; i < 230; i++) {
+      final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 9 + r.nextDouble() * 13;
+      final body = Color.lerp(const Color(0xFF335C26), const Color(0xFF4A7A30), r.nextDouble())!;
+      final lit = Color.lerp(body, const Color(0xFFB6D670), 0.35)!;
+      final rot = r.nextDouble() * math.pi;
+      _wrap(x, y, rad * 1.6, (x, y) {
+        c.save();
+        c.translate(x, y);
+        c.rotate(rot);
+        p.color = const Color(0x66101C0C);
+        c.drawOval(Rect.fromCenter(center: Offset(rad * 0.25, rad * 0.4), width: rad * 2.3, height: rad * 1.9), p);
+        p.color = body;
+        c.drawOval(Rect.fromCenter(center: Offset.zero, width: rad * 2.1, height: rad * 1.7), p);
+        c.restore();
+        p.color = lit.withOpacity(0.75);
+        c.drawOval(Rect.fromCenter(center: Offset(x - rad * 0.28, y - rad * 0.3), width: rad * 1.1, height: rad * 0.8), p);
+        p.color = const Color(0x30F4FFD0);
+        c.drawCircle(Offset(x - rad * 0.4, y - rad * 0.42), rad * 0.22, p);
+      });
     }
   }
 
@@ -286,11 +538,33 @@ class RiftArt {
             ..quadraticBezierTo(bx + math.cos(a) * l * 0.5 + w * 0.4, by + math.sin(a) * l * 0.5, bx + w, by)
             ..close();
           final col = Color(cols[r.nextInt(cols.length)]);
+          p.color = const Color(0xFFFFFFFF);
           p.shader = Gradient.linear(Offset(bx, by), tip, [Color.lerp(col, const Color(0xFF14200E), 0.45)!, col, Color.lerp(col, const Color(0xFFE6F2A0), 0.25)!], const [0, 0.55, 1]);
           c.drawPath(blade, p);
           p.shader = null;
         }
       }, res: 3);
+
+  static const int _pebbleVariants = 4;
+  static final Map<int, Sprite> _pebbleSprites = {};
+
+  static Sprite _pebble(int v) => _pebbleSprites[v] ??= Sprite.bake(const Rect.fromLTRB(-16, -14, 18, 14), (c) {
+        final r = math.Random(70 + v);
+        final p = Paint()..isAntiAlias = true;
+        final n = 1 + r.nextInt(3);
+        for (var i = 0; i < n; i++) {
+          final cx = (r.nextDouble() * 2 - 1) * 7, cy = (r.nextDouble() * 2 - 1) * 4, rad = 3.5 + r.nextDouble() * 5;
+          final rect = Rect.fromCenter(center: Offset(cx, cy), width: rad * 2.2, height: rad * 1.6);
+          p.color = const Color(0x50000000);
+          c.drawOval(rect.shift(const Offset(1.2, 1.8)), p);
+          final base = Color.lerp(const Color(0xFF8E8676), const Color(0xFFADA38C), r.nextDouble())!;
+          p.color = const Color(0xFFFFFFFF);
+          p.shader = Gradient.linear(rect.topLeft, rect.bottomRight, [Color.lerp(base, const Color(0xFFFFF8E8), 0.3)!, base, Color.lerp(base, const Color(0xFF2A2420), 0.35)!], const [0, 0.5, 1]);
+          c.drawOval(rect, p);
+          p.shader = null;
+        }
+      }, res: 3);
+
   final Paint _s = Paint()
     ..isAntiAlias = true
     ..style = PaintingStyle.stroke
@@ -322,15 +596,34 @@ class RiftArt {
       _f.color = const Color(0x10FFF0D0);
       c.drawCircle(Offset(cp.x, cp.y), clearR * 0.6, _f);
     }
-    // lanes: soft margin, stone curb, flagstone paving, worn centre
+    // lanes: soft shade around, cobbles, sunken edge, worn centre
+    final cols = (map.width / _cell).ceil();
+    final c0 = (view.left / _cell).floor(), c1 = (view.right / _cell).floor();
+    final r0 = (view.top / _cell).floor(), r1 = (view.bottom / _cell).floor();
+    for (var cy = r0; cy <= r1; cy++) {
+      for (var cx = c0; cx <= c1; cx++) {
+        if (cx < 0 || cy < 0 || cx >= cols || cy >= cols) continue;
+        final lp = _laneCells[cy * cols + cx];
+        if (lp == null) continue;
+        c.save();
+        c.clipRect(Rect.fromLTWH(cx * _cell, cy * _cell, _cell, _cell), doAntiAlias: false);
+        _stroke(c, lp, 64, 0x16140E08);
+        _stroke(c, lp, 30, 0x22140E08);
+        c.drawPath(lp, _cobbleFill);
+        _stroke(c, lp, 18, 0x2A1A120A);
+        _stroke(c, lp, 6, 0x381A120A);
+        c.restore();
+      }
+    }
     for (final l in _lanes) {
-      _stroke(c, l, laneW + 46, 0x38140E08);
-      _stroke(c, l, laneW, 0xFF4A443B);
-      _stroke(c, l, laneW - 6, 0xFF8E8472);
-      _stroke(c, l, laneW - 18, 0xFF5E564A);
-      _paveStroke.strokeWidth = laneW - 22;
-      c.drawPath(l, _paveStroke);
-      _stroke(c, l, laneW * 0.5, 0x10FFF4DC);
+      _stroke(c, l, laneW * 0.46, 0x0EFFF2D8);
+      _stroke(c, l, laneW * 0.22, 0x0AFFF2D8);
+    }
+    // loose stones in the grass along the edges
+    final vp = view.inflate(30);
+    for (final (o, v) in _pebbles) {
+      if (!vp.contains(o)) continue;
+      _pebble(v).drawAt(c, o.dx, o.dy, _sp);
     }
     // base plazas, over the lane ends (the lanes enter through the curb)
     for (final ctr in _plazas) {
@@ -341,7 +634,22 @@ class RiftArt {
       c.drawCircle(ctr, plazaR, _f);
       _f.color = const Color(0xFF8E8472);
       c.drawCircle(ctr, plazaR - 6, _f);
-      c.drawCircle(ctr, plazaR - 18, _paveFill);
+      c.drawCircle(ctr, plazaR - 18, _cobbleFill);
+      // concentric rings of large flagstones (cobbles only show at the rim)
+      final slabs = _plazaSlabs[ctr] ??= _buildSlabs(ctr);
+      for (final (path, bounds, col) in slabs) {
+        if (!view.overlaps(bounds)) continue;
+        _f.color = Color(col);
+        c.drawPath(path, _f);
+      }
+      c.drawCircle(ctr, plazaR - 70, _grainFill);
+      _s
+        ..strokeWidth = 3
+        ..color = const Color(0x4A3A2E20);
+      for (final (path, bounds, _) in slabs) {
+        if (!view.overlaps(bounds)) continue;
+        c.drawPath(path, _s);
+      }
       // golden rune inlays
       _s
         ..strokeWidth = 10
@@ -362,7 +670,7 @@ class RiftArt {
         c.drawLine(ctr + d * (plazaR * 0.36), ctr + d * (plazaR * 0.62 - 6), _s);
       }
     }
-    // grass spilling over the curbs
+    // grass spilling over the edges
     final vt = view.inflate(30);
     for (final (o, v) in _tufts) {
       if (!vt.contains(o)) continue;
@@ -410,19 +718,26 @@ class RiftArt {
         final rect = Rect.fromLTWH(cx * _cell, cy * _cell, _cell, _cell);
         c.save();
         c.clipRect(rect, doAntiAlias: false);
-        // cast shadow on the ground, cliff face, lit lip, top
-        _f.color = const Color(0x50000000);
-        c.drawPath(p.shift(const Offset(20, 34)), _f);
-        _f.color = const Color(0xFF2E2A22);
-        c.drawPath(p.shift(const Offset(0, 28)), _f);
-        _f.color = const Color(0xFF4A4436);
-        c.drawPath(p.shift(const Offset(0, 18)), _f);
-        _f.color = const Color(0xFF5E5844);
-        c.drawPath(p.shift(const Offset(0, 8)), _f);
-        _f.color = const Color(0xFF86945E);
-        c.drawPath(p.shift(const Offset(0, -5)), _f);
-        _f.color = const Color(0xFF2F4A2C);
-        c.drawPath(p, _f);
+        // ambient occlusion and cast shadow on the ground, cliff face in
+        // strata, lit grassy lip, canopy top
+        _stroke(c, p, 110, 0x10000000);
+        _stroke(c, p, 64, 0x16000000);
+        _stroke(c, p, 30, 0x1C000000);
+        _f.color = const Color(0x2C000000);
+        c.drawPath(p.shift(const Offset(16, 30)), _f);
+        _f.color = const Color(0x24000000);
+        c.drawPath(p.shift(const Offset(28, 46)), _f);
+        _f.color = const Color(0xFF2B2620);
+        c.drawPath(p.shift(const Offset(0, 30)), _f);
+        _f.color = const Color(0xFF453E33);
+        c.drawPath(p.shift(const Offset(0, 22)), _f);
+        _f.color = const Color(0xFF5A5243);
+        c.drawPath(p.shift(const Offset(0, 14)), _f);
+        _f.color = const Color(0xFF6B6250);
+        c.drawPath(p.shift(const Offset(0, 7)), _f);
+        _f.color = const Color(0xFF8A9A58);
+        c.drawPath(p.shift(const Offset(-2, -4)), _f);
+        c.drawPath(p, _foliageFill);
         c.restore();
         all.addPath(p, Offset.zero);
         obs.addAll(_cellObs[k]!);
@@ -440,8 +755,12 @@ class RiftArt {
     }
     for (final o in list) {
       if (o.style != ObstacleStyle.tree || !view.inflate(o.r * 2.6).contains(Offset(o.x, o.y))) continue;
-      // greens only (no autumn or teal crowns): the walls read as one mass
-      env.drawCanopy(c, o.x, o.y, o.r * 0.72, const [0, 2, 3, 5][o.variant % 4], time);
+      // one crown in two (the canopy texture shows between), each with its
+      // shadow; greens only so the walls read as one mass
+      if ((o.x.round() + o.y.round()) % 2 == 1) continue;
+      _f.color = const Color(0x40000000);
+      c.drawCircle(Offset(o.x + 14, o.y + 22), o.r * 1.2, _f);
+      env.drawCanopy(c, o.x, o.y, o.r * 0.62, const [0, 2, 3, 5][o.variant % 4], time);
     }
     c.restore();
   }
