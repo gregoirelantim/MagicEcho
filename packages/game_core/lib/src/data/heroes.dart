@@ -522,16 +522,16 @@ class Heroes {
     positions: [MobaPosition.duo, MobaPosition.mid],
     name: 'Hakon',
     title: 'Le Trappeur',
-    attackSpeedPerLevel: 0.04,
+    attackSpeedPerLevel: 0.045,
     damageType: DamageType.physical,
-    armor: 24,
+    armor: 27,
     mr: 28,
     armorPerLevel: 2.5,
     mrPerLevel: 1.0,
     role: 'Piégeur',
     description:
         'Piège le terrain, chasse les monstres et devient redoutable en fin de partie.',
-    maxHp: 900,
+    maxHp: 980,
     speed: 198,
     vision: 460,
     passive: PassiveDef(
@@ -617,7 +617,7 @@ class Heroes {
     role: 'Tireur',
     description:
         'Ses carreaux ricochent d\'un ennemi à l\'autre ; bondit par-dessus les obstacles.',
-    maxHp: 1150,
+    maxHp: 1100,
     speed: 202,
     vision: 440,
     passive: PassiveDef(
@@ -828,14 +828,14 @@ class Heroes {
     title: 'Gardienne des lucioles',
     attackSpeedPerLevel: 0.015,
     damageType: DamageType.magic,
-    armor: 24,
+    armor: 26,
     mr: 30,
     armorPerLevel: 2.5,
     mrPerLevel: 1.2,
     role: 'Enchanteresse',
     description:
         'Ses lucioles protègent, soignent et portent ses alliés. Seule, elle ne fait peur à personne.',
-    maxHp: 1040,
+    maxHp: 1110,
     speed: 194,
     vision: 450,
     passive: PassiveDef(
