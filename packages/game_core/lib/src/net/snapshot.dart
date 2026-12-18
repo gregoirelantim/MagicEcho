@@ -746,6 +746,7 @@ class SnapshotCodec {
       World w, GameEvent e, List<Player> viewers, int team, int recipient, [List<double>? eyes]) {
     if (e.isGlobal) return true;
     if (e.type == EventType.teamPing) return e.value.round() == team;
+    if (e.type == EventType.surrenderVote) return e.extra == team || e.value == 1;
     switch (e.type) {
       // a = monster id (masked), b = player
       case EventType.monsterHit:
@@ -1003,7 +1004,12 @@ class SnapshotCodec {
       ..f32(p.ghostTimer)
       ..f32(p.sumHasteTimer)
       ..f32(p.exhaustTimer)
-      ..f32(p.igniteTimer);
+      ..f32(p.igniteTimer)
+      ..u8(p.voteTimer.ceil().clamp(0, 255))
+      ..u8(p.voteYes)
+      ..u8(p.voteNo)
+      ..i8(p.myVote)
+      ..u8(p.voteCd.ceil().clamp(0, 255));
   }
 
   static void _readSelf(BinReader r, Player p) {
@@ -1151,7 +1157,12 @@ class SnapshotCodec {
       ..ghostTimer = r.f32()
       ..sumHasteTimer = r.f32()
       ..exhaustTimer = r.f32()
-      ..igniteTimer = r.f32();
+      ..igniteTimer = r.f32()
+      ..voteTimer = r.u8().toDouble()
+      ..voteYes = r.u8()
+      ..voteNo = r.u8()
+      ..myVote = r.i8()
+      ..voteCd = r.u8().toDouble();
   }
 
   /// Decodes a snapshot. [selfFor] builds the Player object for the

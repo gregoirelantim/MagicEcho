@@ -333,6 +333,8 @@ class World implements CastSink {
       p.pingCooldown = 0.8;
       events.add(GameEvent(EventType.teamPing, a: p.id, x: input.pingX, y: input.pingY, extra: input.ping, value: p.team.toDouble()));
     }
+    // 5v5 surrender vote (5 yes / start, 6 no).
+    if (moba && (input.ping == 5 || input.ping == 6)) this._mobaVote(p, input.ping == 5);
     if (pick >= 0 && p.augChoices.isEmpty) {
       events.add(GameEvent(EventType.augPicked,
           a: p.id, x: p.x, y: p.y, extra: pick, value: p.augLevels[pick].toDouble()));

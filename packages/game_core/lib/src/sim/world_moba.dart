@@ -49,6 +49,12 @@ class _MobaState {
   /// Last time each hero damaged an enemy hero (minions and turrets answer
   /// a call for help), and where.
   final Map<int, double> heroAggro = {};
+
+  /// Surrender vote per team: time left (0: none), cooldown after a failed
+  /// one, ballots by player id.
+  final List<double> voteTimer = [0, 0];
+  final List<double> voteCd = [0, 0];
+  final List<Map<int, bool>> votes = [{}, {}];
 }
 
 extension _Moba on World {
@@ -126,6 +132,7 @@ extension _Moba on World {
     }
     _burnTurrets();
     this._mobaEpicTick();
+    _mobaVoteTick();
     // Alternate the order every tick: no side strikes first all the time.
     final list = List.of(monsters);
     final flip = (time * 30).round().isOdd;
@@ -773,6 +780,100 @@ extension _Moba on World {
       for (final p in players) {
         p.placement = p.team == winnerTeam ? 1 : 2;
       }
+    }
+  }
+
+  // ================================================================ surrender
+
+  /// Wild Rift surrender vote: from 12:00, 30 s, 70 % of the team (4 of 5);
+  /// 3 min before the team can vote again.
+  void _mobaVote(Player p, bool yes) {
+    final st = _moba;
+    final t = p.team;
+    if (t < 0 || t > 1 || ended || !started) return;
+    if (st.voteTimer[t] <= 0) {
+      if (!yes || time < MobaConfig.surrenderFrom || st.voteCd[t] > 0) return;
+      st.voteTimer[t] = 30;
+      st.votes[t]
+        ..clear()
+        ..[p.id] = true;
+      // Bots go with the scoreboard: yes when clearly behind.
+      final behind = _mobaBehind(t);
+      for (final o in players) {
+        if (o.team == t && o.isBot && o != p) st.votes[t][o.id] = behind;
+      }
+      events.add(GameEvent(EventType.surrenderVote, a: p.id, extra: t, value: 0));
+    } else if (!st.votes[t].containsKey(p.id)) {
+      st.votes[t][p.id] = yes;
+    }
+    _mobaVoteCheck(t);
+  }
+
+  /// Is [team] clearly behind (kills, structures)?
+  bool _mobaBehind(int team) {
+    var kills = 0, theirKills = 0;
+    for (final p in players) {
+      if (p.team == team) {
+        kills += p.kills;
+      } else {
+        theirKills += p.kills;
+      }
+    }
+    var lost = 0, taken = 0;
+    for (final s in map.towers) {
+      if (!_moba.down[s.id]) continue;
+      if (s.team == team) {
+        lost++;
+      } else {
+        taken++;
+      }
+    }
+    return theirKills - kills >= 8 || lost - taken >= 3;
+  }
+
+  void _mobaVoteCheck(int t) {
+    final st = _moba;
+    if (st.voteTimer[t] <= 0 && st.votes[t].isEmpty) return;
+    final n = players.where((o) => o.team == t).length;
+    final need = (n * 0.7).ceil();
+    final yes = st.votes[t].values.where((v) => v).length;
+    final no = st.votes[t].length - yes;
+    if (yes >= need) {
+      ended = true;
+      winnerTeam = 1 - t;
+      for (final p in players) {
+        p.placement = p.team == winnerTeam ? 1 : 2;
+      }
+      st.voteTimer[t] = 0;
+      events.add(GameEvent(EventType.surrenderVote, extra: t, value: 1));
+    } else if (no > n - need || st.voteTimer[t] <= 0) {
+      st
+        ..voteTimer[t] = 0
+        ..voteCd[t] = 180;
+      st.votes[t].clear();
+      events.add(GameEvent(EventType.surrenderVote, extra: t, value: -1));
+    }
+  }
+
+  void _mobaVoteTick() {
+    final st = _moba;
+    for (var t = 0; t < 2; t++) {
+      if (st.voteCd[t] > 0) st.voteCd[t] -= World.dt;
+      if (st.voteTimer[t] > 0) {
+        st.voteTimer[t] -= World.dt;
+        if (st.voteTimer[t] <= 0) _mobaVoteCheck(t);
+      }
+    }
+    for (final p in players) {
+      final t = p.team;
+      if (t < 0 || t > 1) continue;
+      final v = st.votes[t];
+      p
+        ..voteTimer = st.voteTimer[t]
+        ..voteYes = v.values.where((x) => x).length
+        ..voteNo = v.values.where((x) => !x).length
+        ..myVote = v[p.id] == null ? -1 : (v[p.id]! ? 1 : 0)
+        ..voteCd = st.voteCd[t];
     }
   }
 

@@ -672,7 +672,25 @@ class MatchController extends ChangeNotifier {
       }
       i.ping = 0;
     }
+    if (_voteOut != 0) {
+      raw.ping = _voteOut;
+      _voteOut = 0;
+    }
     return raw;
+  }
+
+  /// 5v5 surrender ballot to send (5 yes / start a vote, 6 no).
+  int _voteOut = 0;
+  void vote(bool yes) => _voteOut = yes ? 5 : 6;
+
+  /// Can my team start a surrender vote now?
+  bool get canStartVote {
+    final me = session.predicted;
+    return mode == GameMode.moba &&
+        !training &&
+        (session.latest?.time ?? 0) >= MobaConfig.surrenderFrom &&
+        me.voteTimer <= 0 &&
+        me.voteCd <= 0;
   }
 
   double _pingSent = -10;
@@ -1460,6 +1478,17 @@ class MatchController extends ChangeNotifier {
   /// centre announcements). True when handled.
   bool _mobaEvent(GameEvent e) {
     switch (e.type) {
+      case EventType.surrenderVote:
+        final ours = e.extra == myTeam;
+        if (e.value == 0) {
+          _showBanner('${e.a == myId ? 'Tu proposes' : '${nameOf(e.a)} propose'} d\'abandonner', 3);
+          _push('Vote d\'abandon lancé par ${e.a == myId ? 'toi' : nameOf(e.a)}', 0xFFFFC94D);
+        } else if (e.value < 0) {
+          _push('Vote d\'abandon rejeté', 0xFFFFC94D);
+        } else {
+          _showBanner(ours ? 'Votre équipe abandonne' : 'L\'équipe ennemie abandonne', 3);
+        }
+        return true;
       case EventType.structureDown:
         if (e.value == -1) {
           if (e.extra == myTeam) _push('Une tourelle de base est reconstruite', 0xFF7CFF9B);

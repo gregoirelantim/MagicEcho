@@ -24,6 +24,9 @@ enum MobaPosition {
 ///   basic attack damage).
 /// - Gold: x [goldScale] (a finished item costs ~540 here, ~2900 there).
 class MobaConfig {
+  /// Surrender votes open at 12:00 (Wild Rift).
+  static const double surrenderFrom = 720;
+
   /// Second summoner spell by position when none was picked (the jungler
   /// always has Smite; everyone has Flash).
   static SpellDef defaultSummoner(int position) => switch (position) {

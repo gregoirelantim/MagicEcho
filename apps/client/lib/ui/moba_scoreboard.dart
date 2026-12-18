@@ -10,6 +10,7 @@ import '../game/match_controller.dart';
 import '../game/portrait_cache.dart';
 import 'shop.dart';
 import 'text_cache.dart';
+import 'theme.dart';
 
 /// Hit area over the score pill and the board itself.
 class MobaScoreboard extends StatelessWidget {
@@ -42,9 +43,81 @@ class MobaScoreboard extends StatelessWidget {
               child: RepaintBoundary(child: CustomPaint(painter: _BoardPainter(c))),
             ),
           ),
+        if (open && c.canStartVote)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 10 * u,
+            child: Center(
+              child: _VoteButton('ABANDONNER', const Color(0xFFFF7A7A), u, () {
+                c.vote(true);
+                c.scoreboard.value = false;
+              }),
+            ),
+          ),
+        // surrender vote in progress (my team)
+        Positioned(
+          left: 12 * u,
+          top: size.height * 0.3,
+          child: AnimatedBuilder(
+            animation: c.frame,
+            builder: (_, __) {
+              final me = c.session.predicted;
+              if (me.voteTimer <= 0 || c.endOverlay) return const SizedBox.shrink();
+              final n = c.session.roster.values.where((e) => e.team == c.myTeam).length;
+              final need = (n * 0.7).ceil();
+              return Container(
+                width: 170 * u,
+                padding: EdgeInsets.all(8 * u),
+                decoration: BoxDecoration(
+                  color: const Color(0xE00C1220),
+                  borderRadius: BorderRadius.circular(6 * u),
+                  border: Border.all(color: const Color(0x88FF7A7A)),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text('ABANDONNER ?  ${me.voteTimer.ceil()} s', style: capsStyle(9 * u, color: const Color(0xFFFF9A9A), spacing: 1.2)),
+                  SizedBox(height: 4 * u),
+                  Text('Oui ${me.voteYes} · Non ${me.voteNo} · $need requis',
+                      style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w600)),
+                  if (me.myVote < 0) ...[
+                    SizedBox(height: 6 * u),
+                    Row(children: [
+                      _VoteButton('OUI', const Color(0xFF7CFF9B), u, () => c.vote(true)),
+                      SizedBox(width: 6 * u),
+                      _VoteButton('NON', const Color(0xFFFF7A7A), u, () => c.vote(false)),
+                    ]),
+                  ],
+                ]),
+              );
+            },
+          ),
+        ),
       ]),
     );
   }
+}
+
+class _VoteButton extends StatelessWidget {
+  final String label;
+  final Color color;
+  final double u;
+  final VoidCallback onTap;
+  const _VoteButton(this.label, this.color, this.u, this.onTap);
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 14 * u, vertical: 6 * u),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.18),
+            borderRadius: BorderRadius.circular(14 * u),
+            border: Border.all(color: color.withOpacity(0.8)),
+          ),
+          child: Text(label, style: capsStyle(9 * u, color: color, spacing: 1.5)),
+        ),
+      );
 }
 
 class _BoardPainter extends CustomPainter {

@@ -209,6 +209,14 @@ class Player {
   double sumShieldTimer = 0;
   bool get hasFlash => identical(rules, Levels.moba);
 
+  /// 5v5 surrender vote of my team: time left (0: none), ballots, mine
+  /// (-1 none, 0 no, 1 yes), cooldown before the next one.
+  double voteTimer = 0;
+  int voteYes = 0;
+  int voteNo = 0;
+  int myVote = -1;
+  double voteCd = 0;
+
   /// 5v5: elder burn on this hero (time left, source), drake soul cooldown,
   /// abyss soul heal left.
   double elderBurn = 0;
@@ -716,6 +724,11 @@ class Player {
     ghostTimer = o.ghostTimer;
     sumHasteTimer = o.sumHasteTimer;
     exhaustTimer = o.exhaustTimer;
+    voteTimer = o.voteTimer;
+    voteYes = o.voteYes;
+    voteNo = o.voteNo;
+    myVote = o.myVote;
+    voteCd = o.voteCd;
     igniteTimer = o.igniteTimer;
     soulHeal = o.soulHeal;
     position = o.position;

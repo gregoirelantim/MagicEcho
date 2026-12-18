@@ -180,6 +180,10 @@ enum EventType {
   /// 5v5 summoner spell landing: a = target, b = caster, extra = spell
   /// (Ignite, Exhaust on the target; Barrier, Ghost on the caster).
   summonerHit,
+
+  /// 5v5 surrender vote of team [extra]: started by a (value 0), passed
+  /// (1, everyone sees it) or failed (-1).
+  surrenderVote,
 }
 
 class GameEvent {

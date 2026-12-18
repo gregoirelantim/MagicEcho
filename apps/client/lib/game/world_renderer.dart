@@ -3133,6 +3133,8 @@ class WorldRenderer implements EventListener, CastSink {
         _unitShots.add(_UnitShot(e.x, e.y, e.x2, e.y2, math.max(0.05, e.value), rgb, e.extra == 1));
       case EventType.structureDown:
         _onStructureDown(e, c);
+      case EventType.surrenderVote:
+        break;
       case EventType.summonerHit:
         switch (Spells.byIndex(e.extra).id) {
           case 'ignite':
