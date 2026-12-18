@@ -31,7 +31,7 @@ class HeroBots {
   static const _ccFirst51 = [4, 5, 3, 2, 1];
   static const _sylve = [4, 1, 5, 3, 2];
   static const _brann = [4, 1, 3, 5, 2];
-  static const _kael = [4, 5, 3, 2, 1];
+  static const _kael = [4, 2, 5, 3, 1];
   static const _vesper = [4, 2, 3, 1, 5];
   static const _nyx = [4, 2, 3, 1, 5];
   static const _hakon = [4, 1, 3, 2, 5];
@@ -91,11 +91,15 @@ class HeroBots {
       // The fan only stacks up close (3 arrows under ~190); at range it is
       // one arrow: kept for a held target, a finish or a full mana bar.
       if (d > range * 0.92) return HeroAim.no;
-      if (d < 200 || (held && d < 300) || eFrac < 0.3 || me.mana > me.maxMana * 0.8) return at(predicted(s));
+      // The roll (empowered arrow + frenzy) is his best use of mana: the
+      // volley never takes its share.
+      if (me.mana < s.mana + Spells.tumble.mana && eFrac > 0.2) return HeroAim.no;
+      if (d < 200 || (held && d < 300) || eFrac < 0.3 || me.mana > me.maxMana * 0.85) return at(predicted(s));
       return HeroAim.no;
     }
     if (_is(s, Spells.bindingArrow)) {
       if (d > range * 0.92) return HeroAim.no;
+      if (me.mana < s.mana + Spells.tumble.mana && eFrac > 0.3 && me.cooldownLeft(2) < 3) return HeroAim.no;
       return at(predicted(s, s.windup));
     }
     // ---- Vesper
@@ -195,6 +199,9 @@ class HeroBots {
     if (_is(s, Spells.bloodLeap)) {
       if (hpFrac < 0.15 && !undying) return HeroAim.no;
       if (d > range + 30 || d < 90) return HeroAim.no;
+      // Against a ranged hero the leap is what keeps him on it: not spent
+      // when already in reach (unless it finishes).
+      if (!eMelee && d < 165 && eFrac > 0.3 && e.canMove) return HeroAim.no;
       return HeroAim(dx, dy);
     }
     if (_is(s, Spells.whirlwind)) {

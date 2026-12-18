@@ -688,7 +688,7 @@ class BotBrain {
       // otherwise. Never inside a melee's reach for free.
       final eb = e.spellFor(0);
       final eMelee = eb.kind == SpellKind.melee;
-      final eReach = eMelee ? eb.range + me.radius + 45 : eb.range * e.rangeMul + me.radius;
+      final eReach = eMelee ? eb.range + me.radius + 90 : eb.range * e.rangeMul + me.radius + 40;
       final cd = me.cooldownLeft(0);
       final outrange = reach > eReach + 6;
       // Where to stand: at the edge of our reach (Kael: longshot bonus).
@@ -723,7 +723,7 @@ class BotBrain {
     } else {
       // Melee: stick to the target (run where it is going), circle only
       // when well inside the reach.
-      if (d > reach - 30) {
+      if (d > reach - 90) {
         final lead = clampD((d - reach) / math.max(60.0, me.moveSpeed()), 0, 0.5) * skill;
         _moveTo(w, me, inp, e.x + evx * lead, e.y + evy * lead, dt);
       } else if (d < 45) {
@@ -907,11 +907,12 @@ class BotBrain {
     return _ultOk;
   }
 
-  /// Centre distance within which our basic attack reaches [e]: range plus
-  /// the target's radius, like the player's attack button.
+  /// Centre distance within which our basic attack can start on [e] (and
+  /// then always lands): the sim's lock reach (range + target radius + 40
+  /// ranged / + 90 melee), less a small margin.
   static double _basicReach(Player me, Player e) {
     final b = me.spellFor(0);
-    return b.kind == SpellKind.melee ? b.range + e.radius - 2 : b.range * me.rangeMul + e.radius - 6;
+    return b.kind == SpellKind.melee ? b.range + e.radius + 66 : b.range * me.rangeMul + e.radius + 28;
   }
 
   bool _gapCloserReady(Player me) {
@@ -1006,7 +1007,7 @@ class BotBrain {
     final eb = enemy.spellFor(0);
     if (inp.cast < 0 && me.spellFor(0).kind != SpellKind.melee && _reaction <= 0 && me.cooldownLeft(0) <= 0 &&
         ed < _basicReach(me, enemy) &&
-        (eb.kind != SpellKind.melee || ed > eb.range + 150 || !enemy.canMove) &&
+        (eb.kind != SpellKind.melee || ed > eb.range + 200 || !enemy.canMove) &&
         rng.chance(0.3 * skill)) {
       inp
         ..cast = 0
