@@ -12,6 +12,7 @@ import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
 import 'home_screen.dart' show PlayButton;
+import 'moba_ui.dart';
 import 'theme.dart';
 
 /// Back button + Cinzel title + subtitle.
@@ -48,14 +49,21 @@ String modeBlurb(GameMode m) => switch (m) {
       GameMode.duos => '${GameMode.duos.teamCount} équipes de ${GameMode.duos.teamSize}',
       GameMode.squads => '${GameMode.squads.teamCount} escouades de ${GameMode.squads.teamSize}',
       GameMode.quick => '${GameMode.quick.maxPlayers} joueurs · environ 5 min',
+      GameMode.moba => '5 contre 5 · voies, tourelles et nexus',
     };
+
+/// Modes in menu order: the 5v5 arena first, then the battle royale ones.
+const List<GameMode> menuModes = [GameMode.moba, GameMode.solo, GameMode.duos, GameMode.squads, GameMode.quick];
+
+/// Name of a mode in the menus.
+String modeTitle(GameMode m) => m.isMoba ? 'Arène 5c5' : m.label;
 
 /// Expected matchmaking wait (s): the local average when known, else a
 /// guess per mode; pushed back once [elapsed] goes past it.
 int queueEstimate(GameMode m, int elapsed) {
   var est = Settings.queueAvg > 0
       ? Settings.queueAvg.round()
-      : switch (m) { GameMode.solo => 40, GameMode.duos => 50, GameMode.squads => 60, GameMode.quick => 25 };
+      : switch (m) { GameMode.solo => 40, GameMode.duos => 50, GameMode.squads => 60, GameMode.quick => 25, GameMode.moba => 25 };
   if (elapsed >= est) est = ((elapsed + 15) / 5).ceil() * 5;
   return est;
 }
@@ -65,6 +73,7 @@ Glyph modeGlyph(GameMode m) => switch (m) {
       GameMode.duos => Glyph.users2,
       GameMode.squads => Glyph.users5,
       GameMode.quick => Glyph.bolt,
+      GameMode.moba => Glyph.swords,
     };
 
 // =============================================================================
@@ -101,20 +110,25 @@ class ModesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prof = OnlineService.I.profile.value;
-    final tier = prof == null ? 3 : Ranks.tierOf(prof.rp);
+    final arena = mode.isMoba;
+    final tier = prof == null ? 3 : (arena ? prof.moba.tier : Ranks.tierOf(prof.rp));
     final cards = [
       (
         0,
         'NORMALE',
-        'Parties sans enjeu de rang. Idéal pour tester un héros.',
+        arena
+            ? 'Sans enjeu de rang. Tout le monde choisit son héros en même temps.'
+            : 'Parties sans enjeu de rang. Idéal pour tester un héros.',
         loggedIn ? 'EN LIGNE' : 'COMPTE REQUIS',
         MagicColors.teal
       ),
       (
         1,
         'CLASSÉE',
-        'Grimpe de Fer à Maître. Gagne des PL à chaque partie.',
-        prof == null ? 'COMPTE REQUIS' : prof.rank,
+        arena
+            ? 'Grimpe de Fer à Maître : une marque par victoire. Bannissements, puis choix à tour de rôle.'
+            : 'Grimpe de Fer à Maître. Gagne des PL à chaque partie.',
+        prof == null ? 'COMPTE REQUIS' : (arena ? (prof.moba.unranked ? 'NON CLASSÉ' : prof.moba.label) : prof.rank),
         MagicColors.gold
       ),
       (2, 'ENTRAÎNEMENT', 'Contre des bots, sur ton appareil. Sans classement ni récompenses.', 'BOTS', MagicColors.violet),
@@ -158,18 +172,24 @@ class ModesPage extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 SectionTitle('FORMAT', size: 10 * u),
                 SizedBox(height: 6 * u),
-                for (final m in GameMode.values)
-                  Padding(
-                    padding: EdgeInsets.only(bottom: 5 * u),
-                    child: _FormatRow(
-                      u: u,
-                      mode: m,
-                      selected: m == mode,
-                      disabled: queue == 1 && m == GameMode.quick,
-                      onTap: () => onMode(m),
-                    ),
-                  ),
-                const Spacer(),
+                // Rows shrink a little on short screens (five formats).
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    for (final m in menuModes)
+                      Flexible(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: 4 * u),
+                          child: _FormatRow(
+                            u: u,
+                            mode: m,
+                            selected: m == mode,
+                            disabled: queue == 1 && m == GameMode.quick,
+                            onTap: () => onMode(m),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
                 if (queue == 2)
                   Pressable(
                     onTap: onTutorial,
@@ -539,7 +559,8 @@ class _FormatRow extends StatelessWidget {
       sound: Sfx.uiSelect,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        height: 44 * u,
+        height: double.infinity,
+        constraints: BoxConstraints(maxHeight: 44 * u),
         padding: EdgeInsets.symmetric(horizontal: 10 * u),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(3),
@@ -558,8 +579,8 @@ class _FormatRow extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(mode.label.toUpperCase(),
-                        style: uiStyle(13.5 * u,
+                    Text(modeTitle(mode).toUpperCase(),
+                        style: uiStyle(12.5 * u,
                             weight: FontWeight.w700, color: on ? Colors.white : MagicColors.text, spacing: 1.4)),
                     Text(disabled ? 'Non disponible en classée' : modeBlurb(mode),
                         maxLines: 1,
@@ -609,11 +630,17 @@ class PartyPage extends StatelessWidget {
     final members = p?.members ?? const <PartyMember>[];
     final leader = svc.isLeader;
     final cap = math.max(mode.teamSize, math.max(1, members.length));
+    final arena = mode.isMoba;
+    final badSize = arena && ranked && !MobaDraftRules.rankedPartyOk(members.length);
+    final prefs = svc.profile.value?.positions ?? const [0, 1, 2, 3, 4];
     String fmt(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
     final (label, sub) = searching != null
         ? ('ANNULER', 'RECHERCHE EN COURS · ${fmt(searching)} · ESTIMÉ ~${fmt(queueEstimate(mode, searching))}')
         : leader
-            ? ('TROUVER UNE PARTIE', '${ranked ? 'CLASSÉE' : 'NORMALE'} · ${mode.label.toUpperCase()}')
+            ? (
+                'TROUVER UNE PARTIE',
+                badSize ? 'CLASSÉE : SEUL, À 2, À 3 OU À 5' : '${ranked ? 'CLASSÉE' : 'NORMALE'} · ${mode.label.toUpperCase()}'
+              )
             : ('EN ATTENTE', 'LE CHEF ${p?.leader.toUpperCase() ?? ''} LANCE LA RECHERCHE');
     return Padding(
       padding: EdgeInsets.fromLTRB(14 * u, 0, 14 * u, 12 * u),
@@ -644,6 +671,7 @@ class PartyPage extends StatelessWidget {
                         ? MemberCard(
                             u: u,
                             member: members[i],
+                            arena: arena,
                             leader: members[i].user == p?.leader,
                             me: members[i].user == svc.me,
                             canKick: leader && members[i].user != svc.me,
@@ -678,6 +706,23 @@ class PartyPage extends StatelessWidget {
             );
           }),
         ),
+        if (arena) ...[
+          SizedBox(height: 6 * u),
+          // Position preference (ordered, as before every 5v5 queue).
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: PositionPrefsStrip(
+              u: u,
+              order: prefs,
+              onEdit: searching != null
+                  ? null
+                  : () async {
+                      final order = await showPositionPrefs(context, prefs);
+                      if (order != null) svc.setPositions(order);
+                    },
+            ),
+          ),
+        ],
         SizedBox(height: 8 * u),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           if (members.length > 1)
@@ -687,15 +732,22 @@ class PartyPage extends StatelessWidget {
                 secondary: true,
                 height: 36 * u,
                 onTap: svc.leaveParty),
-          const Spacer(),
-          Padding(
-            padding: EdgeInsets.only(right: 14 * u, bottom: 6 * u),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-              Text('${mode.maxPlayers} JOUEURS', style: capsStyle(10 * u, color: MagicColors.text, spacing: 1.6)),
-              SizedBox(height: 2 * u),
-              Text('Les places libres sont prises par des bots',
-                  style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
-            ]),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(left: 8 * u, right: 14 * u, bottom: 6 * u),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                Text('${mode.maxPlayers} JOUEURS', style: capsStyle(10 * u, color: MagicColors.text, spacing: 1.6)),
+                SizedBox(height: 2 * u),
+                Text(
+                    arena
+                        ? 'Après ${GameConfig.queueWait.round()} s, les places libres sont prises par des bots'
+                        : 'Les places libres sont prises par des bots',
+                    maxLines: 2,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: uiStyle(10.5 * u, color: MagicColors.textDim, weight: FontWeight.w500)),
+              ]),
+            ),
           ),
           SizedBox(
             width: 280 * u,
@@ -775,10 +827,14 @@ class MemberCard extends StatelessWidget {
   final double u;
   final PartyMember member;
   final bool leader, me, canKick;
+
+  /// 5v5 lobby: the 5v5 rank and the favourite position are shown.
+  final bool arena;
   const MemberCard(
       {super.key,
       required this.u,
       required this.member,
+      this.arena = false,
       required this.leader,
       required this.me,
       required this.canKick});
@@ -787,8 +843,10 @@ class MemberCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final h = Heroes.byIndex(member.hero);
     final glow = Color(h.glowColor);
-    final tier = Ranks.tierOf(member.rp);
-    final rank = RankLabel.parse(member.rank);
+    final tier = arena ? member.mobaTier.clamp(0, Ranks.tiers.length - 1) : Ranks.tierOf(member.rp);
+    final rank = arena && member.mobaGames == 0 && member.mobaTier == 0
+        ? const RankLabel(0, -1, 0, unranked: true)
+        : RankLabel.parse(arena ? member.mobaRank : member.rank);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(3),
@@ -856,6 +914,29 @@ class MemberCard extends StatelessWidget {
                 ),
               ]),
             ),
+            if (arena && member.positions.isNotEmpty)
+              Positioned(
+                top: 6 * u,
+                left: 6 * u,
+                child: Tooltip(
+                  message: 'Position préférée : ${positionName(member.positions.first)}',
+                  child: Container(
+                    padding: EdgeInsets.all(4 * u),
+                    decoration: BoxDecoration(
+                      color: const Color(0xCC070A12),
+                      borderRadius: BorderRadius.circular(3),
+                      border: Border.all(color: const Color(0x55D7B26A)),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      PositionIcon(member.positions.first, size: 15 * u),
+                      for (final p in member.positions.skip(1).take(1)) ...[
+                        SizedBox(width: 4 * u),
+                        PositionIcon(p, size: 11 * u, color: MagicColors.textDim),
+                      ],
+                    ]),
+                  ),
+                ),
+              ),
             if (canKick)
               Positioned(
                 top: 6 * u,

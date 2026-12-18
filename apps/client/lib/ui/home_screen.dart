@@ -18,6 +18,7 @@ import 'emblems.dart';
 import 'game_screen.dart';
 import 'glyphs.dart';
 import 'lobby_tabs.dart';
+import 'moba_ui.dart';
 import 'play_pages.dart';
 import 'splash.dart';
 import 'server_screen.dart';
@@ -706,16 +707,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 SizedBox(width: 8 * u),
                 Tooltip(
-                  message: prof.rank,
+                  message: _mode.isMoba ? (prof.moba.unranked ? 'Arène 5c5 : non classé' : prof.moba.label) : prof.rank,
                   child: Pressable(
                     onTap: () => _go(LobbyPage.profile),
                     child: _capsule(
                       u,
                       Row(mainAxisSize: MainAxisSize.min, children: [
-                        RankEmblem(tier: Ranks.tierOf(prof.rp), size: 24 * u),
+                        RankEmblem(
+                            tier: _mode.isMoba ? prof.moba.tier : Ranks.tierOf(prof.rp),
+                            size: 24 * u,
+                            dim: _mode.isMoba && prof.moba.unranked),
                         SizedBox(width: 4 * u),
-                        Text(RankLabel.parse(prof.rank).short,
-                            style: capsStyle(11 * u, color: Color(tierColor(Ranks.tierOf(prof.rp))), spacing: 1.2)),
+                        Text(_mode.isMoba ? mobaRankShort(prof.moba) : RankLabel.parse(prof.rank).short,
+                            style: capsStyle(11 * u,
+                                color: Color(tierColor(_mode.isMoba ? prof.moba.tier : Ranks.tierOf(prof.rp))),
+                                spacing: 1.2)),
                       ]),
                       left: 4 * u,
                     ),
@@ -806,7 +812,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               style: uiStyle(15 * u, weight: FontWeight.w700, color: MagicColors.text, spacing: 0.6, height: 1.1)),
           SizedBox(height: 1 * u),
           if (rank != null)
-            Text('NIVEAU ${Settings.level} · ${rank.short}',
+            Text('NIVEAU ${Settings.level} · ${_mode.isMoba ? mobaRankShort(prof!.moba) : rank.short}',
                 style: capsStyle(8.5 * u, color: MagicColors.textDim, spacing: 1.4))
           else
             Text('INVITÉ · NIVEAU ${Settings.level}',

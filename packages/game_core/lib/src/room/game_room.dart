@@ -82,8 +82,10 @@ class GameRoom {
     return p.id;
   }
 
-  int addBot({int? heroIndex}) {
-    final team = _openTeam();
+  /// [team] and [name] are set by a champion select that already seated
+  /// its bots (5v5).
+  int addBot({int? heroIndex, int? team, String? name}) {
+    team ??= _openTeam();
     if (heroIndex == null) {
       // Avoid a hero already in this team.
       final taken = {for (final p in world.players) if (p.team == team) p.hero.index};
@@ -91,12 +93,12 @@ class GameRoom {
       if (free.isNotEmpty) heroIndex = free[_rng.nextInt(free.length)];
     }
     final used = world.players.map((p) => p.name).toSet();
-    var name = botNames[_rng.nextInt(botNames.length)];
-    for (var i = 0; i < 10 && used.contains(name); i++) {
-      name = botNames[_rng.nextInt(botNames.length)];
+    var botName = name ?? botNames[_rng.nextInt(botNames.length)];
+    for (var i = 0; i < 10 && used.contains(botName); i++) {
+      botName = botNames[_rng.nextInt(botNames.length)];
     }
     final hero = Heroes.byIndex(heroIndex ?? _rng.nextInt(Heroes.all.length));
-    final p = world.addPlayer(name, team, hero, isBot: true);
+    final p = world.addPlayer(botName, team, hero, isBot: true);
     members.add(RoomMember(p.id, -1,
         brain: BotBrain(p.id, seed * 131 + p.id, skill: botSkill ?? _rng.range(0.35, 0.8))));
     return p.id;

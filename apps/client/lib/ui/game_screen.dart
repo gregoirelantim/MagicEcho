@@ -449,7 +449,7 @@ class _EndOverlayState extends State<_EndOverlay> with SingleTickerProviderState
           children: [
             Opacity(
               opacity: _iv(0.05, 0.3),
-              child: Text(won ? (widget.mode == GameMode.solo ? 'DERNIER MAGE DEBOUT' : 'VOTRE ÉQUIPE TRIOMPHE') : 'TU AS ÉTÉ ÉLIMINÉ',
+              child: Text(won ? (widget.mode == GameMode.solo ? 'DERNIER MAGE DEBOUT' : 'VOTRE ÉQUIPE TRIOMPHE') : (widget.mode.isMoba ? 'VOTRE NEXUS EST TOMBÉ' : 'TU AS ÉTÉ ÉLIMINÉ'),
                   style: capsStyle(10 * u, color: MagicColors.textDim, spacing: 4 * u)),
             ),
             SizedBox(height: 4 * u),

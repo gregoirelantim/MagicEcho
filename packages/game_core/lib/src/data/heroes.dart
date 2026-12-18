@@ -1,4 +1,18 @@
+import 'moba.dart';
 import 'spells.dart';
+
+/// Hero classes (champion select filter tabs), in tab order.
+enum HeroClass {
+  fighter('Combattant'),
+  tank('Tank'),
+  mage('Mage'),
+  assassin('Assassin'),
+  marksman('Tireur'),
+  support('Soutien');
+
+  final String label;
+  const HeroClass(this.label);
+}
 
 /// Unique passive mechanic of a hero.
 enum PassiveKind {
@@ -124,6 +138,12 @@ class HeroDef {
   /// Critical strike chance of basic attacks.
   final double critChance;
 
+  /// One or two classes (champion select tabs).
+  final List<HeroClass> classes;
+
+  /// Recommended 5v5 positions, best first.
+  final List<MobaPosition> positions;
+
   const HeroDef({
     required this.id,
     required this.name,
@@ -158,7 +178,12 @@ class HeroDef {
     this.manaRegen = 3.9,
     this.damageReduction = 0,
     this.critChance = 0,
+    required this.classes,
+    required this.positions,
   });
+
+  bool hasClass(HeroClass c) => classes.contains(c);
+  bool fits(MobaPosition p) => positions.contains(p);
 
   /// Spells by cast slot: 0 basic, 1-2 spells, 3 ultimate, 4 (echo, unused
   /// here), 5 third spell.
@@ -173,6 +198,8 @@ class HeroDef {
 class Heroes {
   static const pyra = HeroDef(
     id: 'pyra',
+    classes: [HeroClass.mage],
+    positions: [MobaPosition.mid, MobaPosition.support],
     name: 'Pyra',
     title: 'Mage de feu',
     attackSpeedPerLevel: 0.015,
@@ -214,6 +241,8 @@ class Heroes {
 
   static const glacius = HeroDef(
     id: 'glacius',
+    classes: [HeroClass.mage, HeroClass.support],
+    positions: [MobaPosition.mid, MobaPosition.support],
     name: 'Glacius',
     title: 'Mage de glace',
     attackSpeedPerLevel: 0.015,
@@ -256,6 +285,8 @@ class Heroes {
 
   static const sylve = HeroDef(
     id: 'sylve',
+    classes: [HeroClass.support, HeroClass.mage],
+    positions: [MobaPosition.support, MobaPosition.mid],
     name: 'Sylve',
     title: 'Druidesse',
     attackSpeedPerLevel: 0.02,
@@ -296,6 +327,8 @@ class Heroes {
 
   static const umbra = HeroDef(
     id: 'umbra',
+    classes: [HeroClass.assassin],
+    positions: [MobaPosition.jungle, MobaPosition.mid],
     name: 'Umbra',
     title: "Assassin de l'ombre",
     attackSpeedPerLevel: 0.04,
@@ -337,6 +370,8 @@ class Heroes {
 
   static const brann = HeroDef(
     id: 'brann',
+    classes: [HeroClass.tank, HeroClass.support],
+    positions: [MobaPosition.support, MobaPosition.solo],
     name: 'Brann',
     title: 'Gardien runique',
     attackSpeedPerLevel: 0.02,
@@ -380,6 +415,8 @@ class Heroes {
 
   static const kael = HeroDef(
     id: 'kael',
+    classes: [HeroClass.marksman],
+    positions: [MobaPosition.duo],
     name: 'Kael',
     title: 'Archer astral',
     attackSpeedPerLevel: 0.045,
@@ -419,6 +456,8 @@ class Heroes {
 
   static const vesper = HeroDef(
     id: 'vesper',
+    classes: [HeroClass.assassin, HeroClass.marksman],
+    positions: [MobaPosition.jungle, MobaPosition.duo],
     name: 'Vesper',
     title: "L'Illusionniste",
     attackSpeedPerLevel: 0.04,
@@ -464,6 +503,8 @@ class Heroes {
   // ================================================================ new heroes
   static const hakon = HeroDef(
     id: 'hakon',
+    classes: [HeroClass.marksman],
+    positions: [MobaPosition.duo, MobaPosition.mid],
     name: 'Hakon',
     title: 'Le Trappeur',
     attackSpeedPerLevel: 0.04,
@@ -506,6 +547,8 @@ class Heroes {
 
   static const morga = HeroDef(
     id: 'morga',
+    classes: [HeroClass.tank, HeroClass.fighter],
+    positions: [MobaPosition.solo, MobaPosition.jungle],
     name: 'Morga',
     title: 'La Geôlière',
     attackSpeedPerLevel: 0.025,
@@ -546,6 +589,8 @@ class Heroes {
 
   static const rikko = HeroDef(
     id: 'rikko',
+    classes: [HeroClass.marksman],
+    positions: [MobaPosition.duo, MobaPosition.mid],
     name: 'Rikko',
     title: "L'Artificier",
     attackSpeedPerLevel: 0.045,
@@ -587,6 +632,8 @@ class Heroes {
 
   static const vhar = HeroDef(
     id: 'vhar',
+    classes: [HeroClass.fighter],
+    positions: [MobaPosition.solo, MobaPosition.jungle],
     name: 'Vhar',
     title: 'Le Berserker de sang',
     attackSpeedPerLevel: 0.03,
@@ -628,6 +675,8 @@ class Heroes {
 
   static const nyx = HeroDef(
     id: 'nyx',
+    classes: [HeroClass.mage],
+    positions: [MobaPosition.mid, MobaPosition.solo],
     name: 'Nyx',
     title: 'Tisseuse du vide',
     attackSpeedPerLevel: 0.015,
