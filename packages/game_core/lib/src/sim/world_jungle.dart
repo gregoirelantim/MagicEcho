@@ -19,6 +19,7 @@ extension _Jungle on World {
   /// by jungle ring, richer and tougher toward the centre.
   (double, double, double) campTier(int i) {
     final c = map.camps[i];
+    if (moba) return (1.0, 1.0, MobaConfig.campRespawn(c.type));
     if (c.home) return (1.0, 1.0, 45);
     final ring = Monsters.ringOf(dist(c.x, c.y, map.centerX, map.centerY), baseRing);
     return (Monsters.ringStats[ring], Monsters.ringRewards[ring], Monsters.ringRespawn[ring]);
@@ -46,6 +47,7 @@ extension _Jungle on World {
       if (epicTimers[i] <= 0) _spawnEpic(i);
     }
     for (final m in List.of(monsters)) {
+      if (m.team >= 0) continue; // 5v5 minions and structures: world_moba
       _monsterThink(m);
     }
     for (var i = _bolts.length - 1; i >= 0; i--) {
@@ -284,9 +286,14 @@ extension _Jungle on World {
 
   // ================================================================ damage
 
+  /// Can [src]'s spells (not basics) hurt [m]? Not own minions/structures,
+  /// and spells do not damage structures (Wild Rift).
+  bool _spellHits(Player src, Monster m) => m.team < 0 || (m.team != src.team && !m.def.isStructure);
+
   void _monstersCircle(Player src, double x, double y, double r, double dmg, SpellDef spell) {
     if (monsters.isEmpty) return;
     for (final m in List.of(monsters)) {
+      if (!_spellHits(src, m)) continue;
       if (dist2(x, y, m.x, m.y) <= sqr(r + m.radius)) _hitMonster(src, m, dmg, spell);
     }
   }
@@ -295,6 +302,7 @@ extension _Jungle on World {
       SpellDef spell, {bool basic = false}) {
     if (monsters.isEmpty) return;
     for (final m in List.of(monsters)) {
+      if (m.team >= 0 && (m.team == src.team || (m.def.isStructure && !basic))) continue;
       if (inCone(src.x, src.y, angle, aperture, range, m.x, m.y, m.radius)) {
         _hitMonster(src, m, dmg, spell, basic: basic);
       }
@@ -307,6 +315,7 @@ extension _Jungle on World {
     Monster? one;
     var bd = double.infinity;
     for (final m in monsters) {
+      if (m.team >= 0 && m.team == src.team) continue;
       if (!inCone(src.x, src.y, angle, aperture, range, m.x, m.y, m.radius)) continue;
       final d = dist2(src.x, src.y, m.x, m.y);
       if (d < bd) {
@@ -326,6 +335,10 @@ extension _Jungle on World {
 
   void _hitMonster(Player src, Monster m, double amount, SpellDef spell, {bool basic = false}) {
     if (m.hp <= 0 || m.returning || !src.alive) return;
+    if (m.team >= 0) {
+      this._heroHitsMobaUnit(src, m, amount, spell, basic: basic);
+      return;
+    }
     if (_isDrake(m)) _drakeJoin(src);
     // Monsters keep the gentler level curve (jungle pacing is tuned on it).
     final dm = src.damageMul;

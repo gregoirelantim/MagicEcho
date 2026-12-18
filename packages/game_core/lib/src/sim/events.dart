@@ -168,6 +168,14 @@ enum EventType {
 
   /// The bases switch off (endgame): global.
   basesDown,
+
+  /// 5v5: a minion (extra 0) or turret (extra 1) shot: a = shooter id & 0x7FFF,
+  /// x/y -> x2/y2, value = flight time.
+  mobaShot,
+
+  /// 5v5: a structure falls (a = tower spot, b = killer, extra = its team,
+  /// value = TowerKind index) or an inhibitor is back (value -1). Global.
+  structureDown,
 }
 
 class GameEvent {
@@ -200,5 +208,6 @@ class GameEvent {
       type == EventType.epicSpawn ||
       type == EventType.epicKilled ||
       type == EventType.drakeSoon ||
-      type == EventType.basesDown;
+      type == EventType.basesDown ||
+      type == EventType.structureDown;
 }

@@ -172,6 +172,13 @@ class Player {
   double downedTimer = 0;
   double reviveProgress = 0;
   int kills = 0;
+
+  /// 5v5: minions last-hit (creep score).
+  int cs = 0;
+
+  /// 5v5 position (see [MobaPosition]): 0 solo (colossus lane), 1 jungle,
+  /// 2 mid, 3 duo (drake lane), 4 support; -1 none.
+  int position = -1;
   double damageDealt = 0;
   int placement = 0;
   int lastHitBy = -1;
@@ -753,6 +760,19 @@ class Monster {
 
   /// Drake tier (1..3), 0 for other monsters.
   int tier = 0;
+
+  /// 5v5 arena: owning team of a minion or structure (-1 neutral monster),
+  /// its lane (0 top, 1 mid, 2 bottom, -1 none), next lane waypoint, the
+  /// structure spot (-1 for others) and the monster it fights (-1 none; a
+  /// player is in [target]).
+  int team = -1;
+  int lane = -1;
+  int waypoint = 0;
+  int tower = -1;
+  int targetMon = -1;
+
+  /// Turret: consecutive hits on the same hero (damage ramp).
+  int streak = 0;
 
   Monster({
     required this.id,

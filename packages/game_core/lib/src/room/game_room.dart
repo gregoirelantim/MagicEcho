@@ -6,6 +6,7 @@ import '../data/config.dart';
 import '../data/heroes.dart';
 import '../map/game_map.dart';
 import '../map/map_generator.dart';
+import '../map/moba_map.dart';
 import '../net/protocol.dart';
 import '../net/snapshot.dart';
 import '../sim/entities.dart';
@@ -56,7 +57,10 @@ class GameRoom {
   static const int maxInputsPerTick = 3;
 
   GameRoom({required this.seed, required this.mode, GameMap? map})
-      : map = map ?? MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount),
+      : map = map ??
+            (mode.isMoba
+                ? MobaMapGenerator.generate(seed)
+                : MapGenerator.generate(seed, size: mode.mapSize, spawns: mode.teamCount)),
         _rng = Rng(seed * 7 + 3) {
     world = World(map: this.map, mode: mode, seed: seed);
   }

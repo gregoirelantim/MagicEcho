@@ -4,6 +4,7 @@ import '../data/config.dart';
 import '../data/heroes.dart';
 import '../data/items.dart';
 import '../data/shop.dart';
+import '../data/moba.dart';
 import '../data/monsters.dart';
 import '../data/props.dart';
 import '../data/spells.dart';
@@ -21,6 +22,7 @@ import 'player_sim.dart';
 part 'world_bases.dart';
 part 'world_heroes.dart';
 part 'world_jungle.dart';
+part 'world_moba.dart';
 part 'world_props.dart';
 
 /// Authoritative simulation of a match. Deterministic for a given seed and
@@ -144,7 +146,22 @@ class World implements CastSink {
       for (final l in map.lairs)
         GameConfig.epicFirstSpawn[l.type % GameConfig.epicFirstSpawn.length] * mode.pace
     ];
+    if (map.isMoba) this._mobaInit();
   }
+
+  /// 5v5 arena (lanes, minions, structures) instead of a battle royale.
+  bool get moba => map.isMoba;
+  final _MobaState _moba = _MobaState();
+
+  /// 5v5: is this structure spot destroyed? / its inhibitor respawn timer.
+  bool towerDown(int spot) => _moba.down.length > spot && _moba.down[spot];
+  double inhibitorTimer(int spot) => _moba.inhibTimer.length > spot ? _moba.inhibTimer[spot] : 0;
+
+  /// 5v5: what a team's minions and structures see (x, y, radius triples).
+  List<double> mobaEyes(int team) => this._mobaEyes(team);
+
+  /// 5v5: can this structure be damaged now (the one before it fell)?
+  bool structureVulnerable(Monster m) => this._structureVulnerable(m);
 
   bool get started => time >= 0;
   Player? byId(int id) => _byId[id];
@@ -344,6 +361,7 @@ class World implements CastSink {
       _updateProjectiles();
       _updateProbes();
       _updateDecoys();
+      if (moba) this._updateMoba();
       if (jungleEnabled) this._updateJungle();
       if (map.props.isNotEmpty) this._updateProps();
       _updateAreas();
@@ -1028,7 +1046,7 @@ class World implements CastSink {
     }
     {
       for (final m in monsters) {
-        if (m.hp <= 0) continue;
+        if (m.hp <= 0 || (m.team >= 0 && m.team == p.team)) continue;
         final d = dist(p.x, p.y, m.x, m.y);
         if (d > reach + m.radius) continue;
         final dev = wrapAngle(math.atan2(m.y - p.y, m.x - p.x) - angle).abs();
@@ -1204,6 +1222,9 @@ class World implements CastSink {
             final m = monsters[mi];
             if (pr.hits.contains(m.id)) continue;
             if (guided && (!pr.homingMonster || m.id != pr.homing)) continue;
+            // 5v5: own minions / structures let it through; spells pass over
+            // structures (only basics and minions damage them).
+            if (m.team >= 0 && (m.team == pr.team || (m.def.isStructure && !_isBasic(owner, pr.def)))) continue;
             if (dist2(pr.x, pr.y, m.x, m.y) > sqr(m.radius + pr.radius)) continue;
             var dmg = pr.damage;
             final passive = owner.hero.passive;
@@ -1785,7 +1806,7 @@ class World implements CastSink {
   int get aliveCount => players.where((p) => p.alive || p.respawning).length;
 
   /// Respawns still possible (before the endgame cutoff).
-  bool get respawnAllowed => time < GameConfig.respawnCutoff * mode.pace;
+  bool get respawnAllowed => moba || time < GameConfig.respawnCutoff * mode.pace;
 
   /// MOBA phase: bases (barrier, fountain, recall) work until the cutoff.
   bool get basesOn => basesEnabled && map.bases.isNotEmpty && respawnAllowed && !ended;
@@ -1877,7 +1898,7 @@ class World implements CastSink {
   }
 
   void _checkWin() {
-    if (ended) return;
+    if (ended || moba) return;
     final teams = aliveTeams();
     final initialTeams = {for (final p in players) p.team};
     if (initialTeams.length < 2) return;
@@ -2070,6 +2091,8 @@ class World implements CastSink {
     if (t.spawnShieldTimer > 0 && src != t) return 0;
     // Inside its own base (MOBA phase) a hero is out of the enemies' reach.
     if (src != null && src != t && inOwnBase(t)) return 0;
+    // 5v5: minions and turrets around answer the call for help.
+    if (moba && src != null && src.team != t.team) _moba.heroAggro[src.id] = time;
     if (t.channel == Channel.recall) t.channel = Channel.none;
     var amt = src != null ? amount * GameConfig.heroDamageScale : amount;
     if (src != null && src != t && time < GameConfig.pvpTruceTime) amt *= GameConfig.pvpTruceFactor;
@@ -2469,7 +2492,7 @@ class World implements CastSink {
         value: comesBack ? 1 : 0));
     if (comesBack) {
       // Respawn: keeps level, ranks, items and gold.
-      t.respawnTimer = GameConfig.respawnDelay;
+      t.respawnTimer = moba ? this._mobaDeathTime(t) : GameConfig.respawnDelay;
       return;
     }
 

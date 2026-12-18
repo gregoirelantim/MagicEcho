@@ -2,6 +2,10 @@
 /// monsters spawn at fixed times in their lair and are worth fighting for.
 enum MonsterAttack { melee, ranged }
 
+/// What a monster entry is: a neutral jungle creature, a lane minion or a
+/// structure of the 5v5 arena (turret, inhibitor, nexus).
+enum MonsterRole { jungle, minion, structure }
+
 class MonsterDef {
   final String id;
   final String name;
@@ -33,6 +37,14 @@ class MonsterDef {
   final double specialCooldown;
   final double specialWindup;
 
+  final MonsterRole role;
+
+  /// Jungle buff granted to the killer (0 none, 1 blue, 2 red).
+  final int buff;
+
+  /// Structures: share of hero damage ignored (fortified walls).
+  final double toughness;
+
   const MonsterDef({
     required this.id,
     required this.name,
@@ -52,9 +64,15 @@ class MonsterDef {
     this.specialDamage = 0,
     this.specialCooldown = 0,
     this.specialWindup = 0,
+    this.role = MonsterRole.jungle,
+    this.buff = 0,
+    this.toughness = 0,
   });
 
   int get index => Monsters.all.indexOf(this);
+  bool get isMinion => role == MonsterRole.minion;
+  bool get isStructure => role == MonsterRole.structure;
+  bool get attacks => damage > 0;
 }
 
 class Monsters {
@@ -147,8 +165,68 @@ class Monsters {
       specialCooldown: 6,
       specialWindup: 1.1);
 
+  // ---------------------------------------------------------- 5v5 arena
+  // (stats in Magic Echo units: hero HP ~1.5 x Wild Rift's, ranges ~0.6 x)
+
+  static const minionMelee = MonsterDef(
+      id: 'minion_melee', name: 'Sbire de mêlée', hp: 720, damage: 18, range: 55, attackCooldown: 1.25,
+      speed: 192, radius: 22, xp: 62, gold: 21, orbs: 0, role: MonsterRole.minion);
+  static const minionCaster = MonsterDef(
+      id: 'minion_caster', name: 'Sbire lanceur', hp: 450, damage: 28, range: 300, attackCooldown: 1.6,
+      speed: 192, radius: 20, attack: MonsterAttack.ranged, xp: 31, gold: 15, orbs: 0, role: MonsterRole.minion);
+  static const minionSiege = MonsterDef(
+      id: 'minion_siege', name: 'Sbire de siège', hp: 1350, damage: 60, range: 330, attackCooldown: 2.0,
+      speed: 192, radius: 30, attack: MonsterAttack.ranged, xp: 94, gold: 55, orbs: 0, role: MonsterRole.minion);
+  static const minionSuper = MonsterDef(
+      id: 'minion_super', name: 'Super-sbire', hp: 2500, damage: 120, range: 75, attackCooldown: 0.85,
+      speed: 192, radius: 34, xp: 97, gold: 40, orbs: 0, role: MonsterRole.minion);
+  static const turretOuter = MonsterDef(
+      id: 'turret_outer', name: 'Tour extérieure', hp: 5000, damage: 260, range: 450, attackCooldown: 1.0,
+      speed: 0, radius: 70, attack: MonsterAttack.ranged, xp: 0, gold: 250, orbs: 0, role: MonsterRole.structure);
+  static const turretInner = MonsterDef(
+      id: 'turret_inner', name: 'Tour intérieure', hp: 5200, damage: 290, range: 450, attackCooldown: 1.0,
+      speed: 0, radius: 70, attack: MonsterAttack.ranged, xp: 0, gold: 225, orbs: 0, role: MonsterRole.structure);
+  static const turretInhib = MonsterDef(
+      id: 'turret_inhib', name: 'Tour d\'inhibiteur', hp: 5500, damage: 320, range: 450, attackCooldown: 1.0,
+      speed: 0, radius: 70, attack: MonsterAttack.ranged, xp: 0, gold: 200, orbs: 0, role: MonsterRole.structure);
+  static const inhibitor = MonsterDef(
+      id: 'inhibitor', name: 'Inhibiteur', hp: 4000, damage: 0, range: 0, attackCooldown: 1,
+      speed: 0, radius: 72, xp: 0, gold: 50, orbs: 0, role: MonsterRole.structure);
+  static const turretNexus = MonsterDef(
+      id: 'turret_nexus', name: 'Tour du nexus', hp: 5000, damage: 320, range: 450, attackCooldown: 1.0,
+      speed: 0, radius: 70, attack: MonsterAttack.ranged, xp: 0, gold: 50, orbs: 0, role: MonsterRole.structure);
+  static const nexus = MonsterDef(
+      id: 'nexus', name: 'Nexus', hp: 5500, damage: 0, range: 0, attackCooldown: 1,
+      speed: 0, radius: 110, xp: 0, gold: 0, orbs: 0, role: MonsterRole.structure);
+  static const tideSpirit = MonsterDef(
+      id: 'tide_spirit', name: 'Esprit des marées', hp: 2100, damage: 42, range: 300, attackCooldown: 1.4,
+      speed: 150, radius: 46, attack: MonsterAttack.ranged, xp: 140, gold: 80, orbs: 0, buff: 1);
+  static const emberBeast = MonsterDef(
+      id: 'ember_beast', name: 'Bête de braise', hp: 2100, damage: 52, range: 70, attackCooldown: 1.2,
+      speed: 150, radius: 46, xp: 140, gold: 80, orbs: 0, buff: 2);
+  static const marshToad = MonsterDef(
+      id: 'marsh_toad', name: 'Crapaud des marais', hp: 1700, damage: 46, range: 280, attackCooldown: 1.5,
+      speed: 140, radius: 44, attack: MonsterAttack.ranged, xp: 120, gold: 70, orbs: 0);
+  static const stilt = MonsterDef(
+      id: 'stilt', name: 'Échassier', hp: 800, damage: 30, range: 60, attackCooldown: 1.0,
+      speed: 200, radius: 30, xp: 36, gold: 16, orbs: 0);
+  static const stiltMother = MonsterDef(
+      id: 'stilt_mother', name: 'Mère échassière', hp: 1300, damage: 40, range: 66, attackCooldown: 1.1,
+      speed: 200, radius: 40, xp: 70, gold: 36, orbs: 0);
+  static const shardling = MonsterDef(
+      id: 'shardling', name: 'Éclat de golem', hp: 900, damage: 34, range: 60, attackCooldown: 1.3,
+      speed: 140, radius: 32, xp: 40, gold: 20, orbs: 0);
+  static const fordShell = MonsterDef(
+      id: 'ford_shell', name: 'Carapace des gués', hp: 1500, damage: 0, range: 0, attackCooldown: 1,
+      speed: 170, radius: 40, xp: 110, gold: 70, orbs: 0);
+
   /// Network order: append only.
-  static const List<MonsterDef> all = [wolf, alpha, golem, wisp, colossus, wyrm];
+  static const List<MonsterDef> all = [
+    wolf, alpha, golem, wisp, colossus, wyrm, //
+    minionMelee, minionCaster, minionSiege, minionSuper,
+    turretOuter, turretInner, turretInhib, inhibitor, turretNexus, nexus,
+    tideSpirit, emberBeast, marshToad, stilt, stiltMother, shardling, fordShell,
+  ];
   static MonsterDef byIndex(int i) => all[i.clamp(0, all.length - 1)];
 
   /// Camp compositions (index = [CampSpot.type]; append only). 3 and 4 are
@@ -160,6 +238,15 @@ class Monsters {
     [wolf, wolf],
     [wisp, wisp],
     [golem, alpha],
+    // 5v5 arena (see MobaConfig.camp*): blue, red, toad, wolves, stilts,
+    // golems, river shell.
+    [tideSpirit],
+    [emberBeast],
+    [marshToad],
+    [alpha, wolf, wolf],
+    [stiltMother, stilt, stilt, stilt],
+    [golem, shardling],
+    [fordShell],
   ];
   static const List<String> campNames = [
     'Meute des brumes',
@@ -168,6 +255,13 @@ class Monsters {
     'Louveteaux',
     'Lueurs',
     'Gardiens des ruines',
+    'Esprit des marées',
+    'Bête de braise',
+    'Crapaud des marais',
+    'Meute des brumes',
+    'Nichée d\'échassiers',
+    'Golems de ruines',
+    'Carapace des gués',
   ];
 
   /// Jungle ring of a camp: 0 outer (weak, near the bases), 1 middle, 2 inner

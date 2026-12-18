@@ -6,7 +6,7 @@ import '../map/game_map.dart';
 import '../sim/input.dart';
 import 'binary.dart';
 
-const int protocolVersion = 16;
+const int protocolVersion = 17;
 
 /// Message type ids (first byte of every message).
 class Msg {
@@ -369,6 +369,22 @@ class MapCodec {
         ..f32(b.x)
         ..f32(b.y);
     }
+    w.u8(m.lanes.length);
+    for (final l in m.lanes) {
+      w.u16(l.length);
+      for (final v in l) {
+        w.f32(v);
+      }
+    }
+    w.u8(m.towers.length);
+    for (final t in m.towers) {
+      w
+        ..u8(t.team)
+        ..u8(t.lane + 1)
+        ..u8(t.kind.index)
+        ..f32(t.x)
+        ..f32(t.y);
+    }
   }
 
   static GameMap read(BinReader r) {
@@ -406,6 +422,15 @@ class MapCodec {
     final lairs = [for (var i = 0, n = r.u8(); i < n; i++) CampSpot(i, r.u8(), r.f32(), r.f32())];
     final props = [for (var i = 0, n = r.u16(); i < n; i++) PropSpot(i, r.u8(), r.f32(), r.f32(), r.f32())];
     final bases = [for (var i = 0, n = r.u8(); i < n; i++) BaseSpot(i, r.f32(), r.f32())];
+    final lanes = <List<double>>[];
+    for (var i = 0, n = r.u8(); i < n; i++) {
+      final k = r.u16();
+      lanes.add([for (var j = 0; j < k; j++) r.f32()]);
+    }
+    final towers = [
+      for (var i = 0, n = r.u8(); i < n; i++)
+        TowerSpot(i, r.u8(), r.u8() - 1, TowerKind.values[r.u8()], r.f32(), r.f32())
+    ];
     return GameMap(
       width: width,
       height: height,
@@ -418,6 +443,8 @@ class MapCodec {
       lairs: lairs,
       props: props,
       bases: bases,
+      lanes: lanes,
+      towers: towers,
     );
   }
 }

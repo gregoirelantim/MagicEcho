@@ -93,6 +93,23 @@ class BaseSpot {
   const BaseSpot(this.id, this.x, this.y);
 }
 
+/// MOBA structure kinds (network order: append only).
+enum TowerKind { outer, inner, inhibTurret, inhibitor, nexusTurret, nexus }
+
+/// MOBA structure spot: a turret, an inhibitor or the nexus of [team]
+/// ([lane] 0 top, 1 mid, 2 bottom, -1 for the nexus and its turrets).
+class TowerSpot {
+  final int id;
+  final int team;
+  final int lane;
+  final TowerKind kind;
+  final double x;
+  final double y;
+  const TowerSpot(this.id, this.team, this.lane, this.kind, this.x, this.y);
+
+  bool get isTurret => kind != TowerKind.inhibitor && kind != TowerKind.nexus;
+}
+
 /// Interactive map object (type = PropType index). [angle]: wind rune
 /// direction.
 class PropSpot {
@@ -124,6 +141,15 @@ class GameMap {
   /// Team bases (index = team), see [GameConfig.baseRadius].
   final List<BaseSpot> bases;
 
+  /// MOBA: the three lanes (0 top, 1 mid, 2 bottom) as flattened x,y
+  /// polylines from team 0's nexus to team 1's; empty on battle royale maps.
+  final List<List<double>> lanes;
+
+  /// MOBA structures (turrets, inhibitors, nexus).
+  final List<TowerSpot> towers;
+
+  bool get isMoba => towers.isNotEmpty;
+
   /// Flattened x,y pairs (server only, not sent).
   final List<double> spawns;
   final List<double> lootSpots;
@@ -150,6 +176,8 @@ class GameMap {
     this.lairs = const [],
     this.props = const [],
     this.bases = const [],
+    this.lanes = const [],
+    this.towers = const [],
     this.spawns = const [],
     this.lootSpots = const [],
   }) {

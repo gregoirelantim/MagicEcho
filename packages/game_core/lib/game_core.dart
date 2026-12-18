@@ -7,6 +7,7 @@ export 'src/ai/bot_brain.dart';
 export 'src/ai/nav_grid.dart';
 export 'src/map/game_map.dart';
 export 'src/map/map_generator.dart';
+export 'src/map/moba_map.dart';
 export 'src/sim/collider.dart';
 export 'src/sim/entities.dart';
 export 'src/sim/events.dart';

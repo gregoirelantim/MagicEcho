@@ -227,6 +227,9 @@ class MonsterView {
 
   /// Bit 0 returning, 1 attack wind-up, 2 special wind-up.
   int flags = 0;
+
+  /// 5v5: owning team of a minion / structure (-1 neutral).
+  int team = -1;
   double windup = 0;
   double specialWindup = 0;
   double specialX = 0;
@@ -244,6 +247,7 @@ class MonsterView {
   void copyFrom(MonsterView o) {
     id = o.id;
     type = o.type;
+    team = o.team;
     x = o.x;
     y = o.y;
     aim = o.aim;
@@ -373,6 +377,7 @@ class SnapshotCodec {
       {required int recipientId}) {
     final team = perspective.team;
     final viewers = [for (final p in w.players) if (p.team == team) p];
+    final eyes = w.moba ? w.mobaEyes(team) : null;
     final out = BinWriter(4096)
       ..u8(Msg.snapshot)
       ..u32(w.tick)
@@ -402,7 +407,7 @@ class SnapshotCodec {
     final visible = <Player>[];
     for (final p in w.players) {
       if (!p.alive && p.team != team) continue;
-      if (Vision.teamSees(viewers, team, p, w.map)) visible.add(p);
+      if (Vision.teamSeesE(viewers, eyes, team, p, w.map)) visible.add(p);
     }
     out.u8(visible.length);
     for (final p in visible) {
@@ -412,7 +417,7 @@ class SnapshotCodec {
     // projectiles
     final projs = [
       for (final pr in w.projectiles)
-        if (pr.team == team || Vision.pointVisible(viewers, pr.x, pr.y, 120)) pr
+        if (pr.team == team || Vision.pointVisibleE(viewers, eyes, pr.x, pr.y, 120)) pr
     ];
     out.u16(projs.length);
     for (final pr in projs) {
@@ -435,7 +440,7 @@ class SnapshotCodec {
       for (final a in w.areas)
         if (a.team == team ||
             (a.kind != AreaKind.trap
-                ? Vision.pointVisible(viewers, a.x, a.y, a.radius)
+                ? Vision.pointVisibleE(viewers, eyes, a.x, a.y, a.radius)
                 : w.trapSeenBy(a, viewers, team)))
           a
     ];
@@ -458,7 +463,7 @@ class SnapshotCodec {
     // decoys (Mirage)
     final decoys = [
       for (final d in w.decoys)
-        if (d.team == team || Vision.pointVisible(viewers, d.x, d.y, 30)) d
+        if (d.team == team || Vision.pointVisibleE(viewers, eyes, d.x, d.y, 30)) d
     ];
     out.u8(decoys.length);
     for (final d in decoys) {
@@ -479,7 +484,7 @@ class SnapshotCodec {
     // monsters (epics always known: they are global objectives)
     final mons = [
       for (final m in w.monsters)
-        if (m.def.epic || Vision.pointVisible(viewers, m.x, m.y, m.def.radius)) m
+        if (m.def.epic || m.def.isStructure || Vision.pointVisibleE(viewers, eyes, m.x, m.y, m.def.radius)) m
     ];
     out.u8(mons.length);
     for (final m in mons) {
@@ -494,6 +499,7 @@ class SnapshotCodec {
         ..f32(m.maxHp)
         ..i16(m.target)
         ..u8(f)
+        ..u8(m.team + 1)
         ..f32(m.windup)
         ..u8((m.hitFlash * 255).round().clamp(0, 255));
       if (m.specialWindup > 0) {
@@ -516,7 +522,7 @@ class SnapshotCodec {
     final walls = [
       for (final wl in w.walls)
         if (wl.team == team ||
-            Vision.segmentVisible(viewers, wl.x1, wl.y1, wl.x2, wl.y2, 60))
+            Vision.segmentVisibleE(viewers, eyes, wl.x1, wl.y1, wl.x2, wl.y2, 60))
           wl
     ];
     out.u8(walls.length);
@@ -536,7 +542,7 @@ class SnapshotCodec {
     // loot
     final loot = [
       for (final l in w.loot)
-        if (Vision.pointVisible(viewers, l.x, l.y, 40)) l
+        if (Vision.pointVisibleE(viewers, eyes, l.x, l.y, 40)) l
     ];
     out.u16(loot.length);
     for (final l in loot) {
@@ -553,7 +559,7 @@ class SnapshotCodec {
     // temporary bushes
     final bushes = [
       for (final b in w.tempBushes)
-        if (Vision.pointVisible(viewers, b.x, b.y, b.r)) b
+        if (Vision.pointVisibleE(viewers, eyes, b.x, b.y, b.r)) b
     ];
     out.u8(bushes.length);
     for (final b in bushes) {
@@ -608,7 +614,7 @@ class SnapshotCodec {
     // echo probe waves: own team's, and enemy waves passing through our vision
     final pw = [
       for (final pr in w.probes)
-        if (pr.team == team || Vision.pointVisible(viewers, pr.x, pr.y, 200)) pr
+        if (pr.team == team || Vision.pointVisibleE(viewers, eyes, pr.x, pr.y, 200)) pr
     ];
     out.u8(pw.length);
     for (final p in pw) {
@@ -623,7 +629,7 @@ class SnapshotCodec {
     // events
     final evs = <GameEvent>[];
     for (final e in w.events) {
-      if (_eventVisible(w, e, viewers, team, recipientId)) evs.add(e);
+      if (_eventVisible(w, e, viewers, team, recipientId, eyes)) evs.add(e);
     }
     out.u16(evs.length);
     for (final e in evs) {
@@ -642,7 +648,7 @@ class SnapshotCodec {
   }
 
   static bool _eventVisible(
-      World w, GameEvent e, List<Player> viewers, int team, int recipient) {
+      World w, GameEvent e, List<Player> viewers, int team, int recipient, [List<double>? eyes]) {
     if (e.isGlobal) return true;
     if (e.type == EventType.teamPing) return e.value.round() == team;
     switch (e.type) {
@@ -652,9 +658,9 @@ class SnapshotCodec {
       case EventType.monsterBolt:
       case EventType.monsterKilled:
         if (e.b == recipient) return true;
-        return Vision.pointVisible(viewers, e.x, e.y, 250);
+        return Vision.pointVisibleE(viewers, eyes, e.x, e.y, 250);
       case EventType.monsterSpecial:
-        return Vision.pointVisible(viewers, e.x, e.y, 600);
+        return Vision.pointVisibleE(viewers, eyes, e.x, e.y, 600);
       case EventType.augOffer:
       case EventType.augPicked:
         return e.a == recipient;
@@ -673,7 +679,7 @@ class SnapshotCodec {
       case EventType.hit:
       case EventType.heal:
         if (actor != null && actor.team != team) {
-          if (!Vision.teamSees(viewers, team, actor)) {
+          if (!Vision.teamSeesE(viewers, eyes, team, actor)) {
             // Damage dealt by our team is always shown.
             final src = e.b >= 0 ? w.byId(e.b) : null;
             return e.type == EventType.damage && src != null && src.team == team;
@@ -681,7 +687,7 @@ class SnapshotCodec {
         }
         return true;
       default:
-        return Vision.pointVisible(viewers, e.x, e.y, 250);
+        return Vision.pointVisibleE(viewers, eyes, e.x, e.y, 250);
     }
   }
 
@@ -1106,6 +1112,7 @@ class SnapshotCodec {
         ..maxHp = r.f32()
         ..target = r.i16()
         ..flags = r.u8()
+        ..team = r.u8() - 1
         ..windup = r.f32()
         ..hitFlash = r.u8() / 255;
       if (m.charging) {

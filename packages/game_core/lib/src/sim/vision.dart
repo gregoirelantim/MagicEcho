@@ -36,6 +36,37 @@ class Vision {
     return true;
   }
 
+  // ---- 5v5: allied minions and structures also see ([eyes]: flattened
+  // x, y, radius triples; null on battle royale maps). They do not see into
+  // bushes nor through stealth.
+
+  static bool teamSeesE(List<Player> viewers, List<double>? eyes, int team, Player target, [GameMap? map]) {
+    if (teamSees(viewers, team, target, map)) return true;
+    if (eyes == null || !target.alive || target.stealthed) return false;
+    if (target.bushPatch >= 0 && target.revealTimer <= 0) return false;
+    return eyesSee(eyes, target.x, target.y, target.radius);
+  }
+
+  static bool pointVisibleE(List<Player> viewers, List<double>? eyes, double x, double y, [double margin = 0]) =>
+      pointVisible(viewers, x, y, margin) || (eyes != null && eyesSee(eyes, x, y, margin));
+
+  static bool segmentVisibleE(
+      List<Player> viewers, List<double>? eyes, double x1, double y1, double x2, double y2, double margin) {
+    if (segmentVisible(viewers, x1, y1, x2, y2, margin)) return true;
+    if (eyes == null) return false;
+    for (var i = 0; i + 2 < eyes.length; i += 3) {
+      if (segPointDist2(x1, y1, x2, y2, eyes[i], eyes[i + 1]) <= sqr(eyes[i + 2] + margin)) return true;
+    }
+    return false;
+  }
+
+  static bool eyesSee(List<double> eyes, double x, double y, double margin) {
+    for (var i = 0; i + 2 < eyes.length; i += 3) {
+      if (dist2(eyes[i], eyes[i + 1], x, y) <= sqr(eyes[i + 2] + margin)) return true;
+    }
+    return false;
+  }
+
   /// Is a point (with a margin) inside the vision of one of [viewers]?
   static bool pointVisible(List<Player> viewers, double x, double y,
       [double margin = 0]) {

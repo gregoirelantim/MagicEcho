@@ -1,3 +1,5 @@
+import 'moba.dart';
+
 /// Game modes.
 enum GameMode {
   solo(teamSize: 1, maxPlayers: 16, label: 'Solo', mapSize: GameConfig.bigMapSize),
@@ -5,7 +7,10 @@ enum GameMode {
   squads(teamSize: 4, maxPlayers: 16, label: 'Escouades', mapSize: GameConfig.bigMapSize),
 
   /// Short game: 6 players, smaller map, faster zone and epics.
-  quick(teamSize: 1, maxPlayers: 6, label: 'Rapide', mapSize: 3700, pace: 0.5);
+  quick(teamSize: 1, maxPlayers: 6, label: 'Rapide', mapSize: 3700, pace: 0.5),
+
+  /// 5v5 arena (lanes, turrets, nexus), Wild Rift rules.
+  moba(teamSize: 5, maxPlayers: 10, label: '5c5', mapSize: MobaConfig.mapSize);
 
   final int teamSize;
   final int maxPlayers;
@@ -25,6 +30,9 @@ enum GameMode {
 
   int get teamCount => maxPlayers ~/ teamSize;
   bool get short => pace < 1;
+
+  /// The 5v5 arena (no zone, structures and lanes) instead of a battle royale.
+  bool get isMoba => this == GameMode.moba;
 
   static final List<ZonePhase> _quickPhases = [
     for (final p in GameConfig.zonePhases)
