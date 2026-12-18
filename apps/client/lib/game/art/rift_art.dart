@@ -293,7 +293,13 @@ class RiftArt {
 
   static const double _tu = 256; // tile size, world units
   static const double _tr = 2; // texture pixels per world unit
-  static Image? _cobbleImg, _dirtImg, _foliageImg;
+  static Image? _cobbleImg, _dirtImg, _foliageImg, _causticImg;
+  final Paint _causticPaint = Paint()
+    ..isAntiAlias = true
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.butt
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low;
 
   static Image _bake(void Function(Canvas c, math.Random r) f, int seed) {
     final rec = PictureRecorder();
@@ -452,6 +458,57 @@ class RiftArt {
       final x = r.nextDouble() * u, y = r.nextDouble() * u, rad = 0.4 + r.nextDouble() * 0.9;
       p.color = r.nextBool() ? const Color(0x1C000000) : const Color(0x14FFFFFF);
       _wrap(x, y, rad, (x, y) => c.drawCircle(Offset(x, y), rad, p));
+    }
+  }
+
+  /// Water caustics: the bright rounded edges of a seamless Voronoi.
+  static void _caustics(Canvas c, math.Random r) {
+    const u = _tu, g = 6, cell = u / g;
+    final seeds = <Offset>[
+      for (var j = 0; j < g; j++)
+        for (var i = 0; i < g; i++) Offset((i + 0.1 + r.nextDouble() * 0.8) * cell, (j + 0.1 + r.nextDouble() * 0.8) * cell)
+    ];
+    final all = <Offset>[
+      for (final s in seeds)
+        for (var oy = -1; oy <= 1; oy++)
+          for (var ox = -1; ox <= 1; ox++) s + Offset(ox * u, oy * u)
+    ];
+    final st = Paint()
+      ..isAntiAlias = true
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round;
+    for (final s in seeds) {
+      var poly = <Offset>[s + const Offset(-2 * cell, -2 * cell), s + const Offset(2 * cell, -2 * cell), s + const Offset(2 * cell, 2 * cell), s + const Offset(-2 * cell, 2 * cell)];
+      for (final q in all) {
+        if (q == s || (q - s).distance > cell * 2.6) continue;
+        poly = _clipHalf(poly, (s + q) / 2, q - s);
+      }
+      if (poly.length < 3) continue;
+      for (final ox in const [0.0, -u, u]) {
+        for (final oy in const [0.0, -u, u]) {
+          final o = Offset(ox, oy);
+          final path = Path();
+          for (var i = 0; i < poly.length; i++) {
+            final a = poly[i] + o, b = poly[(i + 1) % poly.length] + o;
+            final m = (a + b) / 2;
+            if (i == 0) {
+              final m0 = (poly[poly.length - 1] + o + a) / 2;
+              path.moveTo(m0.dx, m0.dy);
+            }
+            path.quadraticBezierTo(a.dx, a.dy, m.dx, m.dy);
+          }
+          path.close();
+          if (!path.getBounds().overlaps(const Rect.fromLTWH(-4, -4, u + 8, u + 8))) continue;
+          st
+            ..strokeWidth = 3.2
+            ..color = const Color(0x3074D8F0);
+          c.drawPath(path, st);
+          st
+            ..strokeWidth = 1.2
+            ..color = const Color(0xA0D8F8FF);
+          c.drawPath(path, st);
+        }
+      }
     }
   }
 
@@ -720,9 +777,29 @@ class RiftArt {
       _stroke(c, river, riverW + 36, 0xFF8C7A56);
       _stroke(c, river, riverW + 14, 0xFF6E6046);
       _stroke(c, river, riverW + 6, 0x70DDF2F4);
-      _stroke(c, river, riverW, 0xFF2E7486);
-      _stroke(c, river, riverW * 0.62, 0xFF235E78);
-      _stroke(c, river, riverW * 0.28, 0xFF1D5470);
+      // clear shallow water over a pebbled bed, deeper toward the middle
+      _dirtStroke.strokeWidth = riverW;
+      c.drawPath(river, _dirtStroke);
+      _stroke(c, river, riverW, 0xA8307C92);
+      _stroke(c, river, riverW * 0.78, 0x70226A82);
+      _stroke(c, river, riverW * 0.5, 0x7019587A);
+      _stroke(c, river, riverW * 0.22, 0x40154C6C);
+      // caustics: two drifting layers of light
+      final ci = _causticImg ??= _bake(_caustics, 13);
+      for (final (sx, sy, k, a) in const [(23.0, 31.0, 1.0, 0x48), (-17.0, 26.0, 1.37, 0x30)]) {
+        final m = Float64List.fromList([
+          k / _tr, 0, 0, 0, //
+          0, k / _tr, 0, 0, //
+          0, 0, 1, 0, //
+          (time * sx) % (_tu * k), (time * sy) % (_tu * k), 0, 1,
+        ]);
+        _causticPaint
+          ..shader = ImageShader(ci, TileMode.repeated, TileMode.repeated, m)
+          ..strokeWidth = riverW - 12
+          ..color = Color(a << 24);
+        c.drawPath(river, _causticPaint);
+      }
+      _causticPaint.shader = null;
       final a = _riverEnds[0], b = _riverEnds[1];
       final len = (b - a).distance;
       final d = (b - a) / len, n = Offset(-d.dy, d.dx);
