@@ -38,6 +38,20 @@ class Account {
   /// Linked sign-in providers: 'apple' / 'google' -> subject id.
   final Map<String, String> oauth;
 
+  // ---- 5v5 (its own ladder, apart from the battle royale rank)
+  /// Ladder steps (see [MobaRanks]).
+  int mobaRank;
+  int mobaGames;
+  int mobaWins;
+  int mobaRankedGames;
+
+  /// Current win streak in ranked 5v5, and loss shields earned with it.
+  int mobaStreak;
+  int mobaShields;
+
+  /// 5v5 position preference, most wanted first ([MobaPosition] indices).
+  List<int> positions;
+
   /// Mastery level of [hero] (games + 3 x wins, thresholds 5/15/30/60/100).
   int mastery(int hero) {
     final st = heroStats[hero];
@@ -71,7 +85,15 @@ class Account {
     Map<int, List<int>>? heroStats,
     this.lastFirstWinDay = -1,
     Map<String, String>? oauth,
+    this.mobaRank = 0,
+    this.mobaGames = 0,
+    this.mobaWins = 0,
+    this.mobaRankedGames = 0,
+    this.mobaStreak = 0,
+    this.mobaShields = 0,
+    List<int>? positions,
   })  : tokens = tokens ?? [],
+        positions = MobaDraftRules.cleanPrefs(positions),
         oauth = oauth ?? {},
         heroStats = heroStats ?? {},
         owned = owned ?? HeroShop.freeHeroes.toSet(),
@@ -103,7 +125,33 @@ class Account {
         'heroStats': {for (final e in heroStats.entries) '${e.key}': e.value},
         'lastFirstWinDay': lastFirstWinDay,
         'oauth': oauth,
+        'mobaRank': mobaRank,
+        'mobaGames': mobaGames,
+        'mobaWins': mobaWins,
+        'mobaRankedGames': mobaRankedGames,
+        'mobaStreak': mobaStreak,
+        'mobaShields': mobaShields,
+        'positions': positions,
       };
+
+  /// 5v5 rank as shown to players.
+  Map<String, Object?> mobaProfile() {
+    final r = MobaRanks.of(mobaRank);
+    return {
+      'steps': mobaRank,
+      'tier': r.tier,
+      'div': r.division,
+      'marks': r.marks,
+      'need': r.need,
+      'label': MobaRanks.label(mobaRank),
+      'short': MobaRanks.shortLabel(mobaRank),
+      'games': mobaGames,
+      'wins': mobaWins,
+      'ranked': mobaRankedGames,
+      'streak': mobaStreak,
+      'shields': mobaShields,
+    };
+  }
 
   static Account fromJson(Map<String, dynamic> j) => Account(
         id: j['id'] as String,
@@ -129,6 +177,13 @@ class Account {
         },
         lastFirstWinDay: j['lastFirstWinDay'] as int? ?? -1,
         oauth: {for (final e in ((j['oauth'] as Map?) ?? const {}).entries) e.key as String: e.value as String},
+        mobaRank: j['mobaRank'] as int? ?? 0,
+        mobaGames: j['mobaGames'] as int? ?? 0,
+        mobaWins: j['mobaWins'] as int? ?? 0,
+        mobaRankedGames: j['mobaRankedGames'] as int? ?? 0,
+        mobaStreak: j['mobaStreak'] as int? ?? 0,
+        mobaShields: j['mobaShields'] as int? ?? 0,
+        positions: [for (final v in (j['positions'] as List? ?? const [])) (v as num).toInt()],
       )
         ..code = j['code'] as String? ?? ''
         ..codeExpires = j['codeExpires'] as int? ?? 0
@@ -153,6 +208,8 @@ class Account {
             '${e.key}': {'games': e.value[0], 'wins': e.value[1], 'kills': e.value[2], 'damage': e.value[3], 'mastery': mastery(e.key)}
         },
         'firstWinReady': lastFirstWinDay != DateTime.now().toUtc().millisecondsSinceEpoch ~/ 86400000,
+        'moba': mobaProfile(),
+        'positions': positions,
       };
 }
 
@@ -431,6 +488,13 @@ class AccountStore {
         if (ma) return b.elo.compareTo(a.elo);
         return b.rankPoints.compareTo(a.rankPoints);
       });
+    return l.take(n).toList();
+  }
+
+  /// 5v5 ladder: highest rank first.
+  List<Account> mobaLeaderboard([int n = 100]) {
+    final l = _byId.values.where((a) => a.verified && a.mobaRankedGames > 0).toList()
+      ..sort((a, b) => b.mobaRank != a.mobaRank ? b.mobaRank.compareTo(a.mobaRank) : b.mobaWins.compareTo(a.mobaWins));
     return l.take(n).toList();
   }
 }

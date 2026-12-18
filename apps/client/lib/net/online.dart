@@ -7,14 +7,60 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../app/settings.dart';
 import 'connection.dart';
 
+/// A place on the 5v5 ladder (tier, division, marks), as sent by the server.
+class MobaRankInfo {
+  final int steps, tier, division, marks, need, games, wins, ranked, streak, shields;
+  final String label, short;
+  const MobaRankInfo(
+      {this.steps = 0,
+      this.tier = 0,
+      this.division = 0,
+      this.marks = 0,
+      this.need = 2,
+      this.games = 0,
+      this.wins = 0,
+      this.ranked = 0,
+      this.streak = 0,
+      this.shields = 0,
+      this.label = '',
+      this.short = ''});
+
+  MobaRankInfo.fromJson(Map<String, dynamic> m)
+      : steps = _i(m['steps']),
+        tier = _i(m['tier']),
+        division = _i(m['div']),
+        marks = _i(m['marks']),
+        need = _i(m['need']),
+        games = _i(m['games']),
+        wins = _i(m['wins']),
+        ranked = _i(m['ranked']),
+        streak = _i(m['streak']),
+        shields = _i(m['shields']),
+        label = m['label'] as String? ?? '',
+        short = m['short'] as String? ?? '';
+
+  static MobaRankInfo? maybe(Object? m) => m is Map<String, dynamic> ? MobaRankInfo.fromJson(m) : null;
+
+  bool get master => tier >= MobaRanks.masterTier;
+
+  /// Nothing played in ranked yet.
+  bool get unranked => ranked == 0 && steps == 0;
+}
+
 /// Account profile as sent by the server.
 class Profile {
   final String user, email, rank;
   final int gold, rp, elo, games, wins, top3, kills, ranked;
   final Set<int> owned;
 
+  /// 5v5 rank and position preference (most wanted first).
+  final MobaRankInfo moba;
+  final List<int> positions;
+
   Profile.fromJson(Map<String, dynamic> m)
-      : user = m['user'] as String? ?? '',
+      : moba = MobaRankInfo.maybe(m['moba']) ?? const MobaRankInfo(),
+        positions = MobaDraftRules.cleanPrefs(m['positions']),
+        user = m['user'] as String? ?? '',
         email = m['email'] as String? ?? '',
         rank = m['rank'] as String? ?? '',
         gold = _i(m['gold']),
@@ -33,8 +79,17 @@ class Profile {
 class PartyMember {
   final String user, rank;
   final int rp, hero;
+
+  /// 5v5: rank, ranked games and position preference.
+  final String mobaRank;
+  final int mobaTier, mobaGames;
+  final List<int> positions;
   PartyMember.fromJson(Map<String, dynamic> m)
-      : user = m['user'] as String? ?? '',
+      : mobaRank = m['mrank'] as String? ?? '',
+        mobaTier = _i(m['mtier']),
+        mobaGames = _i(m['mgames']),
+        positions = MobaDraftRules.cleanPrefs(m['pos']),
+        user = m['user'] as String? ?? '',
         rank = m['rank'] as String? ?? '',
         rp = _i(m['rp']),
         hero = _i(m['hero']);
@@ -59,11 +114,22 @@ class DraftSeatInfo {
   final String user;
   final int hero;
   final bool locked, me;
+
+  /// 5v5: position ([MobaPosition] index, -1 unknown), bot seat, expected
+  /// to act now, bans for the team, hero it bans (-1 none).
+  final int position, ban;
+  final bool bot, acting, banner, banLocked;
   DraftSeatInfo.fromJson(Map<String, dynamic> m)
       : user = m['user'] as String? ?? '',
-        hero = _i(m['hero']),
+        hero = m['hero'] == null ? -1 : _i(m['hero']),
         locked = m['locked'] == true,
-        me = m['me'] == true;
+        me = m['me'] == true,
+        position = m['pos'] == null ? -1 : _i(m['pos']),
+        ban = m['ban'] == null ? -1 : _i(m['ban']),
+        bot = m['bot'] == true,
+        acting = m['acting'] == true,
+        banner = m['banner'] == true,
+        banLocked = m['banLocked'] == true;
 }
 
 class DraftInfo {
@@ -72,8 +138,44 @@ class DraftInfo {
   final bool ranked;
   final List<DraftSeatInfo> team;
   final Set<int> owned;
+
+  // ---- 5v5 champion select
+  final bool moba;
+
+  /// Blind pick (normal) or alternating draft with bans (ranked).
+  final bool blind;
+
+  /// 'ban', 'pick' or 'finalize'.
+  final String phase;
+
+  /// Length of the current phase or turn (s).
+  final int total;
+
+  /// My team (0 picks first), the team whose turn it is (-1: everyone).
+  final int side, turnTeam;
+  final int bansPerTeam;
+
+  /// Bans per team (index 0 / 1), as far as I may see them.
+  final List<List<int>> bans;
+  final List<DraftSeatInfo> enemy;
+
+  /// Heroes nobody on my side can lock any more (banned or picked).
+  final Set<int> taken;
+
   DraftInfo.fromJson(Map<String, dynamic> m)
-      : time = _i(m['time']),
+      : moba = m['moba'] == true,
+        blind = m['kind'] != 'draft',
+        phase = m['phase'] as String? ?? 'pick',
+        total = _i(m['total']),
+        side = _i(m['side']),
+        turnTeam = m['turnTeam'] == null ? -1 : _i(m['turnTeam']),
+        bansPerTeam = _i(m['bansPerTeam']),
+        bans = [
+          for (final l in (m['bans'] as List? ?? const [])) [for (final v in (l as List? ?? const [])) _i(v)]
+        ],
+        enemy = [for (final x in (m['enemy'] as List? ?? const [])) DraftSeatInfo.fromJson(x as Map<String, dynamic>)],
+        taken = {for (final v in (m['taken'] as List? ?? const [])) _i(v)},
+        time = _i(m['time']),
         players = _i(m['players']),
         mode = _mode(m['mode']),
         ranked = m['ranked'] == true,
@@ -81,13 +183,20 @@ class DraftInfo {
         owned = {for (final v in (m['owned'] as List? ?? const [])) _i(v)};
 
   DraftSeatInfo? get me => team.where((s) => s.me).firstOrNull;
+
+  List<int> bansOf(int team) => team >= 0 && team < bans.length ? bans[team] : const [];
+  bool banned(int hero) => bans.any((l) => l.contains(hero));
 }
 
 class BoardEntry {
   final String user, rank;
   final int rp, elo, games;
+
+  /// 5v5 board: tier of the entry (-1 on the battle royale board).
+  final int mobaTier;
   BoardEntry.fromJson(Map<String, dynamic> m)
-      : user = m['user'] as String? ?? '',
+      : mobaTier = m['tier'] == null ? -1 : _i(m['tier']),
+        user = m['user'] as String? ?? '',
         rank = m['rank'] as String? ?? '',
         rp = _i(m['rp']),
         elo = _i(m['elo']),
@@ -98,8 +207,10 @@ class BoardInfo {
   final List<BoardEntry> top;
   final String myRank;
   final int myPos;
+  final bool moba;
   BoardInfo.fromJson(Map<String, dynamic> m)
-      : top = [for (final x in (m['top'] as List? ?? const [])) BoardEntry.fromJson(x as Map<String, dynamic>)],
+      : moba = m['moba'] == true,
+        top = [for (final x in (m['top'] as List? ?? const [])) BoardEntry.fromJson(x as Map<String, dynamic>)],
         myRank = (m['me'] as Map<String, dynamic>?)?['rank'] as String? ?? '',
         myPos = _i((m['me'] as Map<String, dynamic>?)?['pos']);
 }
@@ -108,8 +219,20 @@ class ResultInfo {
   final int placement, places, gold, lp;
   final bool ranked;
   final String before, after;
+
+  /// 5v5: win or loss, marks ([lp] is the mark change), loss shield used
+  /// or earned, rank before and after.
+  final bool moba, won, abandoned, shield, shieldEarned;
+  final MobaRankInfo? mobaBefore, mobaAfter;
   ResultInfo.fromJson(Map<String, dynamic> m)
-      : placement = _i(m['placement']),
+      : moba = m['moba'] == true,
+        won = m['won'] == true,
+        abandoned = m['abandoned'] == true,
+        shield = m['shield'] == true,
+        shieldEarned = m['shieldEarned'] == true,
+        mobaBefore = MobaRankInfo.maybe(m['mbefore']),
+        mobaAfter = MobaRankInfo.maybe(m['mafter']),
+        placement = _i(m['placement']),
         places = _i(m['places']),
         gold = _i(m['gold']),
         lp = _i(m['lp']),
@@ -144,6 +267,7 @@ class OnlineService {
   final ValueNotifier<int?> searching = ValueNotifier(null);
   final ValueNotifier<DraftInfo?> draft = ValueNotifier(null);
   final ValueNotifier<BoardInfo?> board = ValueNotifier(null);
+  final ValueNotifier<BoardInfo?> mobaBoard = ValueNotifier(null);
   final ValueNotifier<ResultInfo?> result = ValueNotifier(null);
 
   /// Email waiting for its verification code.
@@ -161,6 +285,9 @@ class OnlineService {
 
   /// Opens screens (installed by the UI layer).
   void Function(DraftInfo first)? onDraft;
+
+  /// The champion select was called off (back to the lobby).
+  void Function()? onDraftCancel;
   void Function(MatchStartMsg start, WsConnection conn)? onMatch;
 
   /// Back in the menus after a match (results can be shown).
@@ -369,8 +496,15 @@ class OnlineService {
         draft.value = d;
         searching.value = null;
         if (first) onDraft?.call(d);
+      case 'draftCancel':
+        draft.value = null;
+        searching.value = null;
+        onDraftCancel?.call();
+        final msg = m['msg'] as String?;
+        if (msg != null) _say(msg, error: true);
       case 'board':
-        board.value = BoardInfo.fromJson(m);
+        final b = BoardInfo.fromJson(m);
+        (b.moba ? mobaBoard : board).value = b;
       case 'result':
         result.value = ResultInfo.fromJson(m);
         final p = m['profile'];
@@ -439,7 +573,10 @@ class OnlineService {
   void deleteAccount() => send({'t': 'deleteAccount'});
 
   void buy(int hero) => send({'t': 'buy', 'hero': hero});
-  void requestBoard() => send({'t': 'board'});
+  void requestBoard({bool moba = false}) => send({'t': 'board', if (moba) 'moba': true});
+
+  /// 5v5 position preference, most wanted first.
+  void setPositions(List<int> order) => send({'t': 'positions', 'order': order});
   void inviteUser(String user) => send({'t': 'invite', 'user': user});
 
   void answerInvite(bool yes) {

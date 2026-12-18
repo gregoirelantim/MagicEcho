@@ -89,6 +89,50 @@ void main() {
       expect(svc.result.value!.places, GameMode.quick.maxPlayers);
       await until(() => svc.profile.value!.games == 1);
 
+      // 5v5 arena: position preferences, blind pick with nine bots (still a
+      // newcomer: no queue), the ten players with their positions.
+      svc.setPositions([4, 2]);
+      await until(() => svc.profile.value!.positions.first == 4);
+      expect(svc.profile.value!.positions, [4, 2, 0, 1, 3]);
+      expect(svc.profile.value!.moba.unranked, isTrue);
+      svc.result.value = null;
+      drafted = null;
+      started = null;
+      var cancelled = false;
+      svc.onDraftCancel = () => cancelled = true;
+      svc.setMode(GameMode.moba, false);
+      await until(() => svc.party.value!.mode == GameMode.moba);
+      expect(svc.party.value!.members.single.positions.first, 4);
+      svc.search();
+      await until(() => drafted != null, secs: 40);
+      final d = drafted!;
+      expect(d.moba, isTrue);
+      expect(d.blind, isTrue);
+      expect(d.phase, 'pick');
+      expect(d.team.length, 5);
+      expect(d.me!.position, 4); // first choice: support
+      expect(d.team.where((s) => s.bot).length, 4);
+      expect({for (final s in d.team) s.position}, {0, 1, 2, 3, 4});
+      expect(d.enemy, isEmpty);
+      svc.pick(4);
+      await until(() => svc.draft.value?.me?.hero == 4);
+      svc.lock();
+      await until(() => svc.draft.value?.me?.locked == true);
+      await until(() => svc.draft.value?.phase == 'finalize' || started != null || cancelled, secs: 30);
+      await until(() => started != null || cancelled, secs: 30);
+      if (started != null) {
+        expect(started!.mode, GameMode.moba);
+        expect(started!.roster.length, 10);
+        expect(started!.roster.firstWhere((r) => r.id == started!.yourId).hero, 4);
+        conn!.release();
+        await until(() => svc.result.value != null);
+        expect(svc.result.value!.moba, isTrue);
+        expect(svc.result.value!.won, isFalse);
+      } else {
+        // The arena simulation cannot seat players yet: back to the lobby.
+        expect(svc.draft.value, isNull);
+      }
+
       // Session resume with the saved token on a new socket.
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('token'), isNotEmpty);

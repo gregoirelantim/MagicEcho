@@ -15,6 +15,7 @@ import 'emblems.dart';
 import 'glyphs.dart';
 import 'hero_tips.dart';
 import 'match_stats.dart' show portraitIcon;
+import 'moba_ui.dart';
 import 'home_screen.dart' show SpellIcon;
 import 'play_pages.dart' show HeroCardArt, PageHeader;
 import 'splash.dart';
@@ -945,10 +946,14 @@ class ProfileTab extends StatefulWidget {
 class _ProfileTabState extends State<ProfileTab> {
   final _svc = OnlineService.I;
 
+  /// Ladder shown: the 5v5 arena (main mode) or the battle royale.
+  bool _moba = true;
+
   @override
   void initState() {
     super.initState();
     if (_svc.loggedIn && _svc.board.value == null) _svc.requestBoard();
+    if (_svc.loggedIn) _svc.requestBoard(moba: true);
   }
 
   @override
@@ -996,21 +1001,42 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget _identity(Profile? prof) {
     final u = widget.u;
     final rank = prof == null ? null : RankLabel.parse(prof.rank);
-    final tier = prof == null ? 0 : Ranks.tierOf(prof.rp);
+    final mr = prof?.moba;
+    final moba = _moba && mr != null;
+    final tier = prof == null ? 0 : (moba ? mr.tier : Ranks.tierOf(prof.rp));
     final master = prof != null && Ranks.isMaster(prof.rp);
     return GlassPanel(
       accent: prof == null ? null : Color(tierColor(tier)),
-      padding: EdgeInsets.fromLTRB(14 * u, 12 * u, 14 * u, 12 * u),
+      padding: EdgeInsets.fromLTRB(14 * u, 8 * u, 14 * u, 12 * u),
       child: Column(children: [
-        RankEmblem(tier: tier, size: 92 * u, time: prof == null ? null : widget.time, dim: prof == null),
+        MagicTabs(
+            labels: const ['ARÈNE 5C5', 'BATTLE ROYALE'],
+            index: _moba ? 0 : 1,
+            height: 22 * u,
+            onChanged: (i) => setState(() => _moba = i == 0)),
         SizedBox(height: 4 * u),
-        GoldText(rank?.short ?? 'NON CLASSÉ',
+        RankEmblem(
+            tier: tier,
+            size: 80 * u,
+            time: prof == null ? null : widget.time,
+            dim: prof == null || (moba && mr.unranked)),
+        SizedBox(height: 4 * u),
+        GoldText(moba ? mobaRankShort(mr) : (rank?.short ?? 'NON CLASSÉ'),
             style: titleStyle(16 * u, spacing: 2.5 * u),
             colors: prof == null
                 ? const [MagicColors.textDim, MagicColors.textDim]
                 : [Colors.white, Color(tierColor(tier)), Color.lerp(Color(tierColor(tier)), Colors.black, 0.35)!]),
         SizedBox(height: 5 * u),
-        if (prof != null) ...[
+        if (moba) ...[
+          SizedBox(height: 14 * u, child: Center(child: MarksRow(rank: mr, size: 8 * u))),
+          SizedBox(height: 3 * u),
+          Row(children: [
+            Text(mr.shields > 0 ? '${mr.shields} BOUCLIER${mr.shields > 1 ? 'S' : ''}' : 'MARQUES',
+                style: capsStyle(8 * u, spacing: 1.2, color: mr.shields > 0 ? MagicColors.teal : MagicColors.textDim)),
+            const Spacer(),
+            Text('${mr.ranked} CLASSÉES · ${mr.wins} V', style: capsStyle(8 * u, spacing: 1.2)),
+          ]),
+        ] else if (prof != null) ...[
           ThinBar(value: master ? 1 : (prof.rp % 100) / 100, color: Color(tierColor(tier)), height: 4 * u),
           SizedBox(height: 3 * u),
           Row(children: [
@@ -1058,7 +1084,7 @@ class _ProfileTabState extends State<ProfileTab> {
   Widget _board(Profile? prof) {
     final u = widget.u;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SectionTitle('CLASSEMENT', size: 10 * u),
+      SectionTitle(_moba ? 'CLASSEMENT 5C5' : 'CLASSEMENT BATTLE ROYALE', size: 10 * u),
       SizedBox(height: 8 * u),
       Expanded(
         child: GlassPanel(
@@ -1077,7 +1103,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 )
               : ValueListenableBuilder<BoardInfo?>(
-                  valueListenable: _svc.board,
+                  valueListenable: _moba ? _svc.mobaBoard : _svc.board,
                   builder: (context, b, _) {
                     if (b == null) {
                       return const Center(
@@ -1103,7 +1129,7 @@ class _ProfileTabState extends State<ProfileTab> {
 
   Widget _boardRow(int i, BoardEntry e, bool mine) {
     final u = widget.u;
-    final tier = Ranks.tierOf(e.rp);
+    final tier = e.mobaTier >= 0 ? e.mobaTier.clamp(0, Ranks.tiers.length - 1) : Ranks.tierOf(e.rp);
     final rank = RankLabel.parse(e.rank);
     return Container(
       height: 30 * u,
@@ -1129,7 +1155,7 @@ class _ProfileTabState extends State<ProfileTab> {
               style:
                   uiStyle(12.5 * u, weight: FontWeight.w700, color: mine ? MagicColors.goldLight : MagicColors.text)),
         ),
-        Text(rank.elo ? '${rank.points} ELO' : rank.short,
+        Text(e.mobaTier >= 0 ? e.rank.split(' · ').first.toUpperCase() : (rank.elo ? '${rank.points} ELO' : rank.short),
             style: capsStyle(9 * u, color: Color(tierColor(tier)), spacing: 0.8)),
       ]),
     );

@@ -65,7 +65,7 @@ class MatchSeat {
 
 extension _Lobby on GameServer {
   static const double draftTime = 25;
-  static const int maxPartySize = 4;
+  static const int maxPartySize = 5;
 
   /// Accounts with fewer games get bot-only starter matches.
   static const int newcomerGames = 2;
@@ -166,7 +166,15 @@ extension _Lobby on GameServer {
           _sendProfile(c);
           c.sendJson({'t': 'info', 'msg': '${Heroes.byIndex(i('hero')).name} rejoint ta collection !'});
         case 'board':
-          _sendBoard(c);
+          _sendBoard(c, moba: m['moba'] == true);
+        case 'positions':
+          // 5v5 position preference, most wanted first (kept on the account).
+          final a = _acc(c);
+          a.positions = MobaDraftRules.cleanPrefs(m['order']);
+          accounts.markDirty();
+          _sendProfile(c);
+          final p = c.lobbyParty;
+          if (p != null) _broadcastParty(p);
         case 'invite':
           _invite(c, s('user'));
         case 'accept':
@@ -197,9 +205,18 @@ extension _Lobby on GameServer {
         case 'cancel':
           _cancelSearch(_partyOf(c), by: c);
         case 'pick':
-          _pick(c, i('hero'));
+          final md = c.draft;
+          if (md is MobaDraft) {
+            _mobaPick(c, md, i('hero'));
+          } else {
+            _pick(c, i('hero'));
+          }
         case 'lock':
           final d = c.draft;
+          if (d is MobaDraft) {
+            _mobaLock(c, d);
+            return;
+          }
           final seat = d?.seatOf(c);
           if (d == null || seat == null || seat.hero < 0) return;
           seat.locked = true;
@@ -298,9 +315,29 @@ extension _Lobby on GameServer {
     if (a != null) c.sendJson({'t': 'profile', 'profile': a.profile()});
   }
 
-  void _sendBoard(ClientConn c) {
-    final top = accounts.leaderboard();
+  void _sendBoard(ClientConn c, {bool moba = false}) {
     final me = c.account;
+    if (moba) {
+      final top = accounts.mobaLeaderboard();
+      c.sendJson({
+        't': 'board',
+        'moba': true,
+        'top': [
+          for (final a in top)
+            {
+              'user': a.username,
+              'steps': a.mobaRank,
+              'tier': MobaRanks.tierOf(a.mobaRank),
+              'rank': MobaRanks.label(a.mobaRank),
+              'games': a.mobaRankedGames,
+              'wins': a.mobaWins,
+            }
+        ],
+        if (me != null) 'me': {'rank': MobaRanks.label(me.mobaRank), 'pos': top.indexOf(me) + 1},
+      });
+      return;
+    }
+    final top = accounts.leaderboard();
     c.sendJson({
       't': 'board',
       'top': [
@@ -328,6 +365,12 @@ extension _Lobby on GameServer {
             'rank': m.account == null ? '' : Ranks.shortLabel(m.account!.rankPoints),
             'rp': m.account?.rankPoints ?? 0,
             'hero': m.hero,
+            if (m.account != null) ...{
+              'mrank': MobaRanks.shortLabel(m.account!.mobaRank),
+              'mtier': MobaRanks.tierOf(m.account!.mobaRank),
+              'mgames': m.account!.mobaRankedGames,
+              'pos': m.account!.positions,
+            },
           }
       ],
     };
@@ -403,6 +446,9 @@ extension _Lobby on GameServer {
     if (p.size > p.mode.teamSize) {
       throw AccountError('Groupe trop grand pour ${p.mode.label} (${p.mode.teamSize} max par équipe).');
     }
+    if (p.mode.isMoba && p.ranked && !MobaDraftRules.rankedPartyOk(p.size)) {
+      throw AccountError('En classée 5c5, on joue seul, à 2, à 3 ou à 5 (pas à ${p.size}).');
+    }
     for (final m in p.members) {
       if (m.state == ClientState.playing || m.draft != null) throw AccountError('${m.name} est encore en partie.');
     }
@@ -438,6 +484,11 @@ extension _Lobby on GameServer {
         if (t.ranked || t.party.size != 1 || a == null || a.games >= newcomerGames) continue;
         list.remove(t);
         t.party.ticket = null;
+        if (t.mode.isMoba) {
+          log('partie d\'initiation 5c5 pour ${a.username} (${a.games} partie(s) jouée(s))');
+          _newMobaDraft([(t.party, 0)], ranked: false, newcomer: true);
+          continue;
+        }
         final d = Draft(_nextDraft++, t.mode, false, [DraftSeat(t.party.leader, a, 0)], draftTime)..newcomer = true;
         _drafts.add(d);
         t.party.leader.draft = d;
@@ -454,7 +505,8 @@ extension _Lobby on GameServer {
       final mode = list.first.mode;
       final ranked = list.first.ranked;
       final humans = list.fold<int>(0, (s, t) => s + t.party.size);
-      final limit = ranked ? GameConfig.queueWait * 1.5 : GameConfig.queueWait;
+      // 5v5: bots fill the empty seats after the same wait in both queues.
+      final limit = ranked && !mode.isMoba ? GameConfig.queueWait * 1.5 : GameConfig.queueWait;
       if (humans < mode.maxPlayers && list.first.waited < limit) {
         for (final t in list) {
           for (final m in t.party.members) {
@@ -468,7 +520,10 @@ extension _Lobby on GameServer {
       final fill = List<int>.filled(mode.teamCount, 0);
       final chosen = <(Ticket, int)>[];
       for (final t in order) {
-        for (var k = 0; k < fill.length; k++) {
+        // 5v5: humans are spread over both teams (smallest first).
+        final teams = [for (var k = 0; k < fill.length; k++) k];
+        if (mode.isMoba) teams.sort((a, b) => fill[a].compareTo(fill[b]));
+        for (final k in teams) {
           if (fill[k] + t.party.size <= mode.teamSize) {
             fill[k] += t.party.size;
             chosen.add((t, k));
@@ -477,6 +532,14 @@ extension _Lobby on GameServer {
         }
       }
       if (chosen.isEmpty) continue;
+      if (mode.isMoba) {
+        for (final (t, _) in chosen) {
+          list.remove(t);
+          t.party.ticket = null;
+        }
+        _newMobaDraft([for (final (t, team) in chosen) (t.party, team)], ranked: ranked);
+        continue;
+      }
       final seats = <DraftSeat>[];
       for (final (t, team) in chosen) {
         list.remove(t);
@@ -516,6 +579,7 @@ extension _Lobby on GameServer {
   }
 
   void _broadcastDraft(Draft d) {
+    if (d is MobaDraft) return _broadcastMobaDraft(d);
     for (final s in d.seats) {
       s.conn.sendJson({
         't': 'draft',
@@ -535,6 +599,10 @@ extension _Lobby on GameServer {
 
   void _updateDrafts(double dt) {
     for (final d in List.of(_drafts)) {
+      if (d is MobaDraft) {
+        _updateMobaDraft(d, dt);
+        continue;
+      }
       d.timer -= dt;
       d._broadcast += dt;
       if (d.timer <= 0) {
@@ -588,6 +656,7 @@ extension _Lobby on GameServer {
   /// ends / the room closes).
   void _applyResults(MatchRoom r, {bool closing = false}) {
     if (r.seats.isEmpty) return;
+    if (r.room.mode.isMoba) return _applyMobaResults(r, closing: closing);
     final w = r.room.world;
     final ready = [
       for (final s in r.seats)

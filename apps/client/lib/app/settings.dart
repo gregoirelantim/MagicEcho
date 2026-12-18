@@ -8,7 +8,7 @@ class Settings {
 
   static String name = 'Mage';
   static int hero = 0;
-  static GameMode mode = GameMode.solo;
+  static GameMode mode = GameMode.moba;
   static String server = '';
 
   /// Group code (play with friends, same team). Not persisted.
@@ -132,7 +132,11 @@ class Settings {
     final p = _p;
     name = p?.getString('name') ?? 'Mage${DateTime.now().millisecond % 100}';
     hero = (p?.getInt('hero') ?? 0).clamp(0, Heroes.all.length - 1);
-    mode = GameMode.values[(p?.getInt('mode') ?? 0).clamp(0, GameMode.values.length - 1)];
+    // The 5v5 arena is the main mode: selected once for everyone, then the
+    // player's own choice is kept.
+    mode = (p?.getBool('arenaDefault') ?? false)
+        ? GameMode.values[(p?.getInt('mode') ?? 0).clamp(0, GameMode.values.length - 1)]
+        : GameMode.moba;
     server = p?.getString('server') ?? '';
     serverCustom = p?.getBool('serverCustom') ?? false;
     // The address baked into the build wins unless the player chose another.
@@ -193,6 +197,7 @@ class Settings {
     await p.setString('name', name);
     await p.setInt('hero', hero);
     await p.setInt('mode', mode.index);
+    await p.setBool('arenaDefault', true);
     await p.setString('server', server);
     await p.setBool('serverCustom', serverCustom);
     await p.setBool('tutorialDone', tutorialDone);

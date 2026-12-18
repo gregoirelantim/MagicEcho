@@ -456,8 +456,8 @@ class FiligreePainter extends CustomPainter {
     final p = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
-      ..color = color.withOpacity(0.75 * opacity);
-    final d = Paint()..color = color.withOpacity(0.9 * opacity);
+      ..color = color.withOpacity(math.min(1.0, 0.75 * opacity));
+    final d = Paint()..color = color.withOpacity(math.min(1.0, 0.9 * opacity));
     for (final (x, y, sx, sy) in [
       (r.left, r.top, 1.0, 1.0),
       (r.right, r.top, -1.0, 1.0),
@@ -639,7 +639,11 @@ class MagicTabs extends StatelessWidget {
                       duration: const Duration(milliseconds: 160),
                       style: capsStyle(height * 0.36,
                           color: i == index ? MagicColors.goldLight : MagicColors.textDim, spacing: 1.8),
-                      child: Text(labels[i]),
+                      // Long labels shrink instead of wrapping (narrow phones).
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        child: FittedBox(fit: BoxFit.scaleDown, child: Text(labels[i], maxLines: 1, softWrap: false)),
+                      ),
                     ),
                   ),
                 ),

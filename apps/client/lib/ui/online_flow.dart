@@ -7,6 +7,7 @@ import '../game/match_controller.dart';
 import '../net/online.dart';
 import 'draft_screen.dart';
 import 'game_screen.dart';
+import 'moba_draft_screen.dart';
 import 'result_screen.dart';
 import 'theme.dart';
 
@@ -21,7 +22,7 @@ bool _inviteOpen = false;
 void installOnlineFlow() {
   final svc = OnlineService.I;
 
-  svc.onDraft = (_) {
+  svc.onDraft = (first) {
     // Matchmaking wait, for the queue time estimate.
     final waited = svc.searching.value;
     if (waited != null && waited > 0) {
@@ -33,9 +34,16 @@ void installOnlineFlow() {
     Sound.I.play(Sfx.uiMatchFound);
     // Close dialogs / sub-pages so the draft sits right above the menus.
     nav.popUntil((r) => r.isFirst);
-    final route = magicRoute<void>(const DraftScreen());
+    final route = magicRoute<void>(first.moba ? const MobaDraftScreen() : const DraftScreen());
     _draftRoute = route;
     nav.push(route);
+  };
+
+  // Champion select called off: back to the menus.
+  svc.onDraftCancel = () {
+    final d = _draftRoute;
+    _draftRoute = null;
+    if (d != null && d.isActive) navKey.currentState?.removeRoute(d);
   };
 
   svc.onMatch = (MatchStartMsg start, conn) {

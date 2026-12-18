@@ -9,6 +9,7 @@ import '../net/online.dart';
 import 'emblems.dart';
 import 'glyphs.dart';
 import 'match_stats.dart';
+import 'moba_ui.dart';
 import 'theme.dart';
 
 /// Post-match rewards: placement, gold, LP and the rank crest (with a
@@ -33,12 +34,18 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
   bool get _changed => widget.result.ranked && !_after.unranked && _before.step != _after.step;
   bool get _promoted => _after.step > _before.step;
 
+  /// 5v5: the division changed.
+  bool get _mobaChanged {
+    final b = widget.result.mobaBefore, a = widget.result.mobaAfter;
+    return widget.result.ranked && b != null && a != null && (b.tier != a.tier || b.division != a.division);
+  }
+
   @override
   void initState() {
     super.initState();
     _ticker.start();
     if (widget.result.ranked && widget.result.lp > 0) {
-      Future<void>.delayed(Duration(milliseconds: _changed ? 1500 : 900), () {
+      Future<void>.delayed(Duration(milliseconds: _changed || _mobaChanged ? 1500 : 900), () {
         if (mounted) Sound.I.play(Sfx.uiRankUp);
       });
     }
@@ -60,9 +67,13 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
     final r = widget.result;
     final size = MediaQuery.sizeOf(context);
     final u = (size.height / 400).clamp(0.8, 1.3).toDouble();
-    final win = r.placement == 1;
-    final accent = win ? MagicColors.gold : (r.placement <= 3 ? MagicColors.teal : MagicColors.violet);
-    final title = win ? 'VICTOIRE' : (r.placement <= 3 ? 'TOP ${r.placement}' : 'FIN DE PARTIE');
+    final win = r.moba ? r.won : r.placement == 1;
+    final accent = win ? MagicColors.gold : (!r.moba && r.placement <= 3 ? MagicColors.teal : MagicColors.violet);
+    final title = win
+        ? 'VICTOIRE'
+        : r.moba
+            ? (r.abandoned ? 'PARTIE ABANDONNÉE' : 'DÉFAITE')
+            : (r.placement <= 3 ? 'TOP ${r.placement}' : 'FIN DE PARTIE');
     return Material(
       type: MaterialType.transparency,
       child: AnimatedBuilder(
@@ -97,8 +108,13 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const GoldDivider(width: 70),
                     SizedBox(width: 10 * u),
-                    Text('#${r.placement}', style: titleStyle(18 * u, color: Colors.white, spacing: 1)),
-                    Text('  SUR ${r.places}', style: capsStyle(10 * u, color: MagicColors.textDim, spacing: 2)),
+                    if (r.moba)
+                      Text('ARÈNE 5C5 · ${r.ranked ? 'CLASSÉE' : 'NORMALE'}',
+                          style: capsStyle(10 * u, color: MagicColors.text, spacing: 2.4))
+                    else ...[
+                      Text('#${r.placement}', style: titleStyle(18 * u, color: Colors.white, spacing: 1)),
+                      Text('  SUR ${r.places}', style: capsStyle(10 * u, color: MagicColors.textDim, spacing: 2)),
+                    ],
                     SizedBox(width: 10 * u),
                     const GoldDivider(width: 70),
                   ]),
@@ -109,7 +125,10 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
                         Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.center, children: [
                       if (MatchStats.last != null) ...[_statsCard(u, MatchStats.last!, accent), SizedBox(width: 18 * u)],
                       _goldCard(u),
-                      if (r.ranked) ...[SizedBox(width: 18 * u), _rankCard(u)],
+                      if (r.ranked) ...[
+                        SizedBox(width: 18 * u),
+                        r.moba && r.mobaAfter != null ? _mobaRankCard(u) : _rankCard(u),
+                      ],
                     ]),
                   ),
                 ),
@@ -300,6 +319,87 @@ class _ResultViewState extends State<ResultView> with TickerProviderStateMixin {
                   style: uiStyle(15 * u, weight: FontWeight.w700, color: lpColor, spacing: 0.6)),
             ),
           ]),
+        ]),
+      ),
+      _iv(0.2, 0.38),
+    );
+  }
+
+  /// 5v5 rank: emblem, division, marks; the mark won or lost.
+  Widget _mobaRankCard(double u) {
+    final r = widget.result;
+    final before = r.mobaBefore ?? r.mobaAfter!;
+    final after = r.mobaAfter!;
+    final changed = _mobaChanged;
+    final up = after.steps > before.steps;
+    final swap = _iv(0.45, 0.62);
+    final burst = changed ? math.sin(swap * math.pi) : 0.0;
+    final shown = swap > 0.5 ? after : before;
+    final color = Color(tierColor(shown.tier));
+    final (note, noteColor) = r.lp > 0
+        ? ('+1 MARQUE', MagicColors.success)
+        : r.lp < 0
+            ? ('−1 MARQUE', MagicColors.danger)
+            : r.won
+                ? ('RANG INCHANGÉ', MagicColors.textDim)
+                : r.shield
+                    ? ('BOUCLIER : MARQUE PROTÉGÉE', MagicColors.teal)
+                    : ('AUCUNE MARQUE PERDUE', MagicColors.textDim);
+    return _cardShell(
+      u,
+      260 * u,
+      190 * u,
+      color,
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16 * u),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(changed && swap > 0.5 ? (up ? 'PROMOTION !' : 'RELÉGATION') : 'RANG 5C5',
+              style: capsStyle(9 * u, color: changed && swap > 0.5 ? color : MagicColors.textDim, spacing: 2.4)),
+          SizedBox(height: 4 * u),
+          SizedBox(
+            width: 78 * u,
+            height: 78 * u,
+            child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+              if (burst > 0)
+                Transform.scale(
+                  scale: 1 + burst * 0.8,
+                  child: Container(
+                    width: 78 * u,
+                    height: 78 * u,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(colors: [
+                        Colors.white.withOpacity(0.7 * burst),
+                        color.withOpacity(0.4 * burst),
+                        color.withOpacity(0),
+                      ]),
+                    ),
+                  ),
+                ),
+              RankEmblem(tier: shown.tier.clamp(0, 7), size: 78 * u, time: _t),
+            ]),
+          ),
+          SizedBox(height: 4 * u),
+          Text(shown.short.toUpperCase(), style: titleStyle(15 * u, color: color, spacing: 2)),
+          SizedBox(height: 8 * u),
+          SizedBox(
+              height: 14 * u,
+              child: Center(
+                  child: MarksRow(
+                      rank: shown, size: 9 * u, appear: shown == after && up && !changed ? _iv(0.5, 0.7) : 1))),
+          SizedBox(height: 8 * u),
+          Opacity(
+            opacity: _iv(0.3, 0.45),
+            child: Text(note, style: uiStyle(13 * u, weight: FontWeight.w700, color: noteColor, spacing: 0.8)),
+          ),
+          if (r.shieldEarned) ...[
+            SizedBox(height: 3 * u),
+            Opacity(
+              opacity: _iv(0.5, 0.65),
+              child: Text('SÉRIE DE VICTOIRES : BOUCLIER GAGNÉ',
+                  style: capsStyle(7.5 * u, color: MagicColors.teal, spacing: 1.2)),
+            ),
+          ],
         ]),
       ),
       _iv(0.2, 0.38),

@@ -11,6 +11,7 @@ import 'mailer.dart';
 import 'oauth.dart';
 
 part 'lobby.dart';
+part 'moba_lobby.dart';
 
 void log(String m) {
   final t = DateTime.now().toIso8601String().substring(11, 19);
@@ -151,6 +152,9 @@ class GameServer {
   Queue _queueOf(ClientConn c) =>
       _queues.putIfAbsent('${c.mode.index}:${c.party}', () => Queue(c.mode, c.party));
   final List<MatchRoom> _rooms = [];
+
+  /// Running matches (tests and tools).
+  List<MatchRoom> get rooms => List.unmodifiable(_rooms);
   final Set<ClientConn> _clients = {};
   int _nextClient = 1;
   int _nextRoom = 1;
