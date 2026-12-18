@@ -864,6 +864,10 @@ class _HudPainter extends CustomPainter {
     final canvas = Canvas(rec);
     const n = _miniRes;
     final k = n / map.width;
+    if (map.lanes.isNotEmpty) {
+      _bakeRiftMinimap(canvas, map, k);
+      return rec.endRecording().toImageSync(n.toInt(), n.toInt());
+    }
     canvas.drawRect(
         const Rect.fromLTWH(0, 0, n, n),
         Paint()
@@ -920,6 +924,56 @@ class _HudPainter extends CustomPainter {
       }
     }
     return rec.endRecording().toImageSync(n.toInt(), n.toInt());
+  }
+
+  /// 5v5 minimap (Wild Rift style): dark jungle and walls, the river in
+  /// blue, thin trails, wide light lanes and the two base plazas.
+  static void _bakeRiftMinimap(Canvas canvas, GameMap map, double k) {
+    const n = _miniRes;
+    final size = map.width;
+    canvas.drawRect(const Rect.fromLTWH(0, 0, n, n), Paint()..color = const Color(0xFF34503A));
+    Paint stroke(double w, Color col) => Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = col;
+    Path line(List<double> p) {
+      final pp = Path()..moveTo(p[0] * k, p[1] * k);
+      for (var i = 2; i + 1 < p.length; i += 2) {
+        pp.lineTo(p[i] * k, p[i + 1] * k);
+      }
+      return pp;
+    }
+
+    // trails, then the river
+    final trail = stroke(MobaConfig.pathHalfWidth * 2 * size * k, const Color(0xFF55664A));
+    for (var i = 1; i < map.paths.length; i++) {
+      canvas.drawPath(line(map.paths[i]), trail);
+    }
+    if (map.paths.isNotEmpty) {
+      canvas.drawPath(line(map.paths[0]), stroke(MobaConfig.riverHalfWidth * 2 * size * k, const Color(0xFF2D6F8C)));
+    }
+    // walls: rock and forest masses
+    final wall = Paint()..color = const Color(0xFF1C2E22);
+    for (final o in map.obstacles) {
+      if (o.style == ObstacleStyle.tree || o.style == ObstacleStyle.rock || o.style == ObstacleStyle.pillar) {
+        canvas.drawCircle(Offset(o.x * k, o.y * k), math.max(2.0, o.r * 1.1 * k), wall);
+      }
+    }
+    // base plazas
+    final plaza = Paint()..color = const Color(0xFF8E8470);
+    for (final b in map.bases) {
+      canvas.drawCircle(Offset(b.x * k, b.y * k), 0.1 * size * k, plaza);
+    }
+    // lanes: dark rim, light paving
+    final laneW = MobaConfig.laneHalfWidth * 2 * size * k * 0.9;
+    for (final l in map.lanes) {
+      canvas.drawPath(line(l), stroke(laneW + 3, const Color(0xFF26231C)));
+    }
+    for (final l in map.lanes) {
+      canvas.drawPath(line(l), stroke(laneW, const Color(0xFFB8AC8E)));
+    }
   }
 
   void _health(Canvas canvas, Size size, double u) {

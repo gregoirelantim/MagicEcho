@@ -63,6 +63,14 @@ class MobaMapGenerator {
     if (mirror) _open.add([_s(v1), _s(u1), _s(v2), _s(u2), _s(halfWidth)]);
   }
 
+  /// Jungle trail (mirrored): walkable and drawn as a path.
+  void _trail(double u1, double v1, double u2, double v2) {
+    _capsule(u1, v1, u2, v2, MobaConfig.pathHalfWidth);
+    _paths
+      ..add([_s(u1), _s(v1), _s(u2), _s(v2)])
+      ..add([_s(v1), _s(u1), _s(v2), _s(u2)]);
+  }
+
   void _circle(double u, double v, double r, {bool mirror = true}) => _capsule(u, v, u, v, r, mirror: mirror);
 
   /// Distance from (x, y) to the open area (negative inside).
@@ -99,7 +107,6 @@ class MobaMapGenerator {
           ..add(_s(v));
       }
       _lanes.add(pts);
-      _paths.add(pts);
       for (var i = 0; i + 1 < l.length; i++) {
         _capsule(l[i].$1, l[i].$2, l[i + 1].$1, l[i + 1].$2, MobaConfig.laneHalfWidth, mirror: false);
       }
@@ -112,6 +119,7 @@ class MobaMapGenerator {
     _lairs
       ..add(CampSpot(0, 1, _s(1 - MobaConfig.colossusPit), _s(1 - MobaConfig.colossusPit))) // drake
       ..add(CampSpot(1, 0, _s(MobaConfig.colossusPit), _s(MobaConfig.colossusPit))); // colossus / herald
+    // Paths: [0] the river, then the jungle trails (renderers).
     _paths.add([_s(0.10), _s(0.10), _s(0.90), _s(0.90)]);
 
     // ---- jungle (team 0's half; mirrored for team 1)
@@ -132,23 +140,22 @@ class MobaMapGenerator {
     for (final f in [0.40, 0.60]) {
       _camps.add(CampSpot(_camps.length, MobaConfig.campCrab, _s(f), _s(f)));
     }
-    const w = MobaConfig.pathHalfWidth;
     // Top quarter paths.
-    _capsule(0.20, 0.78, 0.25, 0.585, w); // base exit -> wolves
-    _capsule(0.25, 0.585, 0.25, 0.47, w); // wolves -> blue
-    _capsule(0.25, 0.47, 0.14, 0.43, w); // blue -> gromp
-    _capsule(0.14, 0.43, MobaConfig.laneEdge, 0.40, w); // gromp -> top lane
-    _capsule(0.25, 0.47, 0.37, 0.38, w); // blue -> river
-    _capsule(0.25, 0.585, 0.37, 0.63, w); // wolves -> mid lane
-    _capsule(0.25, 0.47, 0.30, 0.31, w); // blue -> colossus pit side
+    _trail(0.20, 0.78, 0.25, 0.585); // base exit -> wolves
+    _trail(0.25, 0.585, 0.25, 0.47); // wolves -> blue
+    _trail(0.25, 0.47, 0.14, 0.43); // blue -> gromp
+    _trail(0.14, 0.43, MobaConfig.laneEdge, 0.40); // gromp -> top lane
+    _trail(0.25, 0.47, 0.37, 0.38); // blue -> river
+    _trail(0.25, 0.585, 0.37, 0.63); // wolves -> mid lane
+    _trail(0.25, 0.47, 0.30, 0.31); // blue -> colossus pit side
     // Bottom quarter paths.
-    _capsule(0.24, 0.82, 0.43, 0.665, w); // base exit -> raptors
-    _capsule(0.43, 0.665, 0.53, 0.75, w); // raptors -> red
-    _capsule(0.43, 0.665, 0.42, 0.58, w); // raptors -> mid lane
-    _capsule(0.53, 0.75, 0.575, 0.86, w); // red -> krugs
-    _capsule(0.575, 0.86, 0.60, 1 - MobaConfig.laneEdge, w); // krugs -> bot lane
-    _capsule(0.53, 0.75, 0.63, 0.62, w); // red -> river
-    _capsule(0.53, 0.75, 0.69, 0.75, w); // red -> drake pit side
+    _trail(0.24, 0.82, 0.43, 0.665); // base exit -> raptors
+    _trail(0.43, 0.665, 0.53, 0.75); // raptors -> red
+    _trail(0.43, 0.665, 0.42, 0.58); // raptors -> mid lane
+    _trail(0.53, 0.75, 0.575, 0.86); // red -> krugs
+    _trail(0.575, 0.86, 0.60, 1 - MobaConfig.laneEdge); // krugs -> bot lane
+    _trail(0.53, 0.75, 0.63, 0.62); // red -> river
+    _trail(0.53, 0.75, 0.69, 0.75); // red -> drake pit side
 
     // ---- structures (team 0 along each lane, mirrored for team 1)
     for (var lane = 0; lane < 3; lane++) {

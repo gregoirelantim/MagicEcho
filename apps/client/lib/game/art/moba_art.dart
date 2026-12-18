@@ -24,12 +24,22 @@ class MobaArt {
   static final Paint _f = Paint()..isAntiAlias = true;
   static const double _pi = math.pi;
 
-  /// Height of a turret's crystal above its foot (bolts start there).
-  static const double turretTop = 160;
-  static const double _ts = 1.25; // turrets are drawn bigger than baked
+  /// Turrets and the nexus are drawn at Wild Rift scale: a turret stands
+  /// about 2.5 heroes tall, the nexus spans a whole base plaza.
+  static const double _ts = 1.95;
+  static const double _ns = 1.6;
 
-  static Sprite _g(int kind, int rgb, Rect b, void Function(Canvas c, int rc) f) =>
-      _c[kind * 0x1000000 + rgb] ??= Sprite.bake(b, (c) => f(c, 0xFF000000 | rgb), res: 3);
+  /// Height of a turret's crystal above its foot (bolts start there).
+  static const double turretTop = 128 * _ts;
+
+  /// Top of a turret's sprite above its foot (its bar sits over it).
+  static const double turretHeight = 150 * _ts;
+
+  /// Top of the nexus crystal above its foot.
+  static const double nexusHeight = 210 * _ns;
+
+  static Sprite _g(int kind, int rgb, Rect b, void Function(Canvas c, int rc) f, {double res = 3}) =>
+      _c[kind * 0x1000000 + rgb] ??= Sprite.bake(b, (c) => f(c, 0xFF000000 | rgb), res: res);
 
   // ================================================================ minions
 
@@ -221,8 +231,8 @@ class MobaArt {
   /// that cannot shoot yet, [aimX]/[aimY] its target (crystal glare).
   static void turret(Canvas c, double x, double y, int rgb, double time,
       {double hp = 1, bool disarmed = false, double hit = 0, bool shooting = false}) {
-    Fx.shadow(c, x + 12, y + 14, 82, 42, 0.8);
-    final spr = _g(10, rgb, const Rect.fromLTRB(-72, -150, 72, 44), _turret);
+    Fx.shadow(c, x + 22, y + 24, 150, 74, 0.8);
+    final spr = _g(10, rgb, const Rect.fromLTRB(-72, -150, 72, 44), _turret, res: 5);
     _sp.color = const Color(0xFFFFFFFF);
     spr.drawScaled(c, x, y, _ts, _sp);
     if (hp < 0.66) {
@@ -255,15 +265,15 @@ class MobaArt {
     }
     final cy = y - turretTop;
     if (disarmed) {
-      Fx.glow(c, x, cy, 18, 0x8A8F9A, 0.5);
+      Fx.glow(c, x, cy, 34, 0x8A8F9A, 0.5);
       return;
     }
     final pulse = 0.5 + 0.5 * math.sin(time * 2.4 + x * 0.01);
-    Fx.glow(c, x, cy, 46 + (shooting ? 16 : 0), rgb, 0.45 + 0.15 * pulse + (shooting ? 0.25 : 0));
-    Fx.flare(c, x - 3, cy - 6, 10 + 3 * pulse, 0xFFFFFF, 0.55);
+    Fx.glow(c, x, cy, 84 + (shooting ? 28 : 0), rgb, 0.45 + 0.15 * pulse + (shooting ? 0.25 : 0));
+    Fx.flare(c, x - 6, cy - 12, 18 + 5 * pulse, 0xFFFFFF, 0.55);
     // rune ring at the foot
-    Fx.glowOval(c, x, y + 4, 75, 38, rgb, 0.12 + 0.05 * pulse);
-    if (hit > 0.05) Fx.glow(c, x, y - 75, 85, 0xFFFFFF, 0.3 * hit);
+    Fx.glowOval(c, x, y + 8, 138, 70, rgb, 0.12 + 0.05 * pulse);
+    if (hit > 0.05) Fx.glow(c, x, y - 60 * _ts, 150, 0xFFFFFF, 0.3 * hit);
   }
 
   static void _turret(Canvas c, int rc) {
@@ -306,7 +316,7 @@ class MobaArt {
 
   /// A fallen turret: broken plinth and scattered stones.
   static void rubble(Canvas c, double x, double y, int rgb) {
-    final spr = _g(11, rgb, const Rect.fromLTRB(-72, -60, 72, 44), _rubble);
+    final spr = _g(11, rgb, const Rect.fromLTRB(-72, -60, 72, 44), _rubble, res: 4);
     _sp.color = const Color(0xFFFFFFFF);
     spr.drawScaled(c, x, y, _ts, _sp);
   }
@@ -335,33 +345,34 @@ class MobaArt {
   /// The nexus: a great crystal over a rune platform; [shield] 0..1 is the
   /// early-game shield still up.
   static void nexus(Canvas c, double x, double y, int rgb, double time, {double hp = 1, double shield = 0, double hit = 0}) {
-    Fx.shadow(c, x + 8, y + 10, 120, 60, 0.7);
-    final base = _g(12, rgb, const Rect.fromLTRB(-130, -70, 130, 80), _nexusBase);
+    const k = _ns;
+    Fx.shadow(c, x + 8 * k, y + 10 * k, 120 * k, 60 * k, 0.7);
+    final base = _g(12, rgb, const Rect.fromLTRB(-130, -70, 130, 80), _nexusBase, res: 4);
     _sp.color = const Color(0xFFFFFFFF);
-    base.drawAt(c, x, y, _sp);
+    base.drawScaled(c, x, y, k, _sp);
     final pulse = 0.5 + 0.5 * math.sin(time * 1.8);
-    Fx.glowOval(c, x, y + 4, 120, 64, rgb, 0.18 + 0.08 * pulse);
-    final bob = math.sin(time * 1.4) * 5;
-    Fx.glow(c, x, y - 90 + bob, 90, rgb, 0.35 + 0.15 * pulse * hp);
-    final cr = _g(13, rgb, const Rect.fromLTRB(-60, -190, 60, 20), _nexusCrystal);
-    cr.drawAt(c, x, y - 20 + bob, _sp);
+    Fx.glowOval(c, x, y + 4 * k, 120 * k, 64 * k, rgb, 0.18 + 0.08 * pulse);
+    final bob = math.sin(time * 1.4) * 5 * k;
+    Fx.glow(c, x, y - 90 * k + bob, 90 * k, rgb, 0.35 + 0.15 * pulse * hp);
+    final cr = _g(13, rgb, const Rect.fromLTRB(-60, -190, 60, 20), _nexusCrystal, res: 4);
+    cr.drawScaled(c, x, y - 20 * k + bob, k, _sp);
     // orbiting shards
     for (var i = 0; i < 4; i++) {
       final a = time * 0.8 + i * _pi / 2;
-      final sx = x + math.cos(a) * 78, sy = y - 70 + math.sin(a) * 26 + bob;
-      Fx.glow(c, sx, sy, 10, rgb, 0.8);
-      Fx.flare(c, sx, sy, 6, 0xFFFFFF, 0.6);
+      final sx = x + math.cos(a) * 78 * k, sy = y - 70 * k + math.sin(a) * 26 * k + bob;
+      Fx.glow(c, sx, sy, 10 * k, rgb, 0.8);
+      Fx.flare(c, sx, sy, 6 * k, 0xFFFFFF, 0.6);
     }
     if (shield > 0.01) {
-      final o = Offset(x, y - 60);
+      final o = Offset(x, y - 60 * k);
       _addS
-        ..strokeWidth = 6
+        ..strokeWidth = 6 * k
         ..color = Color.fromRGBO(200, 235, 255, 0.35 * shield + 0.1 * pulse * shield);
-      c.drawOval(Rect.fromCenter(center: o, width: 280, height: 260), _addS);
+      c.drawOval(Rect.fromCenter(center: o, width: 280 * k, height: 260 * k), _addS);
       _f.color = Color.fromRGBO(160, 220, 255, 0.06 * shield);
-      c.drawOval(Rect.fromCenter(center: o, width: 280, height: 260), _f);
+      c.drawOval(Rect.fromCenter(center: o, width: 280 * k, height: 260 * k), _f);
     }
-    if (hit > 0.05) Fx.glow(c, x, y - 80, 110, 0xFFFFFF, 0.3 * hit);
+    if (hit > 0.05) Fx.glow(c, x, y - 80 * k, 110 * k, 0xFFFFFF, 0.3 * hit);
   }
 
   static void _nexusBase(Canvas c, int rc) {

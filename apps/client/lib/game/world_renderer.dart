@@ -8,6 +8,7 @@ import 'package:game_core/game_core.dart';
 
 import '../app/settings.dart';
 import '../audio/sound.dart';
+import 'art/rift_art.dart';
 import 'art/art_kit.dart' show Fx, FxBatch, Sprite;
 import 'art/base_art.dart';
 import 'art/env_art.dart';
@@ -169,6 +170,9 @@ class WorldRenderer implements EventListener, CastSink {
   final List<_FloatText> _texts = [];
   static final bool _rangeRing = Settings.captures && Uri.base.queryParameters.containsKey('rangering');
   late final List<List<Offset>> _paths;
+
+  /// 5v5 terrain (lanes, river, trails, wall masses); null on other maps.
+  late final RiftArt? _rift;
   double time = 0;
   double _fogR = 0;
   double _hurt = 0;
@@ -200,6 +204,7 @@ class WorldRenderer implements EventListener, CastSink {
       for (final p in c.session.map.paths)
         [for (var i = 0; i + 1 < p.length; i += 2) Offset(p[i], p[i + 1])]
     ];
+    _rift = c.session.map.lanes.isNotEmpty ? RiftArt(c.session.map) : null;
     camX = c.session.predicted.x;
     camY = c.session.predicted.y;
     PropArt.warmUp();
@@ -666,9 +671,11 @@ class WorldRenderer implements EventListener, CastSink {
     _mk(0);
     env.drawGround(canvas, view, time);
     _mk(1);
-    env.drawPaths(canvas, _paths, 78, cull);
+    final rift = _rift;
+    if (rift == null) env.drawPaths(canvas, _paths, 78, cull);
     _mk(2);
     env.drawDecor(canvas, view, time);
+    rift?.drawGround(canvas, cull, time);
     _mk(3);
 
     // Team bases (platform, runes) and the drake pit: ground layer.
@@ -716,7 +723,8 @@ class WorldRenderer implements EventListener, CastSink {
     // Obstacle bases.
     final map = s.map;
     final stones = map.runestones;
-    map.forEachNear(cull.left, cull.top, cull.right, cull.bottom, (o) {
+    if (rift != null) rift.drawWalls(canvas, cull, env, time);
+    if (rift == null) map.forEachNear(cull.left, cull.top, cull.right, cull.bottom, (o) {
       if (o.style == ObstacleStyle.runestone) {
         final k = stones.indexOf(o.id);
         final cd = k >= 0 && k < snap.runestones.length ? snap.runestones[k] : 0.0;
@@ -819,9 +827,14 @@ class WorldRenderer implements EventListener, CastSink {
     // 5v5: fallen turrets.
     final snapNow = s.latest;
     if (snapNow != null && snapNow.moba) _drawRubble(canvas, cull);
-    // Jungle monsters, lane units and structures.
+    // Structures first (tall: they must not cover the minions around them),
+    // then jungle monsters and lane units.
     for (final m in s.monsters) {
-      if (!cull.inflate(m.def.radius * 2 + (m.def.isStructure ? 180 : 0)).contains(Offset(m.x, m.y))) continue;
+      if (!m.def.isStructure || !cull.inflate(420).contains(Offset(m.x, m.y))) continue;
+      _drawUnit(canvas, m, _monTracks[m.id], 0);
+    }
+    for (final m in s.monsters) {
+      if (m.def.isStructure || !cull.inflate(m.def.radius * 2).contains(Offset(m.x, m.y))) continue;
       final tr = _monTracks[m.id];
       final atk = m.attacking ? clampD(1 - m.windup / 0.5, 0, 1) : (m.charging ? 0.8 : 0.0);
       if (m.team >= 0 || m.def.isStructure || m.def.isMinion || m.def == Monsters.ruinRam) {
@@ -925,7 +938,7 @@ class WorldRenderer implements EventListener, CastSink {
     // Canopies and bushes over heroes.
     final self = _selfView;
     final fx = self?.x ?? camX, fy = self?.y ?? camY;
-    map.forEachNear(cull.left, cull.top, cull.right, cull.bottom, (o) {
+    if (rift == null) map.forEachNear(cull.left, cull.top, cull.right, cull.bottom, (o) {
       if (o.style != ObstacleStyle.tree) return;
       final near = dist(fx, fy, o.x, o.y) < o.r * 2.6 + 10;
       env.drawCanopy(canvas, o.x, o.y, o.r, o.variant, time, opacity: near ? 0.42 : 1);
@@ -1002,7 +1015,7 @@ class WorldRenderer implements EventListener, CastSink {
       _drawBars(canvas, v);
     }
     for (final m in s.monsters) {
-      if (!cull.contains(Offset(m.x, m.y))) continue;
+      if (!cull.inflate(m.def.isStructure ? 420 : 0).contains(Offset(m.x, m.y))) continue;
       _drawMonsterBar(canvas, m);
     }
     for (final d in s.decoys) {
@@ -2362,13 +2375,13 @@ class WorldRenderer implements EventListener, CastSink {
     final structure = def.isStructure;
     final nexus = def == Monsters.nexus;
     final big = structure || def == Monsters.allyRam || def == Monsters.ruinRam;
-    final w = nexus ? 150.0 : (structure ? 120.0 : (big ? 90.0 : (def == Monsters.minionSuper || def == Monsters.minionSiege ? 56.0 : 46.0)));
-    final h = structure ? 10.0 : 5.0;
+    final w = nexus ? 200.0 : (structure ? 160.0 : (big ? 90.0 : (def == Monsters.minionSuper || def == Monsters.minionSiege ? 56.0 : 46.0)));
+    final h = structure ? 13.0 : 5.0;
     final x = m.x - w / 2;
     final y = nexus
-        ? m.y - 230
+        ? m.y - MobaArt.nexusHeight - 30
         : structure
-            ? m.y - MobaArt.turretTop - 46
+            ? m.y - MobaArt.turretHeight - 28
             : m.y - def.radius * (def.isMinion && !big ? 1.2 * MobaArt.minionScale : 1.2) - 16;
     _paint.color = const Color(0xCC0B0F14);
     canvas.drawRRect(
@@ -2522,8 +2535,10 @@ class WorldRenderer implements EventListener, CastSink {
     final area = view.inflate(60);
     srcs.removeWhere((f) =>
         !Rect.fromCircle(center: Offset(f.$1, f.$2), radius: f.$3 * _fogRim * _spriteExt).overlaps(area));
+    // 5v5: a lighter veil (the terrain stays readable, as on Wild Rift).
+    _fogPaint.color = Color.fromRGBO(0, 0, 0, _rift != null ? 0.5 : 1);
     if (srcs.isEmpty) {
-      canvas.drawRect(area, _paint..color = _fogDark);
+      canvas.drawRect(area, _paint..color = _rift != null ? _fogDark.withOpacity(0.45) : _fogDark);
       return;
     }
     if (_fogSprite == null) _makeFogSprites();

@@ -58,10 +58,12 @@ class MobaConfig {
   static const double fountainU = 0.05;
   static const double nexusU = 0.11;
   static const double laneEdge = 0.085;
-  static const double laneHalfWidth = 0.026;
-  static const double riverHalfWidth = 0.028;
-  static const double pathHalfWidth = 0.0135;
-  static const double campClearing = 0.026;
+  // Wild Rift proportions (x0.6): lanes ~650 wide, river ~580, jungle
+  // paths ~290.
+  static const double laneHalfWidth = 0.036;
+  static const double riverHalfWidth = 0.032;
+  static const double pathHalfWidth = 0.016;
+  static const double campClearing = 0.03;
   static const double pitRadius = 0.045;
   static const double colossusPit = 0.29;
   static const double wallGrid = 0.024;

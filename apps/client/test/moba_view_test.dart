@@ -1,9 +1,11 @@
 // 5v5 captures: an offline match driven by bots (my hero on autopilot),
 // frames saved at a few moments. MOBA_OUT=/dir flutter test test/moba_view_test.dart
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:game_core/game_core.dart';
 import 'package:magic_echo/game/match_controller.dart';
@@ -16,10 +18,22 @@ void main() {
   final out = Platform.environment['MOBA_OUT'];
   final shots = (Platform.environment['MOBA_AT'] ?? '75,110,400,720').split(',').map(double.parse).toList();
   final hero = int.parse(Platform.environment['MOBA_HERO'] ?? '0');
+  final seed = int.parse(Platform.environment['MOBA_SEED'] ?? '11');
   TestWidgetsFlutterBinding.ensureInitialized();
   test('5v5 captures', () async {
     if (out == null) return;
-    final c = MatchController.offline(seed: 11, mode: GameMode.moba, name: 'Test', hero: hero);
+    // The game's fonts (also as the default family: the test font draws
+    // boxes).
+    Future<ByteData> file(String f) => File('assets/fonts/$f').readAsBytes().then((b) => ByteData.sublistView(b));
+    await (FontLoader('Cinzel')..addFont(file('Cinzel.ttf'))).load();
+    for (final family in const ['Barlow', 'Roboto', 'FlutterTest', 'Ahem', 'sans-serif', '.SF UI Text']) {
+      await (FontLoader(family)
+            ..addFont(file('BarlowCondensed-Medium.ttf'))
+            ..addFont(file('BarlowCondensed-SemiBold.ttf'))
+            ..addFont(file('BarlowCondensed-Bold.ttf')))
+          .load();
+    }
+    final c = MatchController.offline(seed: seed, mode: GameMode.moba, name: 'Toi', hero: hero);
     final host = (c.connection as LocalConnection).host;
     final w = host.room.world;
     c.autopilot = BotBrain(c.myId, 5, skill: 0.9);
@@ -39,7 +53,7 @@ void main() {
       ctl.paint(canvas, logical);
       final img = await rec.endRecording().toImage(logical.width.toInt() * 2, logical.height.toInt() * 2);
       final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-      File('$out/moba_${shots[next].round()}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+      File('$out/moba_h${hero}_${shots[next].round()}.png').writeAsBytesSync(bytes!.buffer.asUint8List());
       final me = w.byId(c.myId)!;
       // ignore: avoid_print
       print('t=${w.time.round()} me L${me.level} cs ${me.cs} pos ${me.position} at ${me.x.round()},${me.y.round()} snap ${c.session.latest?.units.length} units');
