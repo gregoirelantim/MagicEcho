@@ -545,6 +545,43 @@ class RiftArt {
         }
       }, res: 3);
 
+  static const int _crownVariants = 4;
+  static final Map<int, Sprite> _crownSprites = {};
+
+  /// A tree crown from above (radius 50): leaf clusters lit from the
+  /// top-left over a dark silhouette.
+  static Sprite _crown(int v) => _crownSprites[v] ??= Sprite.bake(const Rect.fromLTRB(-62, -62, 62, 62), (c) {
+        final r = math.Random(90 + v);
+        final p = Paint()..isAntiAlias = true;
+        final sil = Path();
+        for (var i = 0; i < 9; i++) {
+          final a = i / 9 * math.pi * 2 + r.nextDouble() * 0.3;
+          final d = 30 + r.nextDouble() * 6;
+          sil.addOval(Rect.fromCircle(center: Offset(math.cos(a) * d, math.sin(a) * d), radius: 20 + r.nextDouble() * 5));
+        }
+        sil.addOval(Rect.fromCircle(center: Offset.zero, radius: 38));
+        p.color = const Color(0xFF16290F);
+        c.drawPath(sil, p);
+        final cl = <(Offset, double)>[];
+        for (var i = 0; i < 34; i++) {
+          final a = r.nextDouble() * math.pi * 2, d = math.sqrt(r.nextDouble()) * 42;
+          cl.add((Offset(math.cos(a) * d, math.sin(a) * d), 9 + r.nextDouble() * 8));
+        }
+        cl.sort((a, b) => (b.$1.dx + b.$1.dy).compareTo(a.$1.dx + a.$1.dy));
+        for (final (o, rad) in cl) {
+          // light from the top-left and from the dome's height
+          final h = 1 - o.distance / 48;
+          final f = (0.45 + 0.35 * h - (o.dx + o.dy) / 140).clamp(0.0, 1.0);
+          final body = Color.lerp(const Color(0xFF2A4E1F), const Color(0xFF5E9238), f)!;
+          p.color = const Color(0x70101C0A);
+          c.drawOval(Rect.fromCenter(center: o + Offset(rad * 0.22, rad * 0.32), width: rad * 2.2, height: rad * 1.9), p);
+          p.color = body;
+          c.drawOval(Rect.fromCenter(center: o, width: rad * 2.1, height: rad * 1.8), p);
+          p.color = Color.lerp(body, const Color(0xFFD2E88A), 0.35)!.withOpacity(0.8);
+          c.drawOval(Rect.fromCenter(center: o + Offset(-rad * 0.3, -rad * 0.32), width: rad * 1.0, height: rad * 0.7), p);
+        }
+      }, res: 3);
+
   static const int _pebbleVariants = 4;
   static final Map<int, Sprite> _pebbleSprites = {};
 
@@ -753,14 +790,24 @@ class RiftArt {
         env.drawObstacle(c, o.style.index, o.x, o.y, r: o.r, variant: o.variant, time: time);
       }
     }
-    for (final o in list) {
-      if (o.style != ObstacleStyle.tree || !view.inflate(o.r * 2.6).contains(Offset(o.x, o.y))) continue;
-      // one crown in two (the canopy texture shows between), each with its
-      // shadow; greens only so the walls read as one mass
-      if ((o.x.round() + o.y.round()) % 2 == 1) continue;
-      _f.color = const Color(0x40000000);
-      c.drawCircle(Offset(o.x + 14, o.y + 22), o.r * 1.2, _f);
-      env.drawCanopy(c, o.x, o.y, o.r * 0.62, const [0, 2, 3, 5][o.variant % 4], time);
+    // round leafy crowns in the canopy's own style: one merged shadow,
+    // then the crowns back to front
+    double crownK(Obstacle o) => o.r * (0.78 + ((o.x.round() * 13 + o.y.round()) % 7) * 0.03) / 50;
+    final trees = [
+      for (final o in list)
+        if (o.style == ObstacleStyle.tree && view.inflate(o.r * 2).contains(Offset(o.x, o.y))) o
+    ];
+    final shade = Path();
+    for (final o in trees) {
+      final k = crownK(o);
+      shade.addOval(Rect.fromCircle(center: Offset(o.x + 16 * k, o.y + 26 * k), radius: 46 * k));
+    }
+    _f.color = const Color(0x3C000000);
+    c.drawPath(shade, _f);
+    for (final o in trees) {
+      final k = crownK(o);
+      final sway = math.sin(time * 0.8 + o.x * 0.01 + o.y * 0.013) * 1.5;
+      _crown(o.variant % _crownVariants).drawScaled(c, o.x + sway, o.y, k, _sp);
     }
     c.restore();
   }
