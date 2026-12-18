@@ -663,6 +663,9 @@ class WorldRenderer implements EventListener, CastSink {
     _textOx = view.left;
     _textOy = view.top;
 
+    // 5v5 (Wild Rift): the world turns grey while I wait to respawn.
+    final grey = (s.latest?.moba ?? false) && !s.alive && (s.latest?.self?.respawnTimer ?? 0) > 0;
+    if (grey) canvas.saveLayer(Offset.zero & size, _greyPaint);
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(zoom);
@@ -1064,6 +1067,7 @@ class WorldRenderer implements EventListener, CastSink {
       _paint.style = PaintingStyle.fill;
     }
     canvas.restore();
+    if (grey) canvas.restore();
 
     _drawVignette(canvas, size);
     if (_hurt > 0) _drawHurt(canvas, size);
@@ -2582,6 +2586,15 @@ class WorldRenderer implements EventListener, CastSink {
   final List<(double, double, double, bool)> _fogSrcs = [];
   final Path _fogRing = Path();
   final Paint _fogPaint = Paint()..filterQuality = FilterQuality.low;
+
+  /// Death view: 85 % desaturated, slightly darker.
+  static final Paint _greyPaint = Paint()
+    ..colorFilter = const ColorFilter.matrix([
+      0.33, 0.55, 0.07, 0, 0, //
+      0.25, 0.63, 0.07, 0, 0, //
+      0.25, 0.55, 0.15, 0, 0, //
+      0, 0, 0, 1, 0,
+    ]);
   ui.Image? _fogImg;
   Rect _fogRect = Rect.zero;
   double _fogAt = -1;

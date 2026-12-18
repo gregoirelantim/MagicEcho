@@ -1906,7 +1906,8 @@ class World implements CastSink {
       ..alive = true
       ..downed = false
       ..respawnTimer = 0
-      ..hp = p.maxHp * GameConfig.respawnHp
+      // 5v5 (Wild Rift): back in the fountain at full health
+      ..hp = p.maxHp * (moba ? 1 : GameConfig.respawnHp)
       ..mana = p.maxMana
       ..shield = 0
       ..slowTimer = 0

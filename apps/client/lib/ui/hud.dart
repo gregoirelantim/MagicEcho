@@ -237,14 +237,19 @@ class _HudPainter extends CustomPainter {
         _line(const Color(0xFFC9A24A), 1.5 * u));
     _t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900)
         .paint(canvas, center + Offset(-_t.get('TU ES TOMBÉ', 18 * u, const Color(0xFFFF7A8A), weight: FontWeight.w900).width / 2, -36 * u));
-    final txt = 'Réapparition dans ${self.respawnTimer.ceil()} s avec ${(GameConfig.respawnHp * 100).round()} % de PV';
+    final moba = c.session.latest?.moba ?? false;
+    final txt = moba
+        ? 'Réapparition à la fontaine dans ${self.respawnTimer.ceil()} s'
+        : 'Réapparition dans ${self.respawnTimer.ceil()} s avec ${(GameConfig.respawnHp * 100).round()} % de PV';
     final tp = _t.get(txt, 12 * u, const Color(0xFFFFFFFF), weight: FontWeight.w700);
     tp.paint(canvas, center + Offset(-tp.width / 2, -8 * u));
     final r0 = c.recap;
     final sub = r0 != null && (r0.killer >= 0 || r0.sources.isNotEmpty)
         ? 'Par ${r0.killer >= 0 ? r0.killerName : r0.sources.first.name} · ${r0.total.round()} dégâts subis en '
             '${MatchController.recapWindow.round()} s'
-        : 'Tu gardes ton niveau, tes objets et ton or.';
+        : moba
+            ? 'Profites-en pour acheter tes objets.'
+            : 'Tu gardes ton niveau, tes objets et ton or.';
     final sp = _t.get(sub, 9.5 * u, const Color(0xFFFFC7D0), weight: FontWeight.w700);
     sp.paint(canvas, center + Offset(-sp.width / 2, 10 * u));
     if (r0 != null && r0.killerHero >= 0) {
@@ -252,7 +257,7 @@ class _HudPainter extends CustomPainter {
           TeamColors.enemy, ringWidth: 1.8 * u);
     }
     const keep = 'Tu gardes ton niveau, tes objets et ton or.';
-    if (r0 != null) {
+    if (r0 != null && !moba) {
       final kp = _t.get(keep, 8.5 * u, const Color(0xFFBFB4CF), weight: FontWeight.w600);
       kp.paint(canvas, center + Offset(-kp.width / 2, 27 * u));
     }
