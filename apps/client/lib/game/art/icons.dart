@@ -13,6 +13,7 @@ import 'package:game_core/data.dart';
 
 import 'art_kit.dart';
 
+part 'icons_legacy_roster.dart';
 part 'icons_roster.dart';
 
 const double _pi = math.pi;
@@ -2628,7 +2629,7 @@ class SpellIcons {
         Fx.flare(c, 61, 60, 4, 0xF08CC0, 0.7, 0.6);
         _motes(c, rng, 6, 50, 52, 22, m);
       default:
-        if (_rosterSubject(c, id, pal, rng)) return;
+        if (_legacySubject(c, id, pal, rng) || _rosterSubject(c, id, pal, rng)) return;
         _glow(c, 50, 50, 30, m, 0.4);
         final st = Bk.circle(50, 50, 22);
         _form(c, st, 0xFF2E363A, rim: m, occ: 0.5);
