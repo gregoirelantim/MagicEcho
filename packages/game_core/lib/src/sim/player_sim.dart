@@ -211,6 +211,7 @@ class PlayerSim {
   static void _tryCast(Player p, PlayerInput inp, Collider col, CastSink? sink, {bool released = false}) {
     final slot = inp.cast;
     if (slot == 4 && p.echoSpell < 0) return;
+    if (slot == 4 && p.hasSmite && (p.smiteCharges <= 0 || p.smiteCd > 0)) return;
     if (!p.learned(slot)) return;
     final spell = p.spellFor(slot);
     if (p.silenceTimer > 0 && slot != 0) return;
@@ -311,7 +312,13 @@ class PlayerSim {
         }
       }
     } else if (slot == 4) {
-      p.echoSpell = -1;
+      if (p.hasSmite) {
+        p
+          ..smiteCharges -= 1
+          ..smiteCd = spell.cooldown;
+      } else {
+        p.echoSpell = -1;
+      }
     } else {
       p.cooldowns[slot] = p.cooldownFor(slot, spell);
       // The basic's wind-up was part of its attack interval.

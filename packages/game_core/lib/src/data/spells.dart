@@ -1246,6 +1246,20 @@ class Spells {
     endDamage: 250,
   );
 
+  /// 5v5 jungler (Wild Rift's Smite): true damage to a monster or a minion
+  /// near the aimed point; 2 charges. Cast from the echo slot.
+  static const smite = SpellDef(
+    id: 'smite',
+    name: 'Châtiment',
+    description: 'Inflige de lourds dégâts bruts au monstre ou au sbire visé (960, puis 1600 et 2240 '
+        'après 8 et 20 grands monstres) et soigne. 2 charges.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    range: 330,
+    radius: 70,
+    cooldown: 10,
+  );
+
   static const List<SpellDef> all = [
     fireball,
     flameDash,
@@ -1309,6 +1323,7 @@ class Spells {
     gravityWell,
     fold,
     singularity,
+    smite,
   ];
 
   static final Map<String, int> _index = {

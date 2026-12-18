@@ -55,7 +55,13 @@ extension _Moba on World {
   // ================================================================ setup
 
   void _mobaInit() {
+    // No storm: a circle wider than the map (bots and checks read it).
     zoneEnabled = false;
+    zone
+      ..x = zone.toX = zone.fromX = map.centerX
+      ..y = zone.toY = zone.fromY = map.centerY
+      ..r = zone.toR = zone.fromR = map.width * 2
+      ..timer = 1e9;
     final st = _moba;
     for (final t in map.towers) {
       final m = _spawnStructure(t);

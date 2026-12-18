@@ -389,6 +389,7 @@ extension _Jungle on World {
     }
     if (basic && _empowerNow >= 0) amt *= 1 + Spells.byIndex(_empowerNow).empowerBasic;
     amt *= src.hero.monsterDamage;
+    if (basic && moba && src.hasSmite) amt += this._smiteBurn(src);
     m.hp -= amt;
     m.lastHitBy = src.id;
     m.lastHitTime = time;
@@ -418,7 +419,8 @@ extension _Jungle on World {
     if (moba) {
       // Camps: the killer only; laners get 50 % rising to 80 % at 12:00.
       final laner = killer.position != MobaPosition.jungle.index;
-      final k = laner && !def.epic ? 0.5 + 0.3 * (time / 720).clamp(0.0, 1.0) : 1.0;
+      final k = def.epic ? 1.0 : (laner ? 0.5 + 0.3 * (time / 720).clamp(0.0, 1.0) : 1.35);
+      if (!def.epic) killer.cs++;
       _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * reward * k, share: def.epic);
     } else {
       _grantXp(killer, def.xp * (0.85 + 0.15 * _monsterScale) * tier * reward, share: true);
@@ -471,6 +473,7 @@ extension _Jungle on World {
           b: killer.id, x: m.x, y: m.y, extra: type, value: killer.team.toDouble()));
     } else if (!monsters.any((o) => o.camp == m.camp)) {
       campTimers[m.camp] = campTier(m.camp).$3;
+      if (moba) this._jungleCampCleared(killer);
     }
   }
 

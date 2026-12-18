@@ -496,7 +496,7 @@ class Levels {
   /// Heroes grow much more per level than in the battle royale, as there.
   static const LevelRules moba = LevelRules(
     max: 15,
-    thresholds: [0, 210, 630, 1100, 1630, 2200, 2840, 3570, 4460, 5360, 6350, 7350, 8300, 9240, 10290],
+    thresholds: [0, 170, 500, 880, 1300, 1760, 2270, 2860, 3570, 4290, 5080, 5880, 6640, 7390, 8230],
     hpPerLevel: 0.11,
     damagePerLevel: 0.055,
     monsterDamagePerLevel: 0.05,

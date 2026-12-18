@@ -17,6 +17,8 @@ import '../util/rng.dart';
 import 'hero_bots.dart';
 import 'nav_grid.dart';
 
+part 'bot_moba.dart';
+
 /// Bot that plays like a good player: loots, farms, flees the zone, revives
 /// teammates, and in fights orb-walks (ranged heroes hit from the edge of
 /// their reach and step back or sideways between attacks), commits its basic
@@ -31,6 +33,9 @@ class BotBrain {
   final double skill;
 
   int _seq = 0;
+
+  /// Last decision (debug / tools).
+  String debugState = '';
   List<double> _path = const [];
   int _pathIdx = 0;
   double _repath = 0;
@@ -101,6 +106,8 @@ class BotBrain {
 
   PlayerInput think(World w, Player me) {
     final inp = PlayerInput(seq: ++_seq);
+    // 5v5: the dead shop (the fountain shop is open to them).
+    if (!me.alive && w.moba) _progress(me, inp);
     if (!me.alive || !w.started) return inp;
     const dt = GameConfig.dt;
 
@@ -202,6 +209,7 @@ class BotBrain {
       if (engage && !finish && _giveUpTimer > 0 && enemy.id == _giveUpId) engage = false;
       flee = !engage && (hurt || hitByThem || (ed < 450 && _ratio < need - 0.42 + 0.3 * skill));
     }
+    if (w.moba) return this._mobaThink(w, me, inp, team, enemy, ed, engage, flee, hpFrac);
     _engaged = engage;
     _dodge(w, me, inp);
     if (flee && enemy != null) {
@@ -463,7 +471,7 @@ class BotBrain {
     }
     bool inZone(Monster m) => dist(m.x, m.y, zone.toX, zone.toY) < zone.toR - 80;
     // Keep fighting what we started unless very hurt.
-    if (cur != null && !cur.returning && inZone(cur)) {
+    if (cur != null && !cur.returning && inZone(cur) && cur.team < 0) {
       final epicOk = !cur.def.epic || hpFrac > 0.3;
       // Like a player, back off a camp that is winning the race (skilled
       // bots read it sooner); the monster leashes back.
@@ -480,7 +488,7 @@ class BotBrain {
     Monster? best;
     var bestScore = double.infinity;
     for (final m in w.monsters) {
-      if (m.returning || !inZone(m)) continue;
+      if (m.returning || !inZone(m) || m.team >= 0) continue;
       if (m.camp == _bailCamp && w.time < _bailUntil) continue;
       final d = dist(me.x, me.y, m.x, m.y);
       final known = m.def.epic || Vision.pointVisible(team, m.x, m.y, m.def.radius);
@@ -502,11 +510,17 @@ class BotBrain {
     }
     // No monster in sight: walk to the closest living camp.
     if (best == null) {
-      var cd = 1900.0;
+      var cd = w.moba ? 9000.0 : 1900.0;
       int? camp;
       for (var i = 0; i < w.map.camps.length; i++) {
         if (w.campTimers[i] > 0 || (i == _bailCamp && w.time < _bailUntil)) continue;
         final c = w.map.camps[i];
+        // 5v5: our side of the jungle first, the river crabs too.
+        if (w.moba && w.time < 600) {
+          // Team 0 holds the half below the river (y > x), team 1 the other.
+          final side = (c.y - c.x).abs() < 300 ? -1 : (c.y > c.x ? 0 : 1);
+          if (side >= 0 && side != me.team) continue;
+        }
         if (dist(c.x, c.y, zone.toX, zone.toY) > zone.toR - 100) continue;
         final d = dist(me.x, me.y, c.x, c.y);
         if (d < cd) {
@@ -560,6 +574,19 @@ class BotBrain {
       _moveDir(w, me, inp, kx, ky);
     }
     final aimX = m.x - me.x, aimY = m.y - me.y;
+    // 5v5 jungler: Smite to secure the kill (buffs and epics first; a full
+    // stock is spent on camps).
+    if (me.hasSmite && me.smiteCharges > 0 && me.smiteCd <= 0 && d < Spells.smite.range + m.def.radius + 40) {
+      final dmg = (me.smiteStacks >= 20 ? 1400.0 : (me.smiteStacks >= 8 ? 1000.0 : 600.0)) * 1.6;
+      final big = m.def.epic || m.def.buff > 0;
+      if (m.hp <= dmg && (big || me.smiteCharges >= 2 || m.hp > dmg * 0.6)) {
+        inp
+          ..cast = 4
+          ..aimX = aimX
+          ..aimY = aimY;
+        return;
+      }
+    }
     if (me.windupTimer > 0 && me.windupSlot == 0) return;
     if (!watched && HeroBots.farmCast(w, me, m, inp, d)) return;
     for (final slot in const [5, 2, 1, 0]) {
@@ -782,6 +809,7 @@ class BotBrain {
     final order = HeroBots.order(me);
     for (final slot in order) {
       if (_spellGap > 0 || lethal) break; // humans do not chain every spell on one frame
+      if (slot == 4 && me.hasSmite) continue; // Smite is for monsters
       if (me.cooldownLeft(slot) > 0) continue;
       final s = me.spellFor(slot);
       if (slot != 3 && slot != 4 && me.manaCost(slot) > me.mana) continue;
@@ -1179,7 +1207,7 @@ class BotBrain {
     // Avoid walking out of the zone while fighting.
     final z = w.zone;
     final nx = me.x + mx * 60, ny = me.y + my * 60;
-    if (dist(nx, ny, z.x, z.y) > z.r - 30 && dist(me.x, me.y, z.x, z.y) < z.r) {
+    if (!w.moba && dist(nx, ny, z.x, z.y) > z.r - 30 && dist(me.x, me.y, z.x, z.y) < z.r) {
       final zx = z.x - me.x, zy = z.y - me.y;
       final zl = math.max(1.0, math.sqrt(zx * zx + zy * zy));
       mx = mx * 0.3 + zx / zl * 0.7;
@@ -1191,6 +1219,7 @@ class BotBrain {
     }
     // Walk around enemy bases (barrier + fountain) in the MOBA phase.
     if (w.basesOn) {
+      // (5v5 included: the enemy fountain kills.)
       for (final b in w.map.bases) {
         if (b.id == me.team || b.id >= w.baseActive.length || !w.baseActive[b.id]) continue;
         final bx = me.x - b.x, by = me.y - b.y;

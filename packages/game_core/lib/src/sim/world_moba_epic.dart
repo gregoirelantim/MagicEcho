@@ -70,6 +70,26 @@ extension _MobaEpic on World {
       monsters.removeWhere((m) => m.def == Monsters.ruinRam);
     }
     for (final p in players) {
+      // The jungler carries Smite in the echo slot: 1 charge, +1 every 45 s
+      // (2 max), 10 s between casts.
+      if (p.position == MobaPosition.jungle.index && !p.hasSmite) {
+        p
+          ..echoSpell = Spells.smite.index
+          ..smiteCharges = 1;
+      }
+      if (p.hasSmite) {
+        if (p.smiteCd > 0) p.smiteCd -= World.dt;
+        if (p.smiteCharges < 2) {
+          p.smiteRecharge += World.dt;
+          if (p.smiteRecharge >= 45) {
+            p
+              ..smiteRecharge = 0
+              ..smiteCharges += 1;
+          }
+        } else {
+          p.smiteRecharge = 0;
+        }
+      }
       if (!p.alive) continue;
       if (p.soulCd > 0) p.soulCd -= World.dt;
       // Abyss drakes: 2.8 % of missing HP every 5 s.
@@ -160,6 +180,59 @@ extension _MobaEpic on World {
     }
     events.add(GameEvent(EventType.epicKilled,
         b: killer.id, x: m.x, y: m.y, extra: map.lairs[lair].type, value: team.toDouble(), x2: def.index.toDouble()));
+  }
+
+  // ================================================================ smite
+
+  double _smiteDamage(Player p) => (p.smiteStacks >= 20 ? 1400.0 : (p.smiteStacks >= 8 ? 1000.0 : 600.0)) * MobaConfig.k;
+
+  /// Smite lands on the monster or enemy minion nearest the aimed point.
+  void _mobaSmite(Player p, double tx, double ty) {
+    Monster? best;
+    var bd = double.infinity;
+    for (final m in monsters) {
+      if (m.hp <= 0 || m.def.isStructure || (m.team >= 0 && (m.team == p.team || !m.def.isMinion))) continue;
+      if (dist(p.x, p.y, m.x, m.y) > Spells.smite.range + m.radius + 60) continue;
+      final d = dist(tx, ty, m.x, m.y) - m.radius;
+      if (d < bd && d < Spells.smite.radius + 40) {
+        bd = d;
+        best = m;
+      }
+    }
+    if (best == null) return;
+    final dmg = _smiteDamage(p);
+    events.add(GameEvent(EventType.monsterHit, a: best.id & 0x7FFF, b: p.id, x: best.x, y: best.y, value: dmg, extra: Spells.smite.index));
+    if (best.team >= 0) {
+      this._damageStructureOrMinion(best, dmg, p);
+      return;
+    }
+    best
+      ..hp -= dmg
+      ..lastHitBy = p.id
+      ..lastHitTime = time
+      ..hitFlash = 1;
+    if (best.target < 0) {
+      for (final o in monsters) {
+        if (o.camp == best.camp && o.target < 0) o.target = p.id;
+      }
+    }
+    if (best.hp <= 0) this._killMonster(best, p);
+  }
+
+  /// Smite's passive on a jungler's basic hit on a camp: true damage, heal.
+  double _smiteBurn(Player p) {
+    final heal = (5 + 2.1 * (p.level - 1)) * MobaConfig.k;
+    p.hp = math.min(p.maxHp, p.hp + heal);
+    return (18 + 10.0 * (p.level - 1)) * MobaConfig.k;
+  }
+
+  /// A camp cleared by the jungler: Smite grows, a little gold and health.
+  void _jungleCampCleared(Player p) {
+    if (!p.hasSmite) return;
+    p
+      ..smiteStacks += 1
+      ..gold += 30 * MobaConfig.goldScale
+      ..hp = math.min(p.maxHp, p.hp + (100 + 11.0 * (p.level - 1)) * MobaConfig.k);
   }
 
   // ================================================================ the ram

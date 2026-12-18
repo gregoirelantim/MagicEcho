@@ -184,6 +184,14 @@ class Player {
   int drakeStacks(int element) => (mobaDrakes >> (element * 2)) & 3;
   int get drakeSoul => (mobaDrakes >> 6) & 3;
 
+  /// 5v5 jungler: Smite charges, recharge and cooldown left, large monsters
+  /// slain (Smite grows at 8 and 20).
+  int smiteCharges = 0;
+  double smiteRecharge = 0;
+  double smiteCd = 0;
+  int smiteStacks = 0;
+  bool get hasSmite => echoSpell == Spells.smite.index;
+
   /// 5v5: elder burn on this hero (time left, source), drake soul cooldown,
   /// abyss soul heal left.
   double elderBurn = 0;
@@ -677,6 +685,10 @@ class Player {
     elderBurn = o.elderBurn;
     elderBurnSrc = o.elderBurnSrc;
     soulCd = o.soulCd;
+    smiteCharges = o.smiteCharges;
+    smiteRecharge = o.smiteRecharge;
+    smiteCd = o.smiteCd;
+    smiteStacks = o.smiteStacks;
     soulHeal = o.soulHeal;
     position = o.position;
     ranks.setAll(0, o.ranks);

@@ -182,7 +182,9 @@ class World implements CastSink {
     final members = players.where((p) => p.team == team).length;
     final spawnCount = map.spawns.length ~/ 2;
     final step = math.max(1, spawnCount ~/ math.max(1, mode.teamCount));
-    final si = mode.teamCount <= spawnCount
+    final si = spawnCount == 0
+        ? 0
+        : mode.teamCount <= spawnCount
         ? (team * spawnCount ~/ math.max(1, mode.teamCount)) % spawnCount
         : (team * step) % spawnCount;
     var x = team < map.bases.length ? map.bases[team].x : map.spawns[si * 2],
@@ -426,6 +428,10 @@ class World implements CastSink {
         y2: c.targetY,
         value: c.angle,
         extra: spell.index));
+    if (spell == Spells.smite) {
+      this._mobaSmite(p, c.targetX, c.targetY);
+      return;
+    }
     final mul = p.damageMulFor(spell, basic: c.slot == 0) * p.rankMul(c.slot);
     if (p.items.spellblade > 0 && Player.isSpell(c.slot)) p.spellbladeTimer = 3;
     if (this._heroCast(p, c, mul, emp)) return;
