@@ -339,8 +339,8 @@ class GameConfig {
   /// flash gets away); a guided basic projectile flies at least this fast and
   /// is only lost beyond [guidedLoseRange] (teleport).
   static const double basicWindupShare = 0.22;
-  static const double meleeCommitLeeway = 90;
-  static const double basicLeash = 300;
+  static const double meleeCommitLeeway = 40;
+  static const double basicLeash = 220;
   static const double meleeLockAngle = 0.9;
   static const double guidedSpeed = 1100;
   static const double guidedLoseRange = 2400;

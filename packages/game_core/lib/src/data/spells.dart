@@ -325,7 +325,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 1.2,
     range: 290,
-    damage: 70,
+    damage: 78,
     radius: 13,
     speed: 780,
   );
@@ -349,12 +349,12 @@ class Spells {
     description: 'Explosion en cercle après 0,7 s. Applique Brûlure.',
     kind: SpellKind.blast,
     aim: AimShape.circle,
-    cooldown: 7,
+    cooldown: 6.5,
     mana: 30,
     range: 420,
     radius: 125,
     delay: 0.7,
-    damage: 195,
+    damage: 210,
   );
   static const meteorRain = SpellDef(
     id: 'meteor_rain',
@@ -379,7 +379,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 1.2,
     range: 300,
-    damage: 78,
+    damage: 84,
     radius: 10,
     speed: 1080,
   );
@@ -439,7 +439,7 @@ class Spells {
     aim: AimShape.line,
     cooldown: 1.2,
     range: 290,
-    damage: 66,
+    damage: 72,
     radius: 11,
     speed: 880,
   );
@@ -498,7 +498,7 @@ class Spells {
     cooldown: 1.0,
     range: 100,
     angle: 120 * math.pi / 180,
-    damage: 106,
+    damage: 112,
     lifeSteal: 0.15,
   );
   static const shadowStep = SpellDef(
@@ -561,7 +561,7 @@ class Spells {
     cooldown: 1.2,
     range: 110,
     angle: 140 * math.pi / 180,
-    damage: 88,
+    damage: 85,
   );
   static const runicCharge = SpellDef(
     id: 'runic_charge',
@@ -862,12 +862,12 @@ class Spells {
   static const crossbow = SpellDef(
     id: 'crossbow',
     name: 'Carreau',
-    description: "Carreau d'arbalète rapide : 84 dégâts.",
+    description: "Carreau d'arbalète rapide : 80 dégâts.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 1.1,
-    range: 400,
-    damage: 84,
+    range: 350,
+    damage: 80,
     radius: 11,
     speed: 1200,
   );
@@ -949,13 +949,13 @@ class Spells {
   static const flail = SpellDef(
     id: 'flail',
     name: 'Fléau',
-    description: 'Coup de fléau sur une cible : 94 dégâts.',
+    description: 'Coup de fléau sur une cible : 100 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 1.15,
     range: 125,
     angle: 100 * math.pi / 180,
-    damage: 94,
+    damage: 100,
   );
   static const grapple = SpellDef(
     id: 'grapple',
@@ -1019,12 +1019,12 @@ class Spells {
   static const ricochetBolt = SpellDef(
     id: 'ricochet_bolt',
     name: 'Carreau ricochet',
-    description: "Carreau de 110 dégâts sur 340 unités. Une attaque sur trois ricoche sur l'ennemi le plus proche.",
+    description: "Carreau de 104 dégâts sur 340 unités. Une attaque sur trois ricoche sur l'ennemi le plus proche.",
     kind: SpellKind.projectile,
     aim: AimShape.line,
     cooldown: 1.15,
     range: 340,
-    damage: 110,
+    damage: 104,
     radius: 10,
     speed: 1150,
   );
@@ -1104,13 +1104,13 @@ class Spells {
   static const bloodAxes = SpellDef(
     id: 'blood_axes',
     name: 'Haches jumelles',
-    description: 'Coup de haches sur une cible : 112 dégâts.',
+    description: 'Coup de haches sur une cible : 118 dégâts.',
     kind: SpellKind.melee,
     aim: AimShape.cone,
     cooldown: 1.05,
     range: 110,
     angle: 130 * math.pi / 180,
-    damage: 112,
+    damage: 118,
   );
   static const bloodLeap = SpellDef(
     id: 'blood_leap',

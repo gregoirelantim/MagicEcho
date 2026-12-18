@@ -908,11 +908,11 @@ class BotBrain {
   }
 
   /// Centre distance within which our basic attack can start on [e] (and
-  /// then always lands): the sim's lock reach (range + target radius + 40
-  /// ranged / + 90 melee), less a small margin.
+  /// then always lands): the sim's lock reach (range + target radius + 40),
+  /// less a small margin, like a player's client.
   static double _basicReach(Player me, Player e) {
     final b = me.spellFor(0);
-    return b.kind == SpellKind.melee ? b.range + e.radius + 66 : b.range * me.rangeMul + e.radius + 28;
+    return b.kind == SpellKind.melee ? b.range + e.radius + 25 : b.range * me.rangeMul + e.radius + 25;
   }
 
   bool _gapCloserReady(Player me) {

@@ -185,7 +185,7 @@ class Heroes {
     description:
         'Enchaîne ses sorts pour cumuler la Brûlure et faire exploser ses cibles.',
     maxHp: 980,
-    speed: 185,
+    speed: 190,
     vision: 430,
     passive: PassiveDef(
       kind: PassiveKind.burn,
@@ -307,7 +307,7 @@ class Heroes {
     role: 'Assassin',
     description:
         'Surgit de l\'invisibilité, marque sa proie et revient dans son ombre.',
-    maxHp: 1000,
+    maxHp: 1040,
     speed: 228,
     vision: 410,
     passive: PassiveDef(
@@ -382,7 +382,7 @@ class Heroes {
     id: 'kael',
     name: 'Kael',
     title: 'Archer astral',
-    attackSpeedPerLevel: 0.05,
+    attackSpeedPerLevel: 0.045,
     damageType: DamageType.physical,
     armor: 22,
     mr: 28,
@@ -466,7 +466,7 @@ class Heroes {
     id: 'hakon',
     name: 'Hakon',
     title: 'Le Trappeur',
-    attackSpeedPerLevel: 0.045,
+    attackSpeedPerLevel: 0.04,
     damageType: DamageType.physical,
     armor: 24,
     mr: 28,
@@ -498,7 +498,7 @@ class Heroes {
     secondaryColor: 0xFF3B2A1A,
     accentColor: 0xFFE8C36A,
     glowColor: 0xFFFFB347,
-    preferredRange: 360,
+    preferredRange: 320,
     difficulty: 2,
     maxMana: 100,
     manaRegen: 4.2,
@@ -518,7 +518,7 @@ class Heroes {
     description:
         'Harponne sa proie, l\'attire au contact et l\'enferme dans une arène de chaînes.',
     maxHp: 1550,
-    speed: 186,
+    speed: 194,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.jailer,
@@ -548,7 +548,7 @@ class Heroes {
     id: 'rikko',
     name: 'Rikko',
     title: "L'Artificier",
-    attackSpeedPerLevel: 0.05,
+    attackSpeedPerLevel: 0.045,
     damageType: DamageType.physical,
     armor: 26,
     mr: 28,
@@ -598,8 +598,8 @@ class Heroes {
     role: 'Combattant',
     description:
         'Paie ses sorts de son sang et frappe plus fort à mesure qu\'il s\'approche de la mort.',
-    maxHp: 1150,
-    speed: 200,
+    maxHp: 1200,
+    speed: 206,
     vision: 410,
     passive: PassiveDef(
       kind: PassiveKind.bloodrage,

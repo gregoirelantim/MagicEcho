@@ -487,12 +487,12 @@ class ShopItems {
   static const dawnEdge = ShopItemDef(
       id: 'dawn_edge',
       name: "Lame de l'aube",
-      unique: 'Tes coups critiques infligent +50 % de dégâts.',
+      unique: 'Tes coups critiques infligent +35 % de dégâts.',
       cost: 230,
       from: ['crit_gem', 'long_sword'],
       ad: 35,
       crit: 0.3,
-      critDamage: 0.5,
+      critDamage: 0.35,
       color: 0xFFFFD27A,
       glyph: ItemGlyph.blade);
   static const ruinBow = ShopItemDef(

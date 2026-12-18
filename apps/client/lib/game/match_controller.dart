@@ -826,7 +826,9 @@ class MatchController extends ChangeNotifier {
   (double, double)? _basicAim(SpellDef basic, _Target? sel) {
     final mx = session.selfX, my = session.selfY;
     final range = spellRange(basic);
-    final pad = basic.kind == SpellKind.melee ? 10.0 : 0.0;
+    // Within the server's start reach (range + target radius + 40), with a
+    // margin for latency.
+    final pad = basic.kind == SpellKind.melee ? 25.0 : 15.0;
     bool inReach(_Target t) => dist(mx, my, t.x, t.y) <= range + t.radius + pad;
     if (sel != null) return inReach(sel) ? _aimAt(0, sel) : null;
     _Target? foe;
