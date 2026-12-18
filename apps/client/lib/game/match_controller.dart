@@ -1111,6 +1111,26 @@ class MatchController extends ChangeNotifier {
     _announceTimer = a.rank >= 2 ? 2.6 : 2.0;
   }
 
+  /// 5v5 "ACE": the last standing hero of a team falls (the others are
+  /// waiting to respawn on the scoreboard).
+  double _aceAt = -99;
+  void _aceCheck(GameEvent e) {
+    final team = session.entry(e.a)?.team;
+    final scores = session.latest?.scores;
+    if (team == null || scores == null || time - _aceAt < 10) return;
+    var mates = 0;
+    for (final s in scores) {
+      if (s.id == e.a || session.entry(s.id)?.team != team) continue;
+      mates++;
+      if (s.respawn <= 0) return;
+    }
+    if (mates == 0) return;
+    _aceAt = time;
+    final ours = team != myTeam;
+    _announce(KillAnnounce('ACE !', ours ? 'Toute l\'équipe ennemie est tombée' : 'Toute votre équipe est tombée',
+        ours ? 0xFFFFD45C : 0xFFFF7A7A, -1, -1, rank: 8, objective: true));
+  }
+
   void _killAnnouncements(GameEvent e) {
     final victimStreak = e.x2.round();
     final firstBlood = e.y2 >= 1000;
@@ -1281,6 +1301,7 @@ class MatchController extends ChangeNotifier {
         if (listener != null) Sound.I.play(Sfx.pings[k - 1], volume: 0.8, minGapMs: 200);
       case EventType.eliminated:
         _killAnnouncements(e);
+        if (mode == GameMode.moba) _aceCheck(e);
         _fallenIds.add(e.a);
         if (e.a == myId) recap = _buildRecap(e.b);
         final victim = nameOf(e.a);
