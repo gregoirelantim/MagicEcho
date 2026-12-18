@@ -56,7 +56,8 @@ int _spellElem(int i) {
         if (hd.basic.id == id || hd.spell1.id == id || hd.spell2.id == id || hd.spell3.id == id || hd.ultimate.id == id) {
           // heroes 7+ borrow the closest element look (Hakon gold, Morga /
           // Vhar fire, Rikko rune-cyan, Nyx shadow)
-          out[s] = h < 7 ? h : const [5, 0, 4, 0, 3][(h - 7) % 5];
+          // Dombart gold, Zekka / Lioba leaf-green, Sumi shadow
+          out[s] = h < 7 ? h : (h < 12 ? const [5, 0, 4, 0, 3][h - 7] : const [5, 2, 2, 3][(h - 12) % 4]);
           break;
         }
       }

@@ -12,7 +12,7 @@ void main() {
   final only = Platform.environment['HEROES'];
   test('render portraits', () async {
     if (out == null) return;
-    final ids = only == null ? List.generate(12, (i) => i) : only.split(',').map(int.parse).toList();
+    final ids = only == null ? List.generate(16, (i) => i) : only.split(',').map(int.parse).toList();
     const s = 400.0;
     final rec = ui.PictureRecorder();
     final c = Canvas(rec);

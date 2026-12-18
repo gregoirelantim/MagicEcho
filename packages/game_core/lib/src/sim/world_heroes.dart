@@ -31,6 +31,44 @@ extension WorldHeroes on World {
         scans.add(_TrapScan(e.extra, e.x, e.y, e.value, GameConfig.scanDuration));
       }
     }
+    for (final p in players) {
+      // Dombart: Résonance fades all at once.
+      if (p.stackTimer > 0) {
+        p.stackTimer -= World.dt;
+        if (p.stackTimer <= 0 || !p.alive) {
+          p
+            ..stackTimer = 0
+            ..runes = 0;
+        }
+      }
+      // Timed spell shields: what is left of them goes at the end.
+      if (p.wardTimer > 0) {
+        p.wardTimer -= World.dt;
+        if (p.wardTimer <= 0 || !p.alive) {
+          p
+            ..shield = math.max(0, p.shield - p.wardShield)
+            ..wardShield = 0
+            ..wardTimer = 0;
+        }
+      }
+      if (p.inkTimer > 0) p.inkTimer = math.max(0, p.inkTimer - World.dt);
+    }
+  }
+
+  /// A spell shield of [amount] on [t] for [time] seconds (the strongest
+  /// running one is replaced, never stacked).
+  void _wardShield(Player t, double amount, double time) {
+    if (!t.active) return;
+    final left = math.min(t.shield, t.wardShield);
+    if (t.wardTimer > 0 && left >= amount) {
+      t.wardTimer = math.max(t.wardTimer, time);
+      return;
+    }
+    t
+      ..shield = t.shield - left + amount
+      ..wardShield = amount
+      ..wardTimer = time;
+    events.add(GameEvent(EventType.heal, a: t.id, x: t.x, y: t.y, value: 0));
   }
 
   /// Can [team] (whose members are [viewers]) see the enemy trap [a]?
@@ -133,6 +171,79 @@ extension WorldHeroes on World {
         _spawnProjectile(p, spell, c.dirX, c.dirY, mul, 0, c.seq);
         final pr = projectiles.last;
         pr.remaining = math.max(60.0, math.min(pr.remaining, dist(c.originX, c.originY, c.targetX, c.targetY)));
+        return true;
+      case SpellKind.buff:
+        if (spell.mech == SpellMech.shield) {
+          var amount = spell.amount * p.damageMulFor(spell, base: spell.amount) * p.rankMul(c.slot);
+          if (spell.aim == AimShape.circle) {
+            final sig = p.has(Items.sigLioba);
+            if (sig) amount *= 1.3;
+            // Cocon: the ally closest to the aimed point, else the caster.
+            Player best = p;
+            var bd = sqr(spell.radius);
+            for (final t in players) {
+              if (t == p || !t.active || t.team != p.team) continue;
+              final d = dist2(c.targetX, c.targetY, t.x, t.y);
+              if (d < bd) {
+                bd = d;
+                best = t;
+              }
+            }
+            _wardShield(best, amount, spell.duration + (sig ? 1.5 : 0));
+            events.add(GameEvent(EventType.explosion, x: best.x, y: best.y, value: 46, extra: spell.index));
+            return true;
+          }
+          if (spell.radius <= 0) {
+            _wardShield(p, amount, spell.duration);
+            return true;
+          }
+          // Nuée: every ally around (shield and heal), enemies slowed.
+          events.add(GameEvent(EventType.explosion, x: p.x, y: p.y, value: spell.radius, extra: spell.index));
+          final heal = spell.healPerHit * p.damageMulFor(spell, base: spell.healPerHit) * p.rankMul(c.slot);
+          for (final t in players) {
+            if (!t.active || dist2(p.x, p.y, t.x, t.y) > sqr(spell.radius + t.radius)) continue;
+            if (t.team == p.team) {
+              _wardShield(t, amount, spell.duration);
+              if (heal > 0 && !t.downed) _heal(t, heal);
+            } else {
+              _applyEffect(p, t, spell.effect, spell.effectPower, spell.effectDuration);
+            }
+          }
+          return true;
+        }
+        if (spell.mech == SpellMech.rally) {
+          // Envol: allies around share the speed buff (never over their own
+          // running buff) and get a little health.
+          events.add(GameEvent(EventType.explosion, x: p.x, y: p.y, value: spell.radius, extra: spell.index));
+          final heal = spell.healPerHit * p.damageMulFor(spell, base: spell.healPerHit) * p.rankMul(c.slot);
+          for (final t in players) {
+            if (!t.active || t.downed || t.team != p.team) continue;
+            if (dist2(p.x, p.y, t.x, t.y) > sqr(spell.radius + t.radius)) continue;
+            if (t != p && t.buffTimer <= 0) {
+              t
+                ..buffTimer = spell.duration
+                ..buffSpell = spell.index;
+            }
+            _heal(t, heal);
+          }
+          return true;
+        }
+        return false;
+      case SpellKind.blink:
+        if (spell.mech != SpellMech.pounce) return false;
+        // Curée: a slash all around the landing point.
+        events.add(GameEvent(EventType.blink, a: p.id, x: c.originX, y: c.originY, x2: p.x, y2: p.y));
+        final r = spell.blastRadius;
+        events.add(GameEvent(EventType.explosion, x: p.x, y: p.y, value: r, extra: spell.index));
+        for (final t in players) {
+          if (!_isEnemy(p, t)) continue;
+          if (dist2(p.x, p.y, t.x, t.y) > sqr(r + t.radius)) continue;
+          final low = t.hp < t.maxHp * 0.4;
+          _hit(p, t, spell, spell.damage * mul * (low ? 1 + spell.amount : 1));
+          events.add(GameEvent(EventType.hit, a: t.id, x: t.x, y: t.y, extra: spell.index));
+        }
+        this._monstersCircle(p, p.x, p.y, r, spell.damage * mul, spell);
+        this._propsCircle(p, p.x, p.y, r);
         return true;
       case SpellKind.blast:
         if (spell.mech != SpellMech.arena) return false;
@@ -608,6 +719,51 @@ extension WorldHeroes on World {
   /// A spell / basic of [src] hit [t] (passives that are not damage).
   void _heroSpellHit(Player src, Player t, SpellDef spell) {
     final ps = src.hero.passive;
+    final basic = spell.index == src.hero.basic.index;
+    switch (ps.kind) {
+      case PassiveKind.resonance:
+        // Dombart: one stack per hit (per swing for an area), and his basics
+        // heal him per stack.
+        if (src.runeGate <= 0) {
+          src
+            ..runeGate = 0.2
+            ..runes = math.min(HeroMech.resonanceMax(src), src.runes + 1);
+        }
+        src.stackTimer = ps.b;
+        if (basic) _heal(src, src.maxHp * ps.c * src.runes);
+      case PassiveKind.kindle:
+        if (!basic) break;
+        // Lioba: the most wounded ally in reach, else herself (a share).
+        Player? best;
+        var low = 0.999;
+        for (final a in players) {
+          if (a == src || !a.active || a.downed || a.team != src.team) continue;
+          if (dist2(src.x, src.y, a.x, a.y) > sqr(ps.b)) continue;
+          final f = a.hp / math.max(1.0, a.maxHp);
+          if (f < low) {
+            low = f;
+            best = a;
+          }
+        }
+        final heal = ps.a * src.damageMul;
+        if (best != null) {
+          _heal(best, heal);
+        } else {
+          _heal(src, heal * ps.c);
+        }
+      case PassiveKind.inkStain:
+        if (!basic) {
+          t
+            ..inkTimer = ps.b
+            ..inkOwner = src.id;
+        } else if (t.inkTimer > 0 && t.inkOwner == src.id) {
+          t.inkTimer = 0;
+          events.add(GameEvent(EventType.explosion, x: t.x, y: t.y, value: 60, extra: src.hero.basic.index));
+          _damage(src, t, ps.a * src.damageMul * (src.has(Items.sigSumi) ? 1.5 : 1), -3, passive: true);
+        }
+      default:
+        break;
+    }
     if (ps.kind == PassiveKind.voidEcho && spell.index == src.hero.basic.index) {
       // Nyx: basics on heroes speed up Puits de gravité and Pli.
       src.cooldowns[2] = math.max(0, src.cooldowns[2] - ps.a);
@@ -639,12 +795,28 @@ extension WorldHeroes on World {
     if (t.undyingTimer > 0 && !t.downed && t.hp < 1) t.hp = 1;
   }
 
-  /// Hakon: +3 trophies per elimination.
-  void _heroKill(Player killer, Player victim) => _addTrophies(killer, 3);
+  /// Hakon: +3 trophies per elimination. Zekka: health and her dashes back.
+  void _heroKill(Player killer, Player victim) {
+    _addTrophies(killer, 3);
+    final ps = killer.hero.passive;
+    if (ps.kind == PassiveKind.predator && killer.active) {
+      _heal(killer, killer.maxHp * ps.b * (killer.has(Items.sigZekka) ? 2 : 1));
+      killer.cooldowns[1] = 0;
+      killer.cooldowns[5] = 0;
+    }
+  }
 
   /// Hakon: trophies from monsters (+1 small, +2 alpha / golem, +6 epic).
-  void _heroMonsterKill(Player killer, MonsterDef def) =>
-      _addTrophies(killer, def.epic ? 6 : (def.lootTier > 0 ? 2 : 1));
+  /// Zekka: health and part of her dash cooldowns per jungle monster.
+  void _heroMonsterKill(Player killer, MonsterDef def) {
+    _addTrophies(killer, def.epic ? 6 : (def.lootTier > 0 ? 2 : 1));
+    final ps = killer.hero.passive;
+    if (ps.kind == PassiveKind.predator && killer.active && def.role == MonsterRole.jungle) {
+      _heal(killer, killer.maxHp * ps.a * (killer.has(Items.sigZekka) ? 2 : 1));
+      killer.cooldowns[1] *= 1 - ps.c;
+      killer.cooldowns[5] *= 1 - ps.c;
+    }
+  }
 
   void _addTrophies(Player p, int n) {
     if (!HeroMech.hasTrophies(p) || !p.alive) return;

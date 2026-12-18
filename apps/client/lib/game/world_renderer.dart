@@ -1113,7 +1113,7 @@ class WorldRenderer implements EventListener, CastSink {
       ..burnStacks = v.burn
       ..chillStacks = v.chill
       ..silenced = v.has(PF.silenced)
-      ..runes = e.hero == Heroes.brann.index ? v.runes : 0
+      ..runes = e.hero == Heroes.brann.index || e.hero == Heroes.dombart.index ? v.runes : 0
       ..trophies = e.hero == Heroes.hakon.index ? v.trophies : 0
       ..hpFrac = v.maxHp > 0 ? clampD(v.hp / v.maxHp, 0, 1) : 1
       ..undying = v.undying

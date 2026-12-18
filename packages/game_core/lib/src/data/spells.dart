@@ -98,6 +98,20 @@ enum SpellMech {
 
   /// Trap: [SpellDef.count] traps on a ring of radius [SpellDef.length].
   trapRing,
+
+  /// Buff: a timed shield of [SpellDef.amount] for [SpellDef.duration]
+  /// (no buff slot). Aim self without radius: the caster; aim self with a
+  /// radius: every ally around (plus [SpellDef.healPerHit] healed, and the
+  /// status on enemies); aim circle: the ally closest to the point.
+  shield,
+
+  /// Buff: allies within [SpellDef.radius] get the same speed buff and
+  /// [SpellDef.healPerHit] health (Lioba).
+  rally,
+
+  /// Blink: slashes around the landing point ([SpellDef.blastRadius]);
+  /// +[SpellDef.amount] damage to targets under 40 % health (Zekka).
+  pounce,
 }
 
 class SpellDef {
@@ -1324,6 +1338,295 @@ class Spells {
   /// Second summoner spells offered in the 5v5 champion select.
   static const List<SpellDef> summoners = [ignite, healSpell, barrierSpell, exhaust, ghost, smite];
 
+  // ------------------------------------------------------------ Dombart
+  static const bellStrike = SpellDef(
+    id: 'bell_strike',
+    name: 'Coup de battant',
+    description: 'Lourd coup de cloche sur une cible : 128 dégâts.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 1.3,
+    range: 120,
+    angle: 130 * math.pi / 180,
+    damage: 128,
+  );
+  static const knell = SpellDef(
+    id: 'knell',
+    name: 'Glas',
+    description: 'Fait sonner la cloche autour de lui (rayon 175) : 135 dégâts et ralentit de 35 % pendant 1,5 s.',
+    kind: SpellKind.cone,
+    aim: AimShape.self,
+    cooldown: 7,
+    mana: 22,
+    range: 175,
+    angle: 2 * math.pi,
+    damage: 135,
+    effect: StatusEffect.slow,
+    effectPower: 0.35,
+    effectDuration: 1.5,
+  );
+  static const bronzeStride = SpellDef(
+    id: 'bronze_stride',
+    name: 'Pas de bronze',
+    description:
+        'Pendant 3,5 s : +30 % de vitesse. Sa prochaine attaque de base inflige +70 % et ralentit de 40 % pendant 1,5 s.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    cooldown: 11,
+    mana: 18,
+    duration: 3.5,
+    amount: 0.3,
+    empowerBasic: 0.7,
+    empowerSlow: 0.4,
+    empowerSlowTime: 1.5,
+  );
+  static const bronzeMantle = SpellDef(
+    id: 'bronze_mantle',
+    name: "Chape d'airain",
+    description: 'Se couvre de bronze : un bouclier de 170 PV pendant 4 s.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    cooldown: 13,
+    mana: 20,
+    duration: 4,
+    amount: 170,
+    mech: SpellMech.shield,
+  );
+  static const tocsin = SpellDef(
+    id: 'tocsin',
+    name: 'Tocsin',
+    description:
+        'Plante sa cloche : après 0,6 s, elle attire de 150 unités les ennemis dans un rayon de 250, '
+        'inflige 200 dégâts et étourdit 0,7 s.',
+    kind: SpellKind.blast,
+    aim: AimShape.self,
+    radius: 250,
+    delay: 0.6,
+    damage: 200,
+    pull: 150,
+    effect: StatusEffect.stun,
+    effectDuration: 0.7,
+  );
+
+  // -------------------------------------------------------------- Zekka
+  static const sickles = SpellDef(
+    id: 'sickles',
+    name: 'Faucilles',
+    description: 'Coup de faucilles rapide sur une cible : 104 dégâts.',
+    kind: SpellKind.melee,
+    aim: AimShape.cone,
+    cooldown: 0.95,
+    range: 105,
+    angle: 130 * math.pi / 180,
+    damage: 104,
+  );
+  static const mantisLeap = SpellDef(
+    id: 'mantis_leap',
+    name: 'Bond de mante',
+    description: 'Bondit sur 250 unités : 115 dégâts aux ennemis traversés. Sa prochaine attaque de base inflige +35 %.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 7,
+    mana: 20,
+    range: 250,
+    duration: 0.2,
+    radius: 42,
+    damage: 115,
+    empowerBasic: 0.35,
+  );
+  static const crescent = SpellDef(
+    id: 'crescent',
+    name: 'Croissant',
+    description:
+        'Fauche un demi-cercle devant elle (portée 175) : 150 dégâts, ralentit de 30 % pendant 1,2 s '
+        'et la soigne de 30 PV par héros touché.',
+    kind: SpellKind.cone,
+    aim: AimShape.cone,
+    cooldown: 6.5,
+    mana: 25,
+    range: 175,
+    angle: math.pi,
+    damage: 150,
+    effect: StatusEffect.slow,
+    effectPower: 0.3,
+    effectDuration: 1.2,
+    healPerHit: 30,
+  );
+  static const sidestep = SpellDef(
+    id: 'sidestep',
+    name: 'Pas chassé',
+    description: 'Glissade de 170 unités, puis Frénésie 3 s : +40 % de vitesse d\'attaque.',
+    kind: SpellKind.dash,
+    aim: AimShape.line,
+    cooldown: 10,
+    mana: 18,
+    range: 170,
+    duration: 0.15,
+    frenzyTime: 3,
+    frenzySpeed: 0.4,
+  );
+  static const quarry = SpellDef(
+    id: 'quarry',
+    name: 'Curée',
+    description:
+        "Fond sur un point à 320 unités, par-dessus les murs, et fauche tout autour (rayon 150) : "
+        "240 dégâts, +50 % aux cibles sous 40 % de PV.",
+    kind: SpellKind.blink,
+    aim: AimShape.circle,
+    range: 320,
+    radius: 30,
+    damage: 240,
+    blastRadius: 150,
+    amount: 0.5,
+    mech: SpellMech.pounce,
+  );
+
+  // -------------------------------------------------------------- Lioba
+  static const firefly = SpellDef(
+    id: 'firefly',
+    name: 'Luciole',
+    description: 'Envoie une luciole : 74 dégâts.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 1.2,
+    range: 300,
+    damage: 74,
+    radius: 11,
+    speed: 950,
+  );
+  static const cocoon = SpellDef(
+    id: 'cocoon',
+    name: 'Cocon de lumière',
+    description:
+        "Enveloppe l'allié le plus proche du point visé (elle-même sinon) : un bouclier de 140 PV pendant 3,5 s.",
+    kind: SpellKind.buff,
+    aim: AimShape.circle,
+    cooldown: 8,
+    mana: 28,
+    range: 420,
+    radius: 150,
+    duration: 3.5,
+    amount: 140,
+    mech: SpellMech.shield,
+  );
+  static const flight = SpellDef(
+    id: 'flight',
+    name: 'Envol',
+    description:
+        'Elle et ses alliés à moins de 260 unités gagnent +30 % de vitesse pendant 2,5 s et récupèrent 55 PV.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    cooldown: 12,
+    mana: 25,
+    radius: 260,
+    duration: 2.5,
+    amount: 0.3,
+    healPerHit: 55,
+    mech: SpellMech.rally,
+  );
+  static const lightBreath = SpellDef(
+    id: 'light_breath',
+    name: 'Souffle de lumière',
+    description: 'Souffle un cône devant elle : 85 dégâts, repousse de 170 unités et ralentit de 30 % pendant 1 s.',
+    kind: SpellKind.cone,
+    aim: AimShape.cone,
+    cooldown: 10,
+    mana: 25,
+    range: 230,
+    angle: 80 * math.pi / 180,
+    damage: 85,
+    knock: 170,
+    effect: StatusEffect.slow,
+    effectPower: 0.3,
+    effectDuration: 1.0,
+  );
+  static const swarm = SpellDef(
+    id: 'swarm',
+    name: 'Nuée protectrice',
+    description:
+        'Sa nuée enveloppe les alliés à moins de 320 unités : 150 PV rendus et un bouclier de 160 PV '
+        'pendant 4 s. Les ennemis dans la nuée sont ralentis de 40 % pendant 1,5 s.',
+    kind: SpellKind.buff,
+    aim: AimShape.self,
+    radius: 320,
+    duration: 4,
+    amount: 160,
+    healPerHit: 150,
+    effect: StatusEffect.slow,
+    effectPower: 0.4,
+    effectDuration: 1.5,
+    mech: SpellMech.shield,
+  );
+
+  // --------------------------------------------------------------- Sumi
+  static const inkDart = SpellDef(
+    id: 'ink_dart',
+    name: "Goutte d'encre",
+    description: "Projette une goutte d'encre : 76 dégâts. Fait éclater la Tache d'encre.",
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 1.15,
+    range: 285,
+    damage: 76,
+    radius: 11,
+    speed: 1050,
+  );
+  static const quill = SpellDef(
+    id: 'quill',
+    name: 'Trait vif',
+    description: 'Un trait de pinceau qui traverse les ennemis sur 470 unités : 135 dégâts. Tache les héros.',
+    kind: SpellKind.projectile,
+    aim: AimShape.line,
+    cooldown: 5.5,
+    mana: 24,
+    range: 470,
+    damage: 135,
+    radius: 18,
+    speed: 1250,
+    pierce: true,
+  );
+  static const seal = SpellDef(
+    id: 'seal',
+    name: 'Sceau',
+    description: 'Appose un sceau (rayon 115) : après 0,6 s, 110 dégâts et immobilise 1 s. Tache les héros.',
+    kind: SpellKind.blast,
+    aim: AimShape.circle,
+    cooldown: 11,
+    mana: 30,
+    range: 400,
+    radius: 115,
+    delay: 0.6,
+    damage: 110,
+    effect: StatusEffect.root,
+    effectDuration: 1.0,
+  );
+  static const inkStep = SpellDef(
+    id: 'ink_step',
+    name: "Pas d'encre",
+    description: "Se téléporte jusqu'à 250 unités en laissant une flaque. Relancer dans les 3,5 s : revenir à la flaque.",
+    kind: SpellKind.blink,
+    aim: AimShape.circle,
+    cooldown: 13,
+    mana: 22,
+    range: 250,
+    radius: 30,
+    recast: 3.5,
+  );
+  static const blackTide = SpellDef(
+    id: 'black_tide',
+    name: 'Déferlante',
+    description:
+        "Cinq vagues d'encre en éventail (portée 400) : 105 dégâts chacune, 3 au plus par cible. Tache les héros.",
+    kind: SpellKind.volley,
+    aim: AimShape.cone,
+    range: 400,
+    angle: 36 * math.pi / 180,
+    damage: 105,
+    radius: 13,
+    speed: 1200,
+    count: 5,
+  );
+
   static const List<SpellDef> all = [
     fireball,
     flameDash,
@@ -1394,6 +1697,27 @@ class Spells {
     barrierSpell,
     exhaust,
     ghost,
+    // 5v5 roster (appended): Dombart, Zekka, Lioba, Sumi
+    bellStrike,
+    knell,
+    bronzeStride,
+    bronzeMantle,
+    tocsin,
+    sickles,
+    mantisLeap,
+    crescent,
+    sidestep,
+    quarry,
+    firefly,
+    cocoon,
+    flight,
+    lightBreath,
+    swarm,
+    inkDart,
+    quill,
+    seal,
+    inkStep,
+    blackTide,
   ];
 
   static final Map<String, int> _index = {

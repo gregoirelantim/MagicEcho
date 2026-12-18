@@ -55,6 +55,21 @@ enum PassiveKind {
 
   /// Nyx: basic hits on heroes shorten her other spells' cooldowns.
   voidEcho,
+
+  // ---- appended: 5v5 roster (Dombart, Zekka, Lioba, Sumi)
+
+  /// Dombart: hits on heroes stack Résonance (kept in [Player.runes]):
+  /// damage per stack, and his basics heal him per stack.
+  resonance,
+
+  /// Zekka: monster kills and takedowns heal her and bring her dashes back.
+  predator,
+
+  /// Lioba: her basic hits on heroes heal the most wounded ally nearby.
+  kindle,
+
+  /// Sumi: spells stain heroes with ink; her basic attack bursts the stain.
+  inkStain,
 }
 
 class PassiveDef {
@@ -715,7 +730,187 @@ class Heroes {
     monsterDamage: 0.85,
   );
 
-  static const List<HeroDef> all = [pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx];
+  // ================================================================ 5v5 roster
+  static const dombart = HeroDef(
+    id: 'dombart',
+    classes: [HeroClass.fighter, HeroClass.tank],
+    positions: [MobaPosition.solo, MobaPosition.jungle],
+    name: 'Dombart',
+    title: 'Le Sonneur',
+    attackSpeedPerLevel: 0.02,
+    damageType: DamageType.physical,
+    armor: 38,
+    mr: 32,
+    armorPerLevel: 3.3,
+    mrPerLevel: 1.6,
+    role: 'Colosse',
+    description:
+        'Lent et increvable. Chaque coup de cloche le fait résonner : plus le combat dure, plus il frappe fort et se soigne.',
+    maxHp: 1480,
+    speed: 186,
+    vision: 400,
+    radius: 28,
+    passive: PassiveDef(
+      kind: PassiveKind.resonance,
+      name: 'Résonance',
+      description:
+          'Chaque coup porté à un héros ajoute une Résonance pendant 5 s (4 au plus) : +5 % de dégâts '
+          'par cumul, et ses attaques de base lui rendent 0,9 % de ses PV max par cumul.',
+      a: 0.05, // damage per stack
+      b: 5, // stack duration
+      c: 0.009, // max HP healed per stack on a basic hit
+    ),
+    basic: Spells.bellStrike,
+    spell1: Spells.knell,
+    spell2: Spells.bronzeStride,
+    spell3: Spells.bronzeMantle,
+    ultimate: Spells.tocsin,
+    primaryColor: 0xFFC06A3A,
+    secondaryColor: 0xFF3A2A24,
+    accentColor: 0xFF6FD8B8,
+    glowColor: 0xFFFFC27A,
+    preferredRange: 50,
+    difficulty: 1,
+    maxMana: 90,
+    manaRegen: 3.6,
+    damageReduction: 0.08,
+  );
+
+  static const zekka = HeroDef(
+    id: 'zekka',
+    classes: [HeroClass.fighter, HeroClass.assassin],
+    positions: [MobaPosition.jungle, MobaPosition.solo],
+    name: 'Zekka',
+    title: 'La Mante',
+    attackSpeedPerLevel: 0.035,
+    damageType: DamageType.physical,
+    armor: 30,
+    mr: 30,
+    armorPerLevel: 2.8,
+    mrPerLevel: 1.3,
+    role: 'Chasseuse',
+    description:
+        'Bondit de camp en camp et tombe sur les couloirs. Chaque proie abattue la relance.',
+    maxHp: 1100,
+    speed: 214,
+    vision: 420,
+    passive: PassiveDef(
+      kind: PassiveKind.predator,
+      name: 'Charognarde',
+      description:
+          'Tuer un monstre lui rend 5 % de ses PV max et réduit de moitié les délais de Bond de mante '
+          'et de Pas chassé. Une élimination lui rend 12 % de ses PV max et les recharge aussitôt.',
+      a: 0.05, // max HP healed per monster kill
+      b: 0.12, // max HP healed per takedown
+      c: 0.5, // dash cooldown share refunded per monster kill
+    ),
+    basic: Spells.sickles,
+    spell1: Spells.mantisLeap,
+    spell2: Spells.crescent,
+    spell3: Spells.sidestep,
+    ultimate: Spells.quarry,
+    primaryColor: 0xFFA8D82A,
+    secondaryColor: 0xFF23302A,
+    accentColor: 0xFFF4F7E8,
+    glowColor: 0xFFD4FF4A,
+    preferredRange: 60,
+    difficulty: 2,
+    maxMana: 95,
+    manaRegen: 4.0,
+    monsterDamage: 1.15,
+  );
+
+  static const lioba = HeroDef(
+    id: 'lioba',
+    classes: [HeroClass.support],
+    positions: [MobaPosition.support],
+    name: 'Lioba',
+    title: 'Gardienne des lucioles',
+    attackSpeedPerLevel: 0.015,
+    damageType: DamageType.magic,
+    armor: 24,
+    mr: 30,
+    armorPerLevel: 2.5,
+    mrPerLevel: 1.2,
+    role: 'Enchanteresse',
+    description:
+        'Ses lucioles protègent, soignent et portent ses alliés. Seule, elle ne fait peur à personne.',
+    maxHp: 1040,
+    speed: 194,
+    vision: 450,
+    passive: PassiveDef(
+      kind: PassiveKind.kindle,
+      name: 'Lueur partagée',
+      description:
+          'Ses attaques de base sur un héros soignent de 30 PV l\'allié le plus blessé à moins de '
+          '420 unités (elle-même, de moitié, si elle est seule).',
+      a: 30, // heal
+      b: 420, // reach
+      c: 0.5, // share when she heals herself
+    ),
+    basic: Spells.firefly,
+    spell1: Spells.cocoon,
+    spell2: Spells.flight,
+    spell3: Spells.lightBreath,
+    ultimate: Spells.swarm,
+    primaryColor: 0xFFE88AA8,
+    secondaryColor: 0xFF7A3A5A,
+    accentColor: 0xFFFFF3D6,
+    glowColor: 0xFFE8FF7A,
+    preferredRange: 280,
+    difficulty: 1,
+    maxMana: 130,
+    manaRegen: 5.0,
+  );
+
+  static const sumi = HeroDef(
+    id: 'sumi',
+    classes: [HeroClass.mage, HeroClass.assassin],
+    positions: [MobaPosition.mid, MobaPosition.jungle],
+    name: 'Sumi',
+    title: 'L\'Encre vive',
+    attackSpeedPerLevel: 0.02,
+    damageType: DamageType.magic,
+    armor: 24,
+    mr: 28,
+    armorPerLevel: 2.5,
+    mrPerLevel: 1.1,
+    role: 'Mage assassin',
+    description:
+        'Scelle sa cible, surgit dans une éclaboussure d\'encre, la vide d\'un trait et repart.',
+    maxHp: 990,
+    speed: 202,
+    vision: 440,
+    passive: PassiveDef(
+      kind: PassiveKind.inkStain,
+      name: 'Tache d\'encre',
+      description:
+          'Ses sorts tachent les héros touchés pendant 4 s. Son attaque de base fait éclater la tache : '
+          '+55 dégâts magiques.',
+      a: 55, // burst damage
+      b: 4, // stain duration
+    ),
+    basic: Spells.inkDart,
+    spell1: Spells.quill,
+    spell2: Spells.seal,
+    spell3: Spells.inkStep,
+    ultimate: Spells.blackTide,
+    primaryColor: 0xFFF2EEE6,
+    secondaryColor: 0xFF16161C,
+    accentColor: 0xFFE0303A,
+    glowColor: 0xFF5A5F7A,
+    preferredRange: 260,
+    difficulty: 3,
+    maxMana: 120,
+    manaRegen: 4.8,
+    monsterDamage: 0.9,
+  );
+
+  static const List<HeroDef> all = [
+    pyra, glacius, sylve, umbra, brann, kael, vesper, hakon, morga, rikko, vhar, nyx,
+    // 5v5 roster (appended)
+    dombart, zekka, lioba, sumi,
+  ];
 
   /// Spell index -> (owner's damage type, slot: 0 basic, 3 ultimate, 1 other).
   static final Map<int, (DamageType, int)> _owner = () {

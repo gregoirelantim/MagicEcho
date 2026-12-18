@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../data/heroes.dart';
+import '../data/items.dart';
 import '../data/spells.dart';
 import 'entities.dart';
 
@@ -38,6 +39,8 @@ class HeroMech {
         return p.runes * ps.a;
       case PassiveKind.bloodrage:
         return math.min(0.36, ps.a * missingHp(p));
+      case PassiveKind.resonance:
+        return p.runes * ps.a;
       default:
         return 0;
     }
@@ -59,6 +62,12 @@ class HeroMech {
   /// Morga's Garde enchaînée: immune to forced displacement.
   static bool unstoppable(Player p) =>
       p.buffTimer > 0 && p.buffSpell >= 0 && Spells.byIndex(p.buffSpell).mech == SpellMech.unstoppable;
+
+  /// Dombart's Résonance: at most this many stacks (in [Player.runes]).
+  static int resonanceMax(Player p) => p.has(Items.sigDombart) ? 5 : 4;
+
+  /// Buff-kind spells that do not take the caster's buff slot.
+  static bool noBuffSlot(SpellDef s) => s.mech == SpellMech.shield;
 
   /// Projectiles simulated by the new-hero path (bounces, hook, swap...).
   static bool special(SpellDef s) => s.bounces > 0 || s.mech != SpellMech.none || s.falloff > 0;

@@ -6,16 +6,20 @@ import 'dart:ui';
 import 'art_kit.dart';
 import 'cel_kit.dart';
 import 'hero_rig.dart';
+import 'looks/dombart.dart';
 import 'looks/glacius.dart';
 import 'looks/hakon.dart';
 import 'looks/kael.dart';
+import 'looks/lioba.dart';
 import 'looks/morga.dart';
 import 'looks/nyx.dart';
 import 'looks/rikko.dart';
+import 'looks/sumi.dart';
 import 'looks/sylve.dart';
 import 'looks/umbra.dart';
 import 'looks/vesper.dart';
 import 'looks/vhar.dart';
+import 'looks/zekka.dart';
 
 const int _gold = 0xFFE8B048;
 const int _copper = 0xFFD08A42;
@@ -25,7 +29,8 @@ class HeroLooks {
   /// Looks by hero index (null = still on the v2 rig).
   static const List<HeroLook?> byIndex = [
     pyra, glaciusLook, sylveLook, umbraLook, brann, kaelLook, vesperLook, //
-    hakonLook, morgaLook, rikkoLook, vharLook, nyxLook,
+    hakonLook, morgaLook, rikkoLook, vharLook, nyxLook, //
+    dombartLook, zekkaLook, liobaLook, sumiLook,
   ];
 
   static HeroLook? of(int heroIndex) =>

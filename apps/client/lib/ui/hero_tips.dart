@@ -97,6 +97,34 @@ class HeroTips {
       'Tes attaques de base réduisent le délai du Puits et du Pli : harcèle entre deux sorts.',
     ], [4, 8], [3, 10], 'Elle tire Brann et Morga hors de leurs alliés et les colle dans sa Singularité.',
         'Umbra et Vhar plongent sur elle ; elle est fragile au contact.'),
+    // Dombart: bell juggernaut
+    HeroTips([
+      'Chaque coup ou sort qui touche ajoute une Résonance : à 4 charges tu frappes plus fort et tes coups te soignent.',
+      'Pas de bronze pour coller ta cible, puis Glas pour la ralentir : tu n\'as pas de saut, garde ta vitesse.',
+      'Tocsin attire tout le monde vers toi puis étourdit : sonne-le au milieu de l\'équipe ennemie.',
+    ], [3, 13], [5, 1], 'Les plongeurs comme Umbra et Zekka s\'usent sur sa Chape et ses soins.',
+        'Kael le harcèle de loin et Glacius le ralentit avant qu\'il n\'arrive au contact.'),
+    // Zekka: jungle skirmisher
+    HeroTips([
+      'Chaque monstre tué te soigne : enchaîne les camps, puis tombe sur un couloir avec le Bond de mante.',
+      'Pas chassé accélère tes attaques ; un héros abattu recharge ton Bond et ton Pas chassé.',
+      'La Curée frappe plus fort sous 40 % de PV : garde-la pour achever, pas pour ouvrir.',
+    ], [5, 15], [12, 8], 'Elle saute sur Kael et Sumi, trop fragiles pour tenir un duel.',
+        'Dombart encaisse tout son burst ; Morga l\'enferme dès qu\'elle plonge.'),
+    // Lioba: enchanter
+    HeroTips([
+      'Tes attaques de base sur un héros soignent l\'allié le plus blessé près de toi : harcèle sans arrêt.',
+      'Vise un allié avec le Cocon de lumière juste avant le coup qui fait mal, pas après.',
+      'Le Souffle de lumière repousse : garde-le pour le plongeur qui saute sur ton équipe.',
+    ], [0, 15], [3, 8], 'Ses boucliers effacent le burst de Pyra et de Sumi.',
+        'Umbra l\'atteint derrière son équipe ; Morga la harponne hors de portée de ses alliés.'),
+    // Sumi: burst mage-assassin
+    HeroTips([
+      'Tes sorts posent une Tache d\'encre, ton attaque de base la fait éclater : glisse une attaque après chaque sort.',
+      'Pas d\'encre laisse une marque : relance-le dans les 3,5 s pour revenir d\'où tu viens.',
+      'Pose le Sceau d\'abord : une cible immobilisée prend toutes les vagues de la Déferlante.',
+    ], [5, 11], [13, 3], 'Elle efface Kael et Nyx avant qu\'ils ne répondent.',
+        'Zekka et Umbra lui tombent dessus dès que Pas d\'encre est utilisé.'),
   ];
 }
 

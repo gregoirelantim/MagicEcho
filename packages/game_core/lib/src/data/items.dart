@@ -347,6 +347,19 @@ class Items {
       id: 'sig_nyx', name: 'Pli du vide', description: 'Transposition se recharge 4 s plus vite.',
       category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 26, hero: 11, maxLevel: 1);
 
+  static const sigDombart = ItemDef(
+      id: 'sig_dombart', name: 'Bourdon', description: 'Résonance monte à 5 cumuls au lieu de 4.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 27, hero: 12, maxLevel: 1);
+  static const sigZekka = ItemDef(
+      id: 'sig_zekka', name: 'Faim de la mante', description: 'Charognarde rend deux fois plus de PV.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 28, hero: 13, maxLevel: 1);
+  static const sigLioba = ItemDef(
+      id: 'sig_lioba', name: 'Lanterne mère', description: 'Cocon de lumière protège de 30 % en plus et dure 1,5 s de plus.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 29, hero: 14, maxLevel: 1);
+  static const sigSumi = ItemDef(
+      id: 'sig_sumi', name: 'Encre de minuit', description: 'La Tache d\'encre éclate 50 % plus fort.',
+      category: ItemCategory.augment, rarity: Rarity.epic, tier: 1, value: 1, aug: 30, hero: 15, maxLevel: 1);
+
   // ---- relics (choose 1 of 3 at level 5)
   static const relicHunter = ItemDef(
       id: 'relic_hunter', name: 'Trophée du chasseur', description: 'Relique : +25 % de dégâts contre les monstres et les boss.',
@@ -386,6 +399,10 @@ class Items {
     sigRikko,
     sigVhar,
     sigNyx,
+    sigDombart,
+    sigZekka,
+    sigLioba,
+    sigSumi,
   ];
   static const int maxAugLevel = 3;
 
@@ -435,6 +452,10 @@ class Items {
     sigRikko,
     sigVhar,
     sigNyx,
+    sigDombart,
+    sigZekka,
+    sigLioba,
+    sigSumi,
   ];
 
   static final Map<String, int> _index = {
@@ -457,6 +478,7 @@ class Items {
     16, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // signature augments and relics
+    0, 0, 0, 0, // signature augments of the 5v5 roster
   ];
 
   /// Drop weight inside chests: better odds for rare / epic.
@@ -471,6 +493,7 @@ class Items {
     10, // mana potion
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // augments: chosen with orbs
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // signature augments and relics
+    0, 0, 0, 0, // signature augments of the 5v5 roster
   ];
 
   /// Item indexes of the augments.

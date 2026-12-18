@@ -75,7 +75,7 @@ class _HS {
 }
 
 class HeroArt {
-  static const int _arts = 12; // bespoke rigs (index 6 = Vesper, 7-11 = v3-only heroes)
+  static const int _arts = 16; // bespoke rigs (index 6 = Vesper, 7-11 = v3-only heroes)
   static final List<_HS?> _cache = List<_HS?>.filled(_arts, null);
   static _HS? _beast;
   static Sprite? _vines, _ice, _sigilMark, _sigilSilence, _eye, _rune, _frostRim;
@@ -84,11 +84,17 @@ class HeroArt {
   static const double _res = 3;
 
   /// Per-hero render scale (Brann bigger, Umbra / Vesper slimmer).
-  static const List<double> _scale = [1.0, 1.04, 1.0, 0.92, 1.15, 1.0, 0.95, 1.0, 1.08, 0.88, 1.1, 1.0];
+  static const List<double> _scale = [
+    1.0, 1.04, 1.0, 0.92, 1.15, 1.0, 0.95, 1.0, 1.08, 0.88, 1.1, 1.0, //
+    1.2, 0.96, 1.0, 0.98,
+  ];
 
   // head centre (local x) and radius for the world-space rim highlight
-  static const List<double> _headX = [1, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 0.5];
-  static const List<double> _headR = [17.5, 9.2, 9.4, 9.4, 9.6, 9.6, 9.4, 16, 9.6, 9.4, 9.6, 9.4];
+  static const List<double> _headX = [1, 0.5, 0.5, 0, 0.5, 0.5, 0.5, 1, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0, 0];
+  static const List<double> _headR = [
+    17.5, 9.2, 9.4, 9.4, 9.6, 9.6, 9.4, 16, 9.6, 9.4, 9.6, 9.4, //
+    9.8, 9.4, 15, 14.5,
+  ];
 
   static final Paint _sp = Paint()..filterQuality = FilterQuality.low;
   static final Paint _rimP = Paint()

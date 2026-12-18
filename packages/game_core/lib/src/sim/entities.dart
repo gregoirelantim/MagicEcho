@@ -384,6 +384,18 @@ class Player {
   /// Vhar's Refus de mourir: cannot drop below 1 HP while > 0.
   double undyingTimer = 0;
 
+  /// Dombart: time left on his Résonance stacks (kept in [runes]).
+  double stackTimer = 0;
+
+  /// Timed spell shield (Dombart, Lioba): the part of [shield] that goes
+  /// when [wardTimer] runs out.
+  double wardShield = 0;
+  double wardTimer = 0;
+
+  /// Sumi's ink stain on this player: time left and who made it.
+  double inkTimer = 0;
+  int inkOwner = -1;
+
   Player({
     required this.id,
     required this.name,
@@ -682,6 +694,11 @@ class Player {
     stepMarkX = o.stepMarkX;
     stepMarkY = o.stepMarkY;
     undyingTimer = o.undyingTimer;
+    stackTimer = o.stackTimer;
+    wardShield = o.wardShield;
+    wardTimer = o.wardTimer;
+    inkTimer = o.inkTimer;
+    inkOwner = o.inkOwner;
     x = o.x;
     y = o.y;
     aim = o.aim;
