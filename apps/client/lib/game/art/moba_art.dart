@@ -33,6 +33,9 @@ class MobaArt {
 
   // ================================================================ minions
 
+  /// Lane minions are drawn this much larger than their body.
+  static const double minionScale = 1.25;
+
   /// A lane minion. [kind] 0 melee, 1 caster, 2 siege, 3 super, 4 ram.
   /// [walk] gait phase, [attack] wind-up 0..1, [hit] flash 0..1.
   static void minion(Canvas c, int kind, double x, double y, double aim, double time, int rgb,
@@ -40,7 +43,10 @@ class MobaArt {
     final bob = math.sin(walk * 2) * 1.6 * move;
     final lunge = attack > 0.7 ? (1 - attack) / 0.3 * 7 : attack * 3;
     final ox = math.cos(aim) * lunge, oy = math.sin(aim) * lunge;
-    final r = const [22.0, 20.0, 30.0, 34.0, 62.0][kind.clamp(0, 4)];
+    // lane minions drawn a quarter larger than their body (they read too
+    // small next to the heroes)
+    final k = kind == 4 ? 1.0 : minionScale;
+    final r = const [22.0, 20.0, 30.0, 34.0, 62.0][kind.clamp(0, 4)] * k;
     Fx.shadow(c, x + 3, y + 5, r * 1.05, r * 0.8, 0.75);
     final spr = switch (kind) {
       0 => _g(0, rgb, const Rect.fromLTRB(-30, -30, 34, 30), _melee),
@@ -52,16 +58,18 @@ class MobaArt {
     c.save();
     c.translate(x + ox, y + oy + bob);
     c.rotate(aim);
+    if (k != 1) c.scale(k);
     _sp.color = const Color(0xFFFFFFFF);
     spr.draw(c, _sp);
     c.restore();
     // live: caster orb, siege fuse, super crystal, hit flash
     if (kind == 1) {
-      final px = x + ox + math.cos(aim) * 30 - math.sin(aim) * 13;
-      final py = y + oy + bob + math.sin(aim) * 30 + math.cos(aim) * 13;
-      Fx.glow(c, px, py, 12 + 6 * attack + math.sin(time * 6) * 1.5, rgb, 0.85);
+      final px = x + ox + (math.cos(aim) * 30 - math.sin(aim) * 13) * k;
+      final py = y + oy + bob + (math.sin(aim) * 30 + math.cos(aim) * 13) * k;
+      Fx.glow(c, px, py, (12 + 6 * attack + math.sin(time * 6) * 1.5) * k, rgb, 0.85);
     } else if (kind == 3) {
-      Fx.glow(c, x + ox - math.cos(aim) * 14, y + oy + bob - math.sin(aim) * 14, 20, rgb, 0.55 + 0.2 * math.sin(time * 3));
+      Fx.glow(c, x + ox - math.cos(aim) * 14 * k, y + oy + bob - math.sin(aim) * 14 * k, 20 * k, rgb,
+          0.55 + 0.2 * math.sin(time * 3));
     } else if (kind == 4) {
       Fx.glow(c, x + ox, y + oy + bob, 46, rgb, 0.25 + 0.1 * math.sin(time * 2.5));
     }

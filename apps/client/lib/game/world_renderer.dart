@@ -2362,14 +2362,14 @@ class WorldRenderer implements EventListener, CastSink {
     final structure = def.isStructure;
     final nexus = def == Monsters.nexus;
     final big = structure || def == Monsters.allyRam || def == Monsters.ruinRam;
-    final w = nexus ? 150.0 : (structure ? 120.0 : (big ? 90.0 : (def == Monsters.minionSuper || def == Monsters.minionSiege ? 50.0 : 40.0)));
+    final w = nexus ? 150.0 : (structure ? 120.0 : (big ? 90.0 : (def == Monsters.minionSuper || def == Monsters.minionSiege ? 56.0 : 46.0)));
     final h = structure ? 10.0 : 5.0;
     final x = m.x - w / 2;
     final y = nexus
         ? m.y - 230
         : structure
             ? m.y - MobaArt.turretTop - 46
-            : m.y - def.radius * 1.2 - 16;
+            : m.y - def.radius * (def.isMinion && !big ? 1.2 * MobaArt.minionScale : 1.2) - 16;
     _paint.color = const Color(0xCC0B0F14);
     canvas.drawRRect(
         RRect.fromRectAndRadius(Rect.fromLTWH(x - 2, y - 2, w + 4, h + 4), const Radius.circular(3)), _paint);
